@@ -1,0 +1,624 @@
+{
+  "schema_version": "2.0",
+  "language": "vi",
+  "ability_tree": {
+    "tree_code": "gdpt2018_math_k12_v1",
+    "name": "Cây năng lực Toán học phổ thông (GDPT 2018)",
+    "subject": "Toán học",
+    "curriculum_standard": "Chương trình GDPT 2018 (Thông tư 32/2018/TT-BGDĐT)",
+    "grade_range": {
+      "min": 1,
+      "max": 12,
+      "levels": [
+        "Tiểu học (Lớp 1–5)",
+        "THCS (Lớp 6–9)",
+        "THPT (Lớp 10–12)"
+      ]
+    },
+    "scale": {
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    "total_score": 50,
+    "differentiation_bands": [
+      {
+        "code": "can_ho_tro",
+        "name": "Cần hỗ trợ nền tảng",
+        "min_score_per_skill": 1,
+        "max_score_per_skill": 3,
+        "min_total_score": 5,
+        "max_total_score": 15,
+        "teaching_strategy": "Chia nhỏ nhiệm vụ, cung cấp ví dụ mẫu trực quan và giàn giáo hỗ trợ (scaffolding), tập trung lấp lỗ hổng kiến thức nền tảng."
+      },
+      {
+        "code": "dat_chuan",
+        "name": "Đạt chuẩn cơ bản",
+        "min_score_per_skill": 4,
+        "max_score_per_skill": 6,
+        "min_total_score": 16,
+        "max_total_score": 30,
+        "teaching_strategy": "Củng cố quy trình chuẩn theo đề cương, luyện tập dạng bài trọng tâm và rèn kỹ năng giảm sai sót ở bước trung gian."
+      },
+      {
+        "code": "kha",
+        "name": "Vận dụng (Khá)",
+        "min_score_per_skill": 7,
+        "max_score_per_skill": 8,
+        "min_total_score": 31,
+        "max_total_score": 40,
+        "teaching_strategy": "Tăng cường bài toán nhiều bước, bài toán biến thể hoặc gắn thực tiễn và rèn thói quen tự kiểm chứng lời giải."
+      },
+      {
+        "code": "gioi",
+        "name": "Vận dụng cao (Giỏi / Xuất sắc)",
+        "min_score_per_skill": 9,
+        "max_score_per_skill": 10,
+        "min_total_score": 41,
+        "max_total_score": 50,
+        "teaching_strategy": "Giao bài toán không theo mẫu, bài toán mở hoặc tích hợp liên chủ đề, khuyến khích so sánh và tối ưu hóa nhiều cách giải."
+      }
+    ],
+    "abilities": [
+      {
+        "id": "mathematical_thinking_reasoning",
+        "name": "Tư duy và lập luận toán học",
+        "name_en": "Mathematical Thinking and Reasoning",
+        "weight": 1.0,
+        "description": "Khả năng thực hiện các thao tác tư duy (so sánh, phân tích, tổng hợp, đặc biệt hóa, khái quát hóa, tương tự, quy nạp, diễn dịch), chỉ ra chứng cứ, lý lẽ và lập luận hợp lý trước khi kết luận.",
+        "levels": [
+          {
+            "score": 1,
+            "tier": "can_ho_tro",
+            "label": "Chưa hình thành thao tác tư duy cơ bản",
+            "description": "Gặp khó khăn ngay cả khi so sánh, phân loại các đối tượng toán học quen thuộc; chưa tự liên kết được dữ kiện đề bài với kết luận nếu không có hướng dẫn trực tiếp từng bước.",
+            "simulator_behavior": "Dừng lại rất sớm, chép lại đề bài hoặc đoán kết quả cảm tính không kèm lập luận.",
+            "typical_errors": [
+              "Đoán đáp án không có cơ sở",
+              "Không phân biệt được giả thiết và kết luận"
+            ]
+          },
+          {
+            "score": 2,
+            "tier": "can_ho_tro",
+            "label": "Nhận biết quan hệ đơn giản còn rời rạc",
+            "description": "Nhận ra được một vài điểm giống hoặc khác bề mặt khi có ví dụ minh họa cụ thể, nhưng tư duy còn rời rạc và dễ nhầm lẫn quan hệ nhân quả trong toán học.",
+            "simulator_behavior": "Viết vài ý rời rạc, suy luận nhảy cóc hoặc áp dụng ngược chiều quy tắc.",
+            "typical_errors": [
+              "Nhầm lẫn chiều suy luận thuận và đảo",
+              "Suy luận nhảy cóc không có bước trung gian"
+            ]
+          },
+          {
+            "score": 3,
+            "tier": "can_ho_tro",
+            "label": "Thực hiện suy luận 1 bước theo khuôn mẫu",
+            "description": "Thực hiện được thao tác so sánh, phân tích hoặc suy diễn 1 bước theo đúng khuôn mẫu vừa học, nhưng lúng túng khi phải giải thích lý do hoặc xử lý thêm điều kiện.",
+            "simulator_behavior": "Áp dụng rập khuôn một công thức/quy tắc quen thuộc mà bỏ qua điều kiện áp dụng.",
+            "typical_errors": [
+              "Áp dụng quy tắc máy móc không xét điều kiện",
+              "Không giải thích được lý do của phép biến đổi"
+            ]
+          },
+          {
+            "score": 4,
+            "tier": "dat_chuan",
+            "label": "Suy diễn chuỗi ngắn nhưng thiếu chặt chẽ",
+            "description": "Bước đầu thực hiện được chuỗi lập luận khoảng 2 bước ở bài quen thuộc, nhưng dễ bỏ sót bước trung gian, thiếu căn cứ hoặc kết luận vội vàng khi gặp yếu tố gây nhiễu.",
+            "simulator_behavior": "Đúng định hướng ở bước đầu nhưng để hổng căn cứ hoặc mất điều kiện ở bước tiếp theo.",
+            "typical_errors": [
+              "Thiếu điều kiện xác định hoặc điều kiện ràng buộc",
+              "Kết luận vội vàng từ một trường hợp riêng"
+            ]
+          },
+          {
+            "score": 5,
+            "tier": "dat_chuan",
+            "label": "Lập luận đạt chuẩn với dạng bài cơ bản",
+            "description": "Thực hiện được phân tích, tổng hợp và suy diễn cơ bản cho các dạng bài chuẩn trong đề cương; nêu được lý lẽ chính cho từng bước làm quen thuộc.",
+            "simulator_behavior": "Trình bày đủ các bước suy luận cơ bản theo chuẩn SGK, đôi khi còn diễn giải dài hoặc sơ hở nhẹ ở trường hợp biên.",
+            "typical_errors": [
+              "Bỏ sót trường hợp biên hoặc trường hợp đặc biệt",
+              "Lập luận còn rườm rà ở bước trung gian"
+            ]
+          },
+          {
+            "score": 6,
+            "tier": "dat_chuan",
+            "label": "Lập luận khá mạch lạc trong bài nhiều bước",
+            "description": "Kết nối tương đối tốt các dữ kiện trong bài toán 2–3 bước; bước đầu biết dùng tương tự hoặc quy nạp đơn giản để dự đoán kết quả nhưng còn dễ vấp trước bẫy logic.",
+            "simulator_behavior": "Lập luận có mạch rõ ràng ở bài chuẩn và biến thể nhẹ, nhưng dễ mắc lỗi nếu bài yêu cầu chia nhiều trường hợp.",
+            "typical_errors": [
+              "Chia trường hợp chưa đầy đủ hoặc bị trùng lặp",
+              "Dễ mắc bẫy ở bước biến đổi không tương đương"
+            ]
+          },
+          {
+            "score": 7,
+            "tier": "kha",
+            "label": "Tư duy phân tích và suy diễn vững vàng",
+            "description": "Chủ động phân tích cấu trúc bài toán, xây dựng chuỗi lập luận chặt chẽ, biết xét điều kiện cần/đủ cơ bản và tự phát hiện các điểm bất hợp lý trong lời giải.",
+            "simulator_behavior": "Lập luận mạch lạc, có đối chiếu điều kiện và loại trừ trường hợp sai cơ bản, hiếm khi mắc lỗi logic.",
+            "typical_errors": [
+              "Thiếu tinh gọn khi biện luận bài toán có nhiều nhánh"
+            ]
+          },
+          {
+            "score": 8,
+            "tier": "kha",
+            "label": "Khái quát hóa tốt và lập luận đa nhánh",
+            "description": "Biết rút ra quy luật tổng quát từ các trường hợp cụ thể, lập luận chặt chẽ qua nhiều nhánh và phát hiện, chỉnh sửa được lỗi sai trong lập luận của người khác.",
+            "simulator_behavior": "Xử lý tốt các bài toán có ràng buộc hoặc biện luận nhiều nhánh, giải thích rõ ràng lý do từng phép biến đổi.",
+            "typical_errors": [
+              "Đôi khi chưa phát hiện hướng chứng minh ngắn hơn ở bài nâng cao"
+            ]
+          },
+          {
+            "score": 9,
+            "tier": "gioi",
+            "label": "Tư duy phản biện và lập luận sâu sắc",
+            "description": "Độc lập xây dựng chuỗi chứng minh hoặc lập luận chặt chẽ cho bài toán phức tạp; biết phản biện, kiểm chứng giả thuyết và đối chiếu nhiều hướng suy luận khác nhau.",
+            "simulator_behavior": "Trình bày chuỗi suy luận chặt chẽ, biện luận đầy đủ mọi trường hợp và chủ động kiểm chứng kết quả.",
+            "typical_errors": [
+              "Hầu như không mắc lỗi logic, chỉ có thể mất thời gian ở bài toán mở rất khó"
+            ]
+          },
+          {
+            "score": 10,
+            "tier": "gioi",
+            "label": "Tư duy toán học xuất sắc và sáng tạo",
+            "description": "Làm chủ linh hoạt các thao tác tư duy bậc cao (đặc biệt hóa, khái quát hóa, tương tự, quy nạp, phản chứng); nhanh chóng nhìn ra bản chất vấn đề và xây dựng lập luận ngắn gọn, sắc bén cho bài toán lạ.",
+            "simulator_behavior": "Phát hiện ngay cấu trúc cốt lõi của bài toán, trình bày lập luận súc tích, chính xác tuyệt đối và tối ưu.",
+            "typical_errors": []
+          }
+        ]
+      },
+      {
+        "id": "mathematical_modeling",
+        "name": "Mô hình hóa toán học",
+        "name_en": "Mathematical Modeling",
+        "weight": 1.0,
+        "description": "Khả năng xác định mô hình toán học (công thức, phương trình, bảng biểu, đồ thị, sơ đồ, hình vẽ...) cho tình huống thực tiễn, giải quyết vấn đề trong mô hình và thể hiện, đánh giá lời giải trong ngữ cảnh thực tiễn.",
+        "levels": [
+          {
+            "score": 1,
+            "tier": "can_ho_tro",
+            "label": "Chưa chuyển đổi được tình huống sang toán học",
+            "description": "Chưa nhận ra mối liên hệ giữa tình huống thực tiễn hoặc bài toán có lời văn với phép tính, biểu thức hay hình vẽ toán học.",
+            "simulator_behavior": "Lấy các con số trong đề rồi cộng/trừ/nhân/chia tùy tiện không bám theo ngữ cảnh bài toán.",
+            "typical_errors": [
+              "Ghép số liệu ngẫu nhiên không theo ý nghĩa ngữ cảnh",
+              "Không xác định được đại lượng cần biểu diễn"
+            ]
+          },
+          {
+            "score": 2,
+            "tier": "can_ho_tro",
+            "label": "Mô hình hóa lệ thuộc bề mặt vào từ khóa",
+            "description": "Chỉ chọn phép tính hoặc mô hình dựa trên vài từ khóa đơn lẻ (như nhiều hơn, ít hơn, gấp, giảm) nên rất dễ lập sai mô hình khi câu chữ diễn đạt khác đi.",
+            "simulator_behavior": "Bị đánh lừa bởi từ khóa ngược nghĩa trong đề, lập sai chiều phép tính hoặc quan hệ đại lượng.",
+            "typical_errors": [
+              "Hiểu máy móc từ khóa dẫn đến đảo ngược phép toán",
+              "Bỏ qua mối quan hệ giữa các đại lượng trong ngữ cảnh"
+            ]
+          },
+          {
+            "score": 3,
+            "tier": "can_ho_tro",
+            "label": "Lập được mô hình 1 bước khi có gợi ý",
+            "description": "Chuyển đổi được tình huống thực tiễn quen thuộc 1 bước sang phép tính, sơ đồ hoặc biểu thức đơn giản khi có khung hướng dẫn, nhưng lúng túng khi xuất hiện từ 2 đại lượng liên kết.",
+            "simulator_behavior": "Lập đúng mô hình cho bài 1 đại lượng quen thuộc, nhưng sai hoặc bỏ trống khi bài có nhiều dữ kiện liên kết.",
+            "typical_errors": [
+              "Nhầm lẫn vai trò giữa các đại lượng khác nhau",
+              "Không chuyển được sang mô hình khi thiếu sơ đồ gợi ý"
+            ]
+          },
+          {
+            "score": 4,
+            "tier": "dat_chuan",
+            "label": "Lập mô hình đơn giản nhưng dễ thiếu điều kiện",
+            "description": "Tự thiết lập được phép tính, sơ đồ, bảng hoặc phương trình đơn giản cho bài toán thực tiễn quen, nhưng hay quên đơn vị đo, chưa đặt điều kiện thực tế hoặc bỏ sót một chi tiết.",
+            "simulator_behavior": "Lập được mô hình gần đúng nhưng quên đổi đơn vị hoặc quên điều kiện thực tế (nguyên dương, giới hạn trên/dưới).",
+            "typical_errors": [
+              "Quên đổi cùng đơn vị đo trước khi lập biểu thức",
+              "Thiếu điều kiện thực tế của ẩn số hoặc đại lượng"
+            ]
+          },
+          {
+            "score": 5,
+            "tier": "dat_chuan",
+            "label": "Mô hình hóa đạt chuẩn với tình huống quen thuộc",
+            "description": "Xác định và giải đúng mô hình toán học (biểu thức, phương trình, bảng biểu, hình vẽ...) cho các bài toán thực tiễn chuẩn trong chương trình; bước đầu trả kết quả về ngữ cảnh.",
+            "simulator_behavior": "Thiết lập đúng mô hình chuẩn và tính ra kết quả, nhưng phần diễn giải lại ý nghĩa thực tế còn sơ sài.",
+            "typical_errors": [
+              "Chưa kiểm tra xem nghiệm toán học có phù hợp thực tế không",
+              "Diễn giải kết luận thực tế chưa đầy đủ"
+            ]
+          },
+          {
+            "score": 6,
+            "tier": "dat_chuan",
+            "label": "Mô hình hóa bài nhiều mối quan hệ và biết đối chiếu",
+            "description": "Lập đúng mô hình cho tình huống có 2–3 mối quan hệ quen thuộc; biết đối chiếu đơn vị và kiểm tra sơ bộ tính hợp lý của kết quả trong thực tế.",
+            "simulator_behavior": "Lập mô hình đúng, có đối chiếu điều kiện cơ bản nhưng lúng túng nếu đề chứa dữ kiện nhiễu hoặc tình huống mới.",
+            "typical_errors": [
+              "Bị rối khi đề bài có thêm thông tin thừa không cần dùng",
+              "Khó chuyển đổi sang dạng biểu diễn khác (bảng sang đồ thị hoặc ngược lại)"
+            ]
+          },
+          {
+            "score": 7,
+            "tier": "kha",
+            "label": "Mô hình hóa chắc chắn với tình huống biến thể",
+            "description": "Biết tóm tắt tình huống, lọc dữ kiện thừa/thiếu và lựa chọn mô hình phù hợp (công thức, hệ thức, bảng, đồ thị, hình học) để giải quyết bài toán thực tiễn mức khá.",
+            "simulator_behavior": "Tách lọc dữ kiện rõ ràng, thiết lập mô hình chính xác và kết luận đúng theo câu hỏi thực tế.",
+            "typical_errors": [
+              "Đôi khi chọn mô hình đúng nhưng chưa thật gọn nhẹ"
+            ]
+          },
+          {
+            "score": 8,
+            "tier": "kha",
+            "label": "Linh hoạt lựa chọn và chuyển đổi mô hình",
+            "description": "Chuyển đổi thành thạo giữa nhiều dạng biểu diễn (lời văn, bảng số liệu, sơ đồ, đồ thị, công thức) để chọn mô hình tối ưu; đánh giá được tính hợp lý của kết quả.",
+            "simulator_behavior": "Chọn mô hình gọn gàng, kiểm tra chặt điều kiện thực tế và loại trừ nghiệm không phù hợp.",
+            "typical_errors": [
+              "Ít phân tích sâu về sai số hoặc giả định ngầm của mô hình"
+            ]
+          },
+          {
+            "score": 9,
+            "tier": "gioi",
+            "label": "Mô hình hóa hiệu quả bài toán thực tiễn phức hợp",
+            "description": "Xây dựng chính xác mô hình toán học cho tình huống nhiều ràng buộc, liên môn hoặc dữ liệu thực tế phức tạp; đánh giá rõ ý nghĩa và giới hạn của lời giải.",
+            "simulator_behavior": "Thiết lập mô hình chặt chẽ cho bài toán nhiều ràng buộc, giải thích tường minh ý nghĩa thực tiễn của đáp số.",
+            "typical_errors": [
+              "Hiếm mắc lỗi, chỉ cần cân nhắc thêm khi giả thiết thực tế mở"
+            ]
+          },
+          {
+            "score": 10,
+            "tier": "gioi",
+            "label": "Làm chủ và cải tiến mô hình toán học",
+            "description": "Sáng tạo và tối ưu hóa mô hình toán học cho các vấn đề thực tiễn mở, chưa từng gặp; chủ động đánh giá giới hạn mô hình, sai số và điều chỉnh mô hình khi điều kiện thay đổi.",
+            "simulator_behavior": "Xây dựng mô hình tinh gọn, chính xác tuyệt đối, đánh giá đầy đủ tính thực tiễn và khả năng mở rộng.",
+            "typical_errors": []
+          }
+        ]
+      },
+      {
+        "id": "mathematical_problem_solving",
+        "name": "Giải quyết vấn đề toán học",
+        "name_en": "Mathematical Problem Solving",
+        "weight": 1.0,
+        "description": "Khả năng nhận biết, phát hiện vấn đề cần giải quyết; đề xuất và lựa chọn cách thức, giải pháp hợp lý; thực hiện giải pháp, đánh giá kết quả và khái quát hóa cho vấn đề tương tự.",
+        "levels": [
+          {
+            "score": 1,
+            "tier": "can_ho_tro",
+            "label": "Chưa nhận diện được yêu cầu cần giải quyết",
+            "description": "Lúng túng trước bài toán, chưa xác định được bài yêu cầu tìm gì và không hình thành được bước khởi đầu.",
+            "simulator_behavior": "Bỏ trống, viết lại một phần đề bài hoặc không đưa ra được bước giải nào có nghĩa.",
+            "typical_errors": [
+              "Không xác định được đích cần tìm",
+              "Không biết bắt đầu bài giải từ đâu"
+            ]
+          },
+          {
+            "score": 2,
+            "tier": "can_ho_tro",
+            "label": "Thử sai cảm tính, thiếu kế hoạch giải",
+            "description": "Nhận ra yêu cầu bề mặt nhưng chỉ thử làm rời rạc theo cảm tính, dễ bỏ dở giữa chừng khi gặp bước biến đổi hoặc tính toán khó hơn một chút.",
+            "simulator_behavior": "Thực hiện một vài phép tính rời rạc không dẫn đến đáp án rồi bỏ ngang.",
+            "typical_errors": [
+              "Làm theo cảm tính không có hướng giải rõ ràng",
+              "Bỏ dở bài khi gặp bước trung gian"
+            ]
+          },
+          {
+            "score": 3,
+            "tier": "can_ho_tro",
+            "label": "Giải được bài 1 bước đúng theo bài mẫu",
+            "description": "Thực hiện được quy trình giải quen thuộc cho bài cơ bản 1 bước giống hệt ví dụ mẫu; bế tắc khi bài đổi cách hỏi hoặc thêm bước trung gian.",
+            "simulator_behavior": "Làm được ý cơ bản đầu tiên giống bài mẫu nhưng sai hoàn toàn hoặc dừng lại ở ý cần kết nối 2 bước.",
+            "typical_errors": [
+              "Rập khuôn theo ví dụ mẫu kể cả khi cấu trúc bài đã đổi",
+              "Bế tắc khi phải tự tìm bước trung gian"
+            ]
+          },
+          {
+            "score": 4,
+            "tier": "dat_chuan",
+            "label": "Giải được bài 2 bước đơn giản nhưng dễ sai sót",
+            "description": "Đề xuất được hướng giải quen thuộc cho bài toán 2 bước cơ bản, nhưng trong khi thực hiện dễ mắc lỗi thao tác, nhầm dấu/phép tính hoặc quên hoàn tất bước cuối.",
+            "simulator_behavior": "Đi đúng hướng ở bước đầu nhưng mắc lỗi tính toán/biến đổi giữa chừng và không phát hiện ra.",
+            "typical_errors": [
+              "Sai thao tác tính toán hoặc biến đổi giữa chừng",
+              "Quên bước kết luận cuối cùng sau khi tìm giá trị trung gian"
+            ]
+          },
+          {
+            "score": 5,
+            "tier": "dat_chuan",
+            "label": "Giải quyết ổn định dạng bài chuẩn chương trình",
+            "description": "Nhận biết rõ vấn đề, chọn đúng phương pháp chuẩn theo đề cương và hoàn thành trọn vẹn các dạng bài tập cơ bản.",
+            "simulator_behavior": "Giải trọn vẹn các bài chuẩn SGK theo một cách quen thuộc, ít khi kiểm tra lại đáp số.",
+            "typical_errors": [
+              "Không thử lại kết quả nên bỏ sót sai sót bất cẩn",
+              "Lúng túng nếu bài đòi hỏi kết hợp hai kiến thức khác bài học"
+            ]
+          },
+          {
+            "score": 6,
+            "tier": "dat_chuan",
+            "label": "Giải tốt bài chuẩn và xử lý được biến thể nhẹ",
+            "description": "Hoàn thành thành thạo bài toán nhiều bước mức trung bình khá và thích nghi được với biến thể nhẹ; có thể tự sửa lỗi nhỏ nếu được nhắc rà soát.",
+            "simulator_behavior": "Giải đúng phần lớn bài chuẩn và biến thể nhẹ, nhưng cách giải đôi khi còn dài dòng.",
+            "typical_errors": [
+              "Chọn hướng giải dài dễ phát sinh lỗi tính toán",
+              "Chưa quen với bài toán đòi hỏi bước biến đổi phụ"
+            ]
+          },
+          {
+            "score": 7,
+            "tier": "kha",
+            "label": "Chủ động phân tách vấn đề và kiểm tra kết quả",
+            "description": "Biết chia bài toán lớn thành các bước nhỏ hợp lý, lựa chọn chiến lược giải phù hợp và chủ động kiểm tra lại tính đúng đắn của lời giải.",
+            "simulator_behavior": "Tổ chức các bước giải rõ ràng, hợp lý, có tự kiểm chứng đáp án và hiếm mắc lỗi quy trình.",
+            "typical_errors": [
+              "Còn mất thời gian tìm hướng tiếp cận khi gặp bài hoàn toàn mới"
+            ]
+          },
+          {
+            "score": 8,
+            "tier": "kha",
+            "label": "Giải quyết linh hoạt bài toán không theo mẫu",
+            "description": "Biết điều chỉnh chiến lược khi hướng đầu tiên gặp bế tắc; biết vận dụng kết quả và kinh nghiệm từ bài đã biết để giải bài toán tương tự ở mức khó hơn.",
+            "simulator_behavior": "Chủ động xoay chuyển phương pháp hợp lý khi gặp cản trở, hoàn thành chính xác bài biến thể mức khá giỏi.",
+            "typical_errors": [
+              "Đôi khi chưa khái quát hóa lời giải thành phương pháp chung"
+            ]
+          },
+          {
+            "score": 9,
+            "tier": "gioi",
+            "label": "Giải thành thạo bài toán tổng hợp và nâng cao",
+            "description": "Kết hợp nhuần nhuyễn nhiều mảng kiến thức để giải quyết bài toán vận dụng cao; biết đánh giá, so sánh ưu nhược điểm giữa nhiều cách giải khác nhau.",
+            "simulator_behavior": "Tìm ra lời giải chính xác, chặt chẽ cho bài toán tổng hợp khó và ưu tiên cách làm gọn.",
+            "typical_errors": [
+              "Rất hiếm sai sót, chủ yếu ở các bài toán mở có yêu cầu sáng tạo cao"
+            ]
+          },
+          {
+            "score": 10,
+            "tier": "gioi",
+            "label": "Giải quyết vấn đề xuất sắc và khái quát hóa",
+            "description": "Xử lý sáng tạo các bài toán lạ, bài toán mở hoặc tích hợp liên chủ đề; tối ưu hóa lời giải và khái quát thành phương pháp cho cả lớp bài toán tương tự.",
+            "simulator_behavior": "Đưa ra giải pháp tối ưu, sáng tạo, chính xác tuyệt đối và thể hiện khả năng kiểm soát toàn bộ tiến trình giải.",
+            "typical_errors": []
+          }
+        ]
+      },
+      {
+        "id": "mathematical_communication",
+        "name": "Giao tiếp toán học",
+        "name_en": "Mathematical Communication",
+        "weight": 1.0,
+        "description": "Khả năng nghe hiểu, đọc hiểu và ghi chép thông tin toán học trọng tâm; trình bày, diễn đạt ý tưởng và giải pháp toán học; sử dụng hiệu quả ngôn ngữ toán học (chữ số, ký hiệu, biểu đồ, đồ thị, liên kết logic) kết hợp ngôn ngữ thông thường.",
+        "levels": [
+          {
+            "score": 1,
+            "tier": "can_ho_tro",
+            "label": "Đọc hiểu đề và sử dụng ký hiệu rất hạn chế",
+            "description": "Thường đọc sót hoặc hiểu sai thông tin cốt lõi của đề bài; chưa viết đúng các ký hiệu và quy ước toán học tối thiểu.",
+            "simulator_behavior": "Hiểu nhầm câu hỏi của đề, viết ký hiệu sai lệch hoặc chỉ ghi một vài con số rời rạc không rõ ý.",
+            "typical_errors": [
+              "Đọc sót dữ kiện quan trọng trong đề bài",
+              "Viết sai ký hiệu toán học cơ bản"
+            ]
+          },
+          {
+            "score": 2,
+            "tier": "can_ho_tro",
+            "label": "Diễn đạt rời rạc, hay nhầm quy ước ký hiệu",
+            "description": "Nắm được ý sơ lược của đề ngắn nhưng trình bày lộn xộn, thường dùng sai dấu bằng, dấu ngoặc, đơn vị hoặc ký hiệu đặc trưng của chủ đề.",
+            "simulator_behavior": "Viết chuỗi dấu '=' nối sai quy tắc, thiếu đơn vị, thiếu lời giải thích hoặc ghi đáp án mơ hồ.",
+            "typical_errors": [
+              "Dùng dấu '=' sai bản chất (nối các biểu thức không bằng nhau)",
+              "Thiếu dấu ngoặc hoặc thiếu đơn vị đo"
+            ]
+          },
+          {
+            "score": 3,
+            "tier": "can_ho_tro",
+            "label": "Đọc hiểu đề ngắn, trình bày còn cộc lốc",
+            "description": "Nhận diện được thông tin chính trong bài ngắn quen thuộc nhưng trình bày thiếu bước liên kết, lẫn lộn ngôn ngữ nói thông thường với ngôn ngữ toán học.",
+            "simulator_behavior": "Chỉ viết phép tính và đáp số ngắn gọn, thiếu câu dẫn, thiếu ký hiệu nối bước hoặc thiếu kết luận.",
+            "typical_errors": [
+              "Trình bày thiếu câu dẫn và kết luận",
+              "Diễn đạt mơ hồ bằng ngôn ngữ nói thay vì thuật ngữ toán"
+            ]
+          },
+          {
+            "score": 4,
+            "tier": "dat_chuan",
+            "label": "Diễn đạt được ý chính nhưng chưa chuẩn mực",
+            "description": "Đọc hiểu khá ổn đề bài cơ bản và biết trình bày theo bố cục mẫu, nhưng còn dùng ký hiệu chưa nhất quán hoặc diễn đạt chưa rõ ở các bước chuyển tiếp.",
+            "simulator_behavior": "Lời giải đọc hiểu được ý đồ nhưng đôi chỗ dùng ký hiệu suy ra/tương đương hoặc gọi tên đối tượng chưa chuẩn.",
+            "typical_errors": [
+              "Dùng ký hiệu chưa nhất quán xuyên suốt bài làm",
+              "Bỏ sót câu kết luận trả lời đúng trọng tâm đề bài"
+            ]
+          },
+          {
+            "score": 5,
+            "tier": "dat_chuan",
+            "label": "Giao tiếp toán học đạt chuẩn cơ bản",
+            "description": "Đọc hiểu đúng yêu cầu của đề chuẩn, trình bày bài giải đủ ý, dùng đúng hầu hết ký hiệu, bảng biểu, hình vẽ cơ bản theo quy ước chương trình.",
+            "simulator_behavior": "Trình bày rõ ràng theo đúng khuôn mẫu SGK, đủ các bước chính và câu kết luận cơ bản.",
+            "typical_errors": [
+              "Diễn đạt đôi chỗ còn dài dòng hoặc lặp ý",
+              "Đôi khi bỏ sót chú thích nhỏ trên bảng/hình vẽ"
+            ]
+          },
+          {
+            "score": 6,
+            "tier": "dat_chuan",
+            "label": "Trình bày mạch lạc, kết hợp khá tốt lời và ký hiệu",
+            "description": "Biết tóm tắt thông tin toán học trọng tâm hiệu quả; trình bày lời giải có cấu trúc rõ ràng, kết hợp hợp lý giữa lời văn và ký hiệu toán học.",
+            "simulator_behavior": "Trình bày sạch sẽ, dễ theo dõi, liên kết giữa các bước tốt và hiếm khi nhầm ký hiệu.",
+            "typical_errors": [
+              "Đôi lúc chưa diễn đạt thật súc tích ở bài nhiều dữ kiện"
+            ]
+          },
+          {
+            "score": 7,
+            "tier": "kha",
+            "label": "Sử dụng thành thạo ngôn ngữ toán học",
+            "description": "Đọc hiểu nhanh đề bài nhiều dữ kiện; diễn đạt chính xác, ngắn gọn và biết sử dụng sơ đồ, bảng, đồ thị hoặc ký hiệu chuẩn để làm rõ ý tưởng.",
+            "simulator_behavior": "Trình bày khoa học, phân tách ý rõ ràng, dùng thuật ngữ và ký hiệu chuẩn xác.",
+            "typical_errors": [
+              "Ít lỗi trình bày, thỉnh thoảng chỉ thiếu nhấn mạnh điều kiện phụ"
+            ]
+          },
+          {
+            "score": 8,
+            "tier": "kha",
+            "label": "Trình bày chặt chẽ và giải thích thuyết phục",
+            "description": "Diễn đạt mạch lạc cả với các bài toán phức tạp nhiều bước; giải thích rõ cơ sở của từng bước làm và chỉ rõ điểm cần lưu ý.",
+            "simulator_behavior": "Lời giải rõ ràng, chuẩn mực, nêu tường minh mọi giả thiết, điều kiện và kết luận.",
+            "typical_errors": [
+              "Hầu như không có lỗi giao tiếp toán học đáng kể"
+            ]
+          },
+          {
+            "score": 9,
+            "tier": "gioi",
+            "label": "Diễn đạt chuẩn xác, cô đọng ở bài nâng cao",
+            "description": "Đọc hiểu sâu đề bài dài hoặc phức tạp, chuyển đổi mượt mà giữa các dạng biểu diễn toán học và trình bày sắc nét, mạch lạc như lời giải mẫu.",
+            "simulator_behavior": "Trình bày cô đọng, chuẩn mực cao, liên kết logic mượt mà giữa ký hiệu và lời giải thích.",
+            "typical_errors": []
+          },
+          {
+            "score": 10,
+            "tier": "gioi",
+            "label": "Làm chủ hoàn toàn giao tiếp toán học",
+            "description": "Sử dụng ngôn ngữ toán học chuẩn mực học thuật, truyền đạt sáng rõ các ý tưởng phức tạp và có khả năng hiệu đính, hoàn thiện cách trình bày của người khác.",
+            "simulator_behavior": "Lời giải hoàn chỉnh, chuẩn xác tuyệt đối về ký hiệu, bố cục khoa học và có sức thuyết phục cao.",
+            "typical_errors": []
+          }
+        ]
+      },
+      {
+        "id": "mathematical_tools_usage",
+        "name": "Sử dụng công cụ, phương tiện học toán",
+        "name_en": "Using Mathematical Tools and Resources",
+        "weight": 1.0,
+        "description": "Khả năng nhận biết tên gọi, tác dụng, quy cách sử dụng các công cụ và phương tiện học toán phù hợp cấp học (đồ dùng trực quan, thước, êke, compa, máy tính cầm tay, bảng biểu, phần mềm/công cụ số) để tính toán, dựng hình, khám phá và giải quyết vấn đề, đồng thời nhận biết ưu nhược điểm của công cụ.",
+        "levels": [
+          {
+            "score": 1,
+            "tier": "can_ho_tro",
+            "label": "Chưa biết sử dụng công cụ học toán cơ bản",
+            "description": "Chưa nhận biết đúng công dụng hoặc thao tác sai các công cụ tối thiểu theo cấp học (đồ dùng đếm, thước đo, máy tính cầm tay, bảng số liệu...).",
+            "simulator_behavior": "Thực hiện thao tác đo/vẽ/tính hỗ trợ sai quy cách nghiêm trọng dẫn đến kết quả vô lý.",
+            "typical_errors": [
+              "Chọn sai công cụ cho yêu cầu bài toán",
+              "Thao tác cơ bản sai quy cách (lệch vạch đo, bấm sai phép tính căn bản)"
+            ]
+          },
+          {
+            "score": 2,
+            "tier": "can_ho_tro",
+            "label": "Thao tác công cụ chậm và dễ nhầm lẫn",
+            "description": "Nhận biết được tên các công cụ quen thuộc nhưng thao tác còn lúng túng, dễ sai sót như quên ngoặc khi bấm máy tính, đọc lệch bảng số liệu hoặc làm tròn sai.",
+            "simulator_behavior": "Mắc lỗi thao tác công cụ điển hình (bấm thiếu dấu ngoặc cho số âm/phân số, đọc nhầm cột bảng, làm tròn sai chữ số).",
+            "typical_errors": [
+              "Quên dấu ngoặc khi nhập biểu thức vào máy tính",
+              "Làm tròn số hoặc đọc thang chia sai quy tắc"
+            ]
+          },
+          {
+            "score": 3,
+            "tier": "can_ho_tro",
+            "label": "Dùng được công cụ cho thao tác đơn lẻ có hướng dẫn",
+            "description": "Thực hiện được một thao tác đơn giản quen thuộc bằng công cụ (đo độ dài, tính phép tính đơn, vẽ hình cơ bản) khi có nhắc lại quy cách, nhưng bối rối khi phải phối hợp nhiều bước.",
+            "simulator_behavior": "Thực hiện đúng thao tác đơn lẻ nhưng sai khi cần kết hợp nhiều bước trên công cụ hoặc chuyển đổi đơn vị/dạng hiển thị.",
+            "typical_errors": [
+              "Sai khi xử lý biểu thức nhiều bước trên công cụ tính",
+              "Lúng túng khi dựng hình cần phối hợp nhiều dụng cụ"
+            ]
+          },
+          {
+            "score": 4,
+            "tier": "dat_chuan",
+            "label": "Sử dụng công cụ cho tác vụ quen nhưng còn phụ thuộc",
+            "description": "Tự dùng được công cụ hỗ trợ cho bài tập quen thuộc, nhưng còn phụ thuộc máy móc và ít nhận ra kết quả vô lý khi lỡ thao tác nhầm.",
+            "simulator_behavior": "Dùng công cụ cho bước tính/dựng hình cơ bản nhưng chép nguyên kết quả sai do bấm nhầm mà không ước lượng kiểm tra.",
+            "typical_errors": [
+              "Tin tuyệt đối vào kết quả bấm nhầm mà không ước lượng độ lớn",
+              "Chép kết quả xấp xỉ thập phân khi đề yêu cầu giá trị đúng"
+            ]
+          },
+          {
+            "score": 5,
+            "tier": "dat_chuan",
+            "label": "Sử dụng công cụ đạt chuẩn chương trình",
+            "description": "Lựa chọn và sử dụng đúng quy cách các công cụ, phương tiện học toán phổ thông theo cấp học để hỗ trợ tính toán, vẽ hình và đọc bảng biểu ở mức bài tập chuẩn.",
+            "simulator_behavior": "Dùng công cụ đúng quy trình cho bài tập chuẩn, tính toán và trình bày số liệu hỗ trợ đạt yêu cầu.",
+            "typical_errors": [
+              "Chưa tận dụng công cụ để kiểm tra ngược lại đáp án",
+              "Đôi khi làm tròn trung gian quá sớm gây sai lệch nhẹ"
+            ]
+          },
+          {
+            "score": 6,
+            "tier": "dat_chuan",
+            "label": "Thao tác công cụ thành thạo và khá chính xác",
+            "description": "Sử dụng trôi chảy công cụ cho các phép tính nhiều bước, dựng hình chuẩn xác hoặc đọc biểu đồ/bảng số liệu; bước đầu biết kiểm tra lại khi thấy kết quả bất thường.",
+            "simulator_behavior": "Thao tác công cụ chính xác, hạn chế lỗi làm tròn và lỗi nhập liệu ở các bài trung bình khá.",
+            "typical_errors": [
+              "Chưa khai thác hết các chức năng hỗ trợ nâng cao của công cụ"
+            ]
+          },
+          {
+            "score": 7,
+            "tier": "kha",
+            "label": "Chủ động dùng công cụ để kiểm chứng lời giải",
+            "description": "Biết kết hợp tính tay và công cụ (máy tính, bảng giá trị, hình vẽ chính xác, công cụ số) để ước lượng, thử nghiệm và kiểm tra ngược tính đúng đắn của lời giải.",
+            "simulator_behavior": "Tận dụng công cụ để kiểm chứng kết quả và phát hiện sớm sai sót tính toán.",
+            "typical_errors": [
+              "Đôi khi dùng công cụ giải số thay vì rút gọn giải tích nhanh hơn"
+            ]
+          },
+          {
+            "score": 8,
+            "tier": "kha",
+            "label": "Khai thác hiệu quả tính năng nâng cao của công cụ",
+            "description": "Sử dụng thành thạo các tính năng phù hợp cấp học (chế độ giải phương trình/bảng giá trị/thống kê, dựng hình hoặc vẽ đồ thị trực quan) để tăng tốc độ và độ chính xác.",
+            "simulator_behavior": "Phối hợp nhịp nhàng giữa tư duy giải tích và công cụ hỗ trợ để xử lý nhanh, chuẩn các bước phức tạp.",
+            "typical_errors": [
+              "Thỉnh thoảng cần chú ý hơn đến giới hạn hiển thị hoặc sai số máy"
+            ]
+          },
+          {
+            "score": 9,
+            "tier": "gioi",
+            "label": "Hiểu giới hạn công cụ và kiểm soát sai số tốt",
+            "description": "Nhận biết rõ ưu, nhược điểm của từng công cụ (sai số làm tròn, giới hạn hiển thị, nghiệm xấp xỉ); biết khi nào cần giải chính xác bằng lý thuyết thay vì lệ thuộc công cụ.",
+            "simulator_behavior": "Sử dụng công cụ thông minh, kiểm soát chặt sai số làm tròn và không bị đánh lừa bởi kết quả xấp xỉ.",
+            "typical_errors": []
+          },
+          {
+            "score": 10,
+            "tier": "gioi",
+            "label": "Làm chủ toàn diện công cụ để khám phá toán học",
+            "description": "Sử dụng sáng tạo, chính xác các công cụ và phương tiện học toán/công nghệ để dự đoán quy luật, mô phỏng trực quan, kiểm chứng giả thuyết và hỗ trợ giải quyết bài toán khó.",
+            "simulator_behavior": "Khai thác tối ưu công cụ để kiểm chứng, biểu diễn trực quan và đảm bảo độ chính xác tuyệt đối cho lời giải.",
+            "typical_errors": []
+          }
+        ]
+      }
+    ]
+  }
+}

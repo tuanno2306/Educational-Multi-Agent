@@ -72,6 +72,8 @@ logs/
 *.sqlite3
 chroma_db/
 .chroma/
+minio_data/
+backend/uploads/
 
 # IDEs & Editors
 .vscode/
