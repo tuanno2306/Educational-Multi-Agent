@@ -38,8 +38,8 @@ async def upload_file(
     data = await file.read()
     if not data:
         raise HTTPException(status_code=400, detail="File tải lên bị rỗng")
-    if len(data) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File vượt quá giới hạn 15MB")
+    if len(data) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File vượt quá giới hạn 50MB")
 
     try:
         uploaded = storage_service.upload_bytes(
@@ -67,7 +67,7 @@ def get_file(object_key: str):
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"Không thể đọc file từ MinIO: {exc}") from exc
+        raise HTTPException(status_code=503, detail=f"Không thể đọc file từ Supabase Storage: {exc}") from exc
 
 
 @router.get("/documents")

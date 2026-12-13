@@ -89,3 +89,5 @@ chroma_db/
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+/minio_data/

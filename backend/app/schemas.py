@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -26,16 +25,6 @@ class TeacherProfileUpdate(BaseModel):
     ability_scores: dict[str, float] | None = None
     plain_text_profile: str | None = None
     input_mode: Literal["plain_text", "structured", "hybrid"] | None = None
-    note: str | None = None
-
-
-class ExamRecordCreate(BaseModel):
-    exam_title: str = Field(..., min_length=1, max_length=200)
-    grade_level: int = Field(..., ge=1, le=12)
-    topic_name: str | None = None
-    overall_score: float = Field(..., ge=0.0, le=10.0)
-    ability_scores: dict[str, float] = Field(default_factory=dict)
-    taken_at: datetime | None = None
 
 
 # --- Documents & Questions ---

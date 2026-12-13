@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clock,
   Cpu,
-  History,
   Image as ImageIcon,
   Play,
   Square,
@@ -19,8 +18,6 @@ import type {
   Classroom,
   DocumentItem,
   QuestionItem,
-  SimulationRunDetail,
-  SimulationRunSummary,
   StudentSimulatorContext,
 } from "@/lib/types";
 
@@ -35,8 +32,6 @@ interface LiveStudentOutput {
 }
 
 export default function SimulatorStudioPage() {
-  const [tab, setTab] = useState<"studio" | "history">("studio");
-
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [students, setStudents] = useState<StudentSimulatorContext[]>([]);
@@ -48,7 +43,7 @@ export default function SimulatorStudioPage() {
   const [questionMode, setQuestionMode] = useState<"bank" | "ad_hoc">("bank");
   const [selectedQuestionId, setSelectedQuestionId] = useState("");
 
-  // Ad-hoc question + MinIO image
+  // Ad-hoc question and image
   const [adHocContent, setAdHocContent] = useState("");
   const [adHocTopic, setAdHocTopic] = useState("");
   const [adHocImageKey, setAdHocImageKey] = useState<string | null>(null);
@@ -62,14 +57,9 @@ export default function SimulatorStudioPage() {
 
   // Live streaming state
   const [running, setRunning] = useState(false);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [outputs, setOutputs] = useState<Record<string, LiveStudentOutput>>({});
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-
-  // History tab
-  const [runs, setRuns] = useState<SimulationRunSummary[]>([]);
-  const [selectedRunDetail, setSelectedRunDetail] = useState<SimulationRunDetail | null>(null);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -112,23 +102,6 @@ export default function SimulatorStudioPage() {
       })
       .catch(() => {});
   }, [selectedClassId]);
-
-  const loadRuns = useCallback(async () => {
-    try {
-      const res = await api.listSimulationRuns();
-      setRuns(res.items);
-      if (res.items.length > 0 && !selectedRunDetail) {
-        const detail = await api.getSimulationRunDetail(res.items[0].id);
-        setSelectedRunDetail(detail);
-      }
-    } catch {
-      // ignore
-    }
-  }, [selectedRunDetail]);
-
-  useEffect(() => {
-    if (tab === "history") loadRuns();
-  }, [tab, loadRuns]);
 
   const selectedQuestion = useMemo(
     () => questions.find((q) => q.id === selectedQuestionId) || null,
@@ -181,7 +154,6 @@ export default function SimulatorStudioPage() {
 
     setError(null);
     setRunning(true);
-    setActiveRunId(null);
 
     const chosenStudents = students.filter((s) =>
       selectedProfileIds.includes(s.student_profile_id)
@@ -221,9 +193,7 @@ export default function SimulatorStudioPage() {
         },
         (evt) => {
           const type = String(evt.type || "");
-          if (type === "run_created") {
-            setActiveRunId(String(evt.run_id || ""));
-          } else if (type === "student_start") {
+          if (type === "student_start") {
             const id = String(evt.student_profile_id);
             setOutputs((prev) =>
               prev[id] ? { ...prev, [id]: { ...prev[id], status: "running" } } : prev
@@ -307,32 +277,7 @@ export default function SimulatorStudioPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-sm">
-          <button
-            type="button"
-            onClick={() => setTab("studio")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "studio"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <Cpu className="h-4 w-4" />
-            Phòng mô phỏng
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("history")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "history"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <History className="h-4 w-4" />
-            Lịch sử phiên chạy
-          </button>
-        </div>
+
       </div>
 
       {error && (
@@ -344,7 +289,6 @@ export default function SimulatorStudioPage() {
         </div>
       )}
 
-      {tab === "studio" ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Control Panel (Left) */}
           <aside className="xl:col-span-4 rounded-xl border border-slate-200 bg-white p-5 space-y-5">
@@ -410,10 +354,7 @@ export default function SimulatorStudioPage() {
                         <div className="min-w-0">
                           <div className="font-medium text-slate-800 truncate">{st.full_name}</div>
                           <div className="font-mono text-[11px] text-slate-400">
-                            {Number(st.current_total_score || 0).toFixed(1)}/50 • TB10:{" "}
-                            {st.avg_last_10_exam_score !== null
-                              ? Number(st.avg_last_10_exam_score).toFixed(1)
-                              : "—"}
+                            {Number(st.current_total_score || 0).toFixed(1)}/50
                           </div>
                         </div>
                       </div>
@@ -645,17 +586,6 @@ export default function SimulatorStudioPage() {
 
           {/* Side-by-Side Comparison Results (Right) */}
           <section className="xl:col-span-8 space-y-4">
-            {activeRunId && (
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600">
-                <span>
-                  Mã phiên mô phỏng:{" "}
-                  <strong className="font-mono text-slate-900">{activeRunId.slice(0, 8)}</strong>
-                </span>
-                <span>
-                  {running ? "Đang mô phỏng bài làm..." : "Đã lưu hoàn tất"}
-                </span>
-              </div>
-            )}
 
             {outputList.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/40 px-8 py-20 text-center space-y-2">
@@ -792,122 +722,7 @@ export default function SimulatorStudioPage() {
             )}
           </section>
         </div>
-      ) : (
-        /* History Tab */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          <div className="xl:col-span-4 rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <div className="border-b border-slate-200 bg-slate-50/60 px-4 py-3 text-sm font-semibold text-slate-900">
-              Các phiên đã chạy ({runs.length})
-            </div>
-            <div className="divide-y divide-slate-100 max-h-[70vh] overflow-y-auto">
-              {runs.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">
-                  Chưa có phiên mô phỏng nào được lưu.
-                </div>
-              ) : (
-                runs.map((r) => {
-                  const active = selectedRunDetail?.id === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={async () => {
-                        const detail = await api.getSimulationRunDetail(r.id);
-                        setSelectedRunDetail(detail);
-                      }}
-                      className={`w-full px-4 py-3 text-left transition ${
-                        active ? "bg-blue-50/60" : "hover:bg-slate-50"
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-slate-900 line-clamp-2">
-                        {r.title || "Phiên mô phỏng"}
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                        <span>{r.answer_count} bài làm</span>
-                        <span>{new Date(r.created_at).toLocaleString("vi-VN")}</span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
 
-          <div className="xl:col-span-8 space-y-4">
-            {!selectedRunDetail ? (
-              <div className="rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-400">
-                Chọn 1 phiên bên trái để xem lại chi tiết bài làm đã lưu.
-              </div>
-            ) : (
-              <>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-slate-900">
-                      {selectedRunDetail.title}
-                    </h2>
-                    <span className="text-xs text-slate-500">
-                      {new Date(selectedRunDetail.created_at).toLocaleString("vi-VN")}
-                    </span>
-                  </div>
-                  {selectedRunDetail.answers[0] && (
-                    <div className="rounded-lg border border-slate-200 bg-white p-3">
-                      <div className="text-[11px] font-medium text-slate-400 mb-1">Đề bài</div>
-                      <MathMarkdown content={selectedRunDetail.answers[0].question_content} />
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {selectedRunDetail.answers.map((ans) => {
-                    const snap = ans.profile_snapshot;
-                    const band = snap?.differentiation_band
-                      ? BAND_META[snap.differentiation_band]
-                      : null;
-                    return (
-                      <article
-                        key={ans.id}
-                        className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                          <div>
-                            <div className="text-sm font-semibold text-slate-900">
-                              {snap?.full_name || "Học sinh"}
-                            </div>
-                            <div className="font-mono text-[11px] text-slate-400">
-                              Snapshot: {Number(snap?.current_total_score || 0).toFixed(1)}/50
-                              {ans.latency_ms ? ` • ${(ans.latency_ms / 1000).toFixed(1)}s` : ""}
-                            </div>
-                          </div>
-                          {band && (
-                            <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${band.badgeClass}`}
-                            >
-                              {band.short}
-                            </span>
-                          )}
-                        </div>
-
-                        {ans.simulated_thought_process && (
-                          <details className="rounded-lg border border-slate-200 bg-slate-50/70 text-xs">
-                            <summary className="cursor-pointer px-3 py-2 font-medium text-slate-600">
-                              Xem suy nghĩ nội tâm
-                            </summary>
-                            <div className="border-t border-slate-200 px-3 py-2 font-mono text-slate-600 whitespace-pre-wrap max-h-48 overflow-y-auto">
-                              {ans.simulated_thought_process}
-                            </div>
-                          </details>
-                        )}
-
-                        <MathMarkdown content={ans.simulated_answer} />
-                      </article>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

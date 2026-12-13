@@ -310,7 +310,7 @@ export default function MaterialsPage() {
               )}
             </div>
 
-            {/* Upload Image to MinIO */}
+            {/* Upload question image */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Ảnh hình vẽ / đề bài minh họa (tùy chọn)

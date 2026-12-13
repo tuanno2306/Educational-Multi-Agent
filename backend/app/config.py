@@ -28,12 +28,10 @@ class Settings(BaseSettings):
     simulator_temperature: float = 0.5
     simulator_prompt_version: str = "v1"
 
-    # MinIO Object Storage
-    minio_endpoint: str = "localhost:9000"
-    minio_access_key: str = "minioadmin"
-    minio_secret_key: str = "minioadmin123"
-    minio_bucket: str = "educational-assets"
-    minio_secure: bool = False
+    # Supabase Storage
+    supabase_url: str = ""
+    supabase_secret_key: str = ""
+    supabase_storage_bucket: str = "educational-assets"
 
     # Frontend CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"

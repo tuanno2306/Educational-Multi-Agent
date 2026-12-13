@@ -27,8 +27,6 @@ export interface StudentSimulatorContext {
   plain_text_profile: string | null;
   current_total_score: number | null;
   differentiation_band: DifferentiationBand | null;
-  avg_last_10_exam_score: number | null;
-  exams_counted: number;
   last_updated_source: string;
   updated_at: string;
   abilities: AbilityItem[];
@@ -41,29 +39,6 @@ export interface Classroom {
   school_level: "tieu_hoc" | "thcs" | "thpt";
   academic_year: string | null;
   student_count: number;
-  created_at: string;
-}
-
-export interface ProfileHistoryItem {
-  id: string;
-  trigger_source: string;
-  exam_record_id: string | null;
-  previous_scores: Record<string, number> | null;
-  new_scores: Record<string, number> | null;
-  previous_plain_text: string | null;
-  new_plain_text: string | null;
-  note: string | null;
-  created_at: string;
-}
-
-export interface ExamRecord {
-  id: string;
-  exam_title: string;
-  grade_level: number;
-  topic_name: string | null;
-  overall_score: number;
-  ability_scores: Record<string, number>;
-  taken_at: string;
   created_at: string;
 }
 
@@ -98,47 +73,11 @@ export interface QuestionItem {
   created_at: string;
 }
 
-export interface SimulationRunSummary {
-  id: string;
-  classroom_id: string | null;
-  classroom_name: string | null;
-  document_id: string | null;
-  document_title: string | null;
-  title: string | null;
-  llm_model: string;
-  prompt_version: string;
-  config: Record<string, unknown>;
-  status: string;
-  answer_count: number;
-  created_at: string;
-  completed_at: string | null;
-}
-
-export interface SimulatedAnswerItem {
-  id: string;
-  student_profile_id: string;
-  question_id: string;
-  question_content: string;
-  question_metadata: Record<string, unknown>;
-  question_grade_level: number;
-  question_topic_name: string | null;
-  profile_snapshot: StudentSimulatorContext;
-  simulated_thought_process: string | null;
-  simulated_answer: string;
-  token_usage: Record<string, unknown>;
-  latency_ms: number | null;
-  created_at: string;
-}
-
-export interface SimulationRunDetail extends SimulationRunSummary {
-  answers: SimulatedAnswerItem[];
-}
-
 export interface HealthStatus {
   status: string;
   services: {
     supabase_db: { ok: boolean; message: string };
-    minio: { ok: boolean; message: string; endpoint: string };
+    storage: { ok: boolean; message: string };
     nvidia_nim: { ok: boolean; model: string; base_url: string; message: string };
   };
 }

@@ -4,12 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
-  Clock,
-  FilePlus2,
   Plus,
   RefreshCw,
   Save,
-  SlidersHorizontal,
   UserPlus,
   X,
 } from "lucide-react";
@@ -18,12 +15,8 @@ import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
 import type {
   Classroom,
   DifferentiationBand,
-  ExamRecord,
-  ProfileHistoryItem,
   StudentSimulatorContext,
 } from "@/lib/types";
-
-type DetailTab = "edit" | "exam" | "history";
 
 export default function ClassroomsPage() {
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
@@ -31,7 +24,6 @@ export default function ClassroomsPage() {
   const [students, setStudents] = useState<StudentSimulatorContext[]>([]);
   const [bandFilter, setBandFilter] = useState<DifferentiationBand | "ALL">("ALL");
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
-  const [detailTab, setDetailTab] = useState<DetailTab>("edit");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,21 +33,7 @@ export default function ClassroomsPage() {
   const [editScores, setEditScores] = useState<Record<string, number>>({});
   const [editPlainText, setEditPlainText] = useState("");
   const [editInputMode, setEditInputMode] = useState<"plain_text" | "structured" | "hybrid">("hybrid");
-  const [editNote, setEditNote] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
-
-  // Add exam form
-  const [examTitle, setExamTitle] = useState("");
-  const [examTopic, setExamTopic] = useState("");
-  const [examOverall, setExamOverall] = useState("6.5");
-  const [examUsePerSkill, setExamUsePerSkill] = useState(true);
-  const [examSkillScores, setExamSkillScores] = useState<Record<string, number>>({});
-  const [savingExam, setSavingExam] = useState(false);
-
-  // History
-  const [history, setHistory] = useState<ProfileHistoryItem[]>([]);
-  const [exams, setExams] = useState<ExamRecord[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
 
   // Modals
   const [showNewClass, setShowNewClass] = useState(false);
@@ -132,25 +110,9 @@ export default function ClassroomsPage() {
       scoreMap[dim.code] = found ? Number(found.score) : 5.0;
     }
     setEditScores(scoreMap);
-    setExamSkillScores(scoreMap);
     setEditPlainText(selectedStudent.plain_text_profile || "");
     setEditInputMode(selectedStudent.input_mode || "hybrid");
-    setEditNote("");
   }, [selectedStudent]);
-
-  // Load history when tab = history or student changes
-  useEffect(() => {
-    if (!selectedStudent || detailTab !== "history") return;
-    setLoadingHistory(true);
-    api
-      .getProfileHistory(selectedStudent.student_profile_id)
-      .then((res) => {
-        setHistory(res.history);
-        setExams(res.exams);
-      })
-      .catch(() => {})
-      .finally(() => setLoadingHistory(false));
-  }, [selectedStudent, detailTab]);
 
   const filteredStudents = useMemo(() => {
     if (bandFilter === "ALL") return students;
@@ -181,47 +143,15 @@ export default function ClassroomsPage() {
         ability_scores: editScores,
         plain_text_profile: editPlainText,
         input_mode: editInputMode,
-        note: editNote || "Giáo viên hiệu chỉnh trực tiếp trên EduAgent Studio",
       });
       setStudents((prev) =>
         prev.map((s) => (s.student_profile_id === updated.student_profile_id ? updated : s))
       );
-      setEditNote("");
-      notify("Đã lưu cập nhật hồ sơ học sinh");
+        notify("Đã lưu cập nhật hồ sơ học sinh");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Lỗi lưu cập nhật");
     } finally {
       setSavingEdit(false);
-    }
-  };
-
-  const handleAddExam = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedStudent || !examTitle.trim()) return;
-    setSavingExam(true);
-    setError(null);
-    try {
-      const res = await api.addExamRecord(selectedStudent.student_id, {
-        exam_title: examTitle.trim(),
-        grade_level: selectedStudent.grade_level,
-        topic_name: examTopic.trim() || undefined,
-        overall_score: Number(examOverall),
-        ability_scores: examUsePerSkill ? examSkillScores : {},
-      });
-      setStudents((prev) =>
-        prev.map((s) =>
-          s.student_profile_id === res.updated_profile.student_profile_id
-            ? res.updated_profile
-            : s
-        )
-      );
-      setExamTitle("");
-      setExamTopic("");
-      notify("Đã ghi nhận bài kiểm tra và tự động tính lại TB 10 bài gần nhất");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi thêm bài kiểm tra");
-    } finally {
-      setSavingExam(false);
     }
   };
 
@@ -277,7 +207,7 @@ export default function ClassroomsPage() {
             Lớp học & Hồ sơ năng lực phân hóa
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Theo dõi 5 thành tố năng lực Toán học GDPT 2018 (thang 10) — tự động cập nhật từ trung bình 10 bài kiểm tra gần nhất hoặc giáo viên hiệu chỉnh.
+            Theo dõi và cập nhật 5 thành tố năng lực Toán học GDPT 2018 (thang 10).
           </p>
         </div>
 
@@ -442,23 +372,7 @@ export default function ClassroomsPage() {
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                            <span>
-                              TB 10 bài:{" "}
-                              <strong className="font-mono text-slate-700">
-                                {st.avg_last_10_exam_score !== null
-                                  ? `${Number(st.avg_last_10_exam_score).toFixed(2)}/10`
-                                  : "—"}
-                              </strong>{" "}
-                              ({st.exams_counted} bài)
-                            </span>
-                            <span>•</span>
-                            <span className="capitalize">
-                              {st.last_updated_source === "teacher_update"
-                                ? "GV cập nhật"
-                                : "TB 10 bài KT"}
-                            </span>
-                          </div>
+
                         </div>
                       </div>
 
@@ -553,49 +467,8 @@ export default function ClassroomsPage() {
                 </div>
               </div>
 
-              {/* Detail Tabs */}
-              <div className="flex border-b border-slate-200 px-3 pt-2 text-xs font-medium">
-                <button
-                  type="button"
-                  onClick={() => setDetailTab("edit")}
-                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 transition ${
-                    detailTab === "edit"
-                      ? "border-blue-600 text-blue-700"
-                      : "border-transparent text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  GV hiệu chỉnh
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailTab("exam")}
-                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 transition ${
-                    detailTab === "exam"
-                      ? "border-blue-600 text-blue-700"
-                      : "border-transparent text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <FilePlus2 className="h-3.5 w-3.5" />
-                  Nhập bài KT mới
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailTab("history")}
-                  className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 transition ${
-                    detailTab === "history"
-                      ? "border-blue-600 text-blue-700"
-                      : "border-transparent text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  Lịch sử
-                </button>
-              </div>
-
               {/* Tab Content */}
               <div className="p-5">
-                {detailTab === "edit" && (
                   <div className="space-y-4">
                     <div className="space-y-3">
                       {GDPT_DIMENSIONS.map((dim) => {
@@ -660,18 +533,6 @@ export default function ClassroomsPage() {
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Ghi chú lý do cập nhật (lưu vào lịch sử)
-                        </label>
-                        <input
-                          type="text"
-                          value={editNote}
-                          onChange={(e) => setEditNote(e.target.value)}
-                          placeholder="Ví dụ: Điều chỉnh sau tiết luyện tập phương trình"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                        />
-                      </div>
                     </div>
 
                     <button
@@ -684,170 +545,6 @@ export default function ClassroomsPage() {
                       {savingEdit ? "Đang lưu..." : "Lưu hiệu chỉnh hồ sơ"}
                     </button>
                   </div>
-                )}
-
-                {detailTab === "exam" && (
-                  <form onSubmit={handleAddExam} className="space-y-3.5">
-                    <div className="rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 text-xs text-blue-800">
-                      Khi lưu bài kiểm tra mới, hệ thống sẽ tự động tính lại{" "}
-                      <strong>trung bình 10 bài kiểm tra gần nhất</strong> và cập nhật Radar năng lực.
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Tên bài kiểm tra / bài làm *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={examTitle}
-                        onChange={(e) => setExamTitle(e.target.value)}
-                        placeholder="Ví dụ: KT 15 phút - Giải bài toán bằng cách lập PT"
-                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Chủ đề
-                        </label>
-                        <input
-                          type="text"
-                          value={examTopic}
-                          onChange={(e) => setExamTopic(e.target.value)}
-                          placeholder="Phương trình bậc nhất"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Điểm bài kiểm tra (0–10) *
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={10}
-                          step={0.25}
-                          required
-                          value={examOverall}
-                          onChange={(e) => setExamOverall(e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono"
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-slate-700 pt-1">
-                      <input
-                        type="checkbox"
-                        checked={examUsePerSkill}
-                        onChange={(e) => setExamUsePerSkill(e.target.checked)}
-                        className="rounded accent-blue-600"
-                      />
-                      Chấm điểm chi tiết theo 5 thành tố năng lực GDPT 2018
-                    </label>
-
-                    {examUsePerSkill && (
-                      <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
-                        {GDPT_DIMENSIONS.map((dim) => (
-                          <div key={dim.code} className="flex items-center justify-between gap-2 text-xs">
-                            <span className="text-slate-600 truncate">{dim.short}</span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={10}
-                              step={0.5}
-                              value={examSkillScores[dim.code] ?? 5}
-                              onChange={(e) =>
-                                setExamSkillScores((prev) => ({
-                                  ...prev,
-                                  [dim.code]: Number(e.target.value),
-                                }))
-                              }
-                              className="w-20 rounded border border-slate-200 bg-white px-2 py-1 text-right font-mono"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={savingExam}
-                      className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition"
-                    >
-                      {savingExam ? "Đang lưu & tính lại TB 10 bài..." : "Ghi nhận bài kiểm tra"}
-                    </button>
-                  </form>
-                )}
-
-                {detailTab === "history" && (
-                  <div className="space-y-4">
-                    {loadingHistory ? (
-                      <div className="py-6 text-center text-xs text-slate-400">Đang tải lịch sử...</div>
-                    ) : (
-                      <>
-                        <div>
-                          <h3 className="text-xs font-semibold text-slate-700 mb-2">
-                            Bài kiểm tra gần đây ({exams.length})
-                          </h3>
-                          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                            {exams.map((ex, idx) => (
-                              <div
-                                key={ex.id}
-                                className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-medium text-slate-800 truncate">
-                                    {idx < 10 && (
-                                      <span className="mr-1.5 rounded bg-blue-50 px-1 py-0.5 font-mono text-[10px] text-blue-700">
-                                        #{idx + 1}
-                                      </span>
-                                    )}
-                                    {ex.exam_title}
-                                  </div>
-                                  <div className="text-[11px] text-slate-400">
-                                    {ex.topic_name || "Chung"} •{" "}
-                                    {new Date(ex.taken_at).toLocaleDateString("vi-VN")}
-                                  </div>
-                                </div>
-                                <span className="font-mono font-semibold text-slate-900 ml-2">
-                                  {Number(ex.overall_score).toFixed(2)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div>
-                          <h3 className="text-xs font-semibold text-slate-700 mb-2">
-                            Nhật ký biến động hồ sơ ({history.length})
-                          </h3>
-                          <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                            {history.map((h) => (
-                              <div
-                                key={h.id}
-                                className="rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="font-medium text-slate-700">
-                                    {h.trigger_source === "teacher_update"
-                                      ? "Giáo viên cập nhật"
-                                      : "Tự động TB 10 bài KT"}
-                                  </span>
-                                  <span className="text-[11px] text-slate-400">
-                                    {new Date(h.created_at).toLocaleString("vi-VN")}
-                                  </span>
-                                </div>
-                                {h.note && <p className="mt-1 text-slate-500">{h.note}</p>}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           )}

@@ -84,10 +84,6 @@ def build_simulator_prompts(
     if plain_text and input_mode in ("plain_text", "hybrid"):
         plain_text_block = f"\nNHẬN XÉT TỰ DO CỦA GIÁO VIÊN VỀ HỌC SINH:\n{plain_text}\n"
 
-    avg10 = profile.get("avg_last_10_exam_score")
-    exams_cnt = profile.get("exams_counted") or 0
-    avg_text = f"{avg10}/10 (tính trên {exams_cnt} bài gần nhất)" if avg10 is not None else "Chưa có dữ liệu"
-
     doc_block = ""
     if document and (document.get("extracted_text") or document.get("title")):
         excerpt = (document.get("extracted_text") or "").strip()
@@ -107,7 +103,6 @@ THÔNG TIN HỌC SINH MÔ PHỎNG:
 - Họ tên / Mã HS: {profile.get('full_name')} ({profile.get('student_code') or 'N/A'})
 - Cấp học & Lớp: Lớp {grade} — {school_label}
 - Tổng điểm năng lực hiện tại: {profile.get('current_total_score')}/50
-- Thành tích trung bình 10 bài kiểm tra gần nhất: {avg_text}
 - Chế độ hồ sơ: {input_mode}
 {plain_text_block}
 HỒ SƠ 5 THÀNH TỐ NĂNG LỰC TOÁN HỌC GDPT 2018 (THANG 10):

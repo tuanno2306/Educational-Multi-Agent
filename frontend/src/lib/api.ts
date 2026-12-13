@@ -2,17 +2,13 @@ import type {
   Classroom,
   DifferentiationBand,
   DocumentItem,
-  ExamRecord,
   HealthStatus,
-  ProfileHistoryItem,
   QuestionItem,
-  SimulationRunDetail,
-  SimulationRunSummary,
   StudentSimulatorContext,
 } from "./types";
 
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8001";
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 
 export const BAND_META: Record<
   DifferentiationBand,
@@ -111,29 +107,10 @@ export const api = {
       ability_scores?: Record<string, number>;
       plain_text_profile?: string;
       input_mode?: "plain_text" | "structured" | "hybrid";
-      note?: string;
     }
   ) =>
     apiFetch<StudentSimulatorContext>(`/api/profiles/${profileId}/teacher-update`, {
       method: "PATCH",
-      body: JSON.stringify(body),
-    }),
-
-  getProfileHistory: (profileId: string) =>
-    apiFetch<{ history: ProfileHistoryItem[]; exams: ExamRecord[] }>(`/api/profiles/${profileId}/history`),
-
-  addExamRecord: (
-    studentId: string,
-    body: {
-      exam_title: string;
-      grade_level: number;
-      topic_name?: string;
-      overall_score: number;
-      ability_scores?: Record<string, number>;
-    }
-  ) =>
-    apiFetch<{ exam: ExamRecord; updated_profile: StudentSimulatorContext }>(`/api/students/${studentId}/exams`, {
-      method: "POST",
       body: JSON.stringify(body),
     }),
 
@@ -185,8 +162,6 @@ export const api = {
     }>("/api/files/upload", { method: "POST", body: form });
   },
 
-  listSimulationRuns: () => apiFetch<{ items: SimulationRunSummary[] }>("/api/simulator/runs"),
-  getSimulationRunDetail: (runId: string) => apiFetch<SimulationRunDetail>(`/api/simulator/runs/${runId}`),
 };
 
 export interface StreamSimulationPayload {

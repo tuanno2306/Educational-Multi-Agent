@@ -11,14 +11,14 @@ router = APIRouter(prefix="/api", tags=["health"])
 def health_check():
     settings = get_settings()
     db_ok, db_msg = check_db_health()
-    minio_ok, minio_msg = storage_service.check_health()
+    storage_ok, storage_msg = storage_service.check_health()
     nvidia_ok = bool(settings.nvidia_api_key and not settings.nvidia_api_key.startswith("your-"))
 
     return {
         "status": "ok" if (db_ok and nvidia_ok) else "degraded",
         "services": {
             "supabase_db": {"ok": db_ok, "message": db_msg},
-            "minio": {"ok": minio_ok, "message": minio_msg, "endpoint": settings.minio_endpoint},
+            "storage": {"ok": storage_ok, "message": storage_msg},
             "nvidia_nim": {
                 "ok": nvidia_ok,
                 "model": settings.simulator_model,

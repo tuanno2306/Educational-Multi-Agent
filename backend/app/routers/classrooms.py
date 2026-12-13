@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 
 from app.db import get_conn
-from app.schemas import ClassroomCreate, ExamRecordCreate, StudentCreate, TeacherProfileUpdate
+from app.schemas import ClassroomCreate, StudentCreate, TeacherProfileUpdate
 
 router = APIRouter(prefix="/api", tags=["classrooms"])
 
@@ -199,7 +199,7 @@ def teacher_update_profile(profile_id: UUID, payload: TeacherProfileUpdate):
                     Jsonb(payload.ability_scores) if payload.ability_scores is not None else None,
                     payload.plain_text_profile,
                     payload.input_mode,
-                    payload.note,
+                    None,
                 ),
             )
             cur.execute(
@@ -212,77 +212,3 @@ def teacher_update_profile(profile_id: UUID, payload: TeacherProfileUpdate):
         except Exception as exc:
             conn.rollback()
             raise HTTPException(status_code=400, detail=f"Lỗi cập nhật hồ sơ: {exc}") from exc
-
-
-@router.get("/profiles/{profile_id}/history")
-def get_profile_history(profile_id: UUID):
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            "SELECT student_id FROM public.student_profiles WHERE id = %s",
-            (profile_id,),
-        )
-        sp = cur.fetchone()
-        if not sp:
-            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ học sinh")
-
-        cur.execute(
-            """
-            SELECT id, trigger_source, exam_record_id, previous_scores, new_scores,
-                   previous_plain_text, new_plain_text, note, created_at
-            FROM public.student_profile_history
-            WHERE student_profile_id = %s
-            ORDER BY created_at DESC
-            LIMIT 30
-            """,
-            (profile_id,),
-        )
-        history = cur.fetchall()
-
-        cur.execute(
-            """
-            SELECT id, exam_title, grade_level, topic_name, overall_score, ability_scores, taken_at, created_at
-            FROM public.student_exam_records
-            WHERE student_id = %s
-            ORDER BY taken_at DESC, created_at DESC
-            LIMIT 20
-            """,
-            (sp["student_id"],),
-        )
-        exams = cur.fetchall()
-        return {"history": history, "exams": exams}
-
-
-@router.post("/students/{student_id}/exams", status_code=201)
-def add_exam_record(student_id: UUID, payload: ExamRecordCreate):
-    with get_conn() as conn, conn.cursor() as cur:
-        try:
-            cur.execute(
-                """
-                INSERT INTO public.student_exam_records (
-                  student_id, exam_title, grade_level, topic_name, overall_score, ability_scores, taken_at
-                )
-                VALUES (%s, %s, %s, %s, %s, %s::jsonb, COALESCE(%s, now()))
-                RETURNING id, exam_title, grade_level, topic_name, overall_score, ability_scores, taken_at
-                """,
-                (
-                    student_id,
-                    payload.exam_title,
-                    payload.grade_level,
-                    payload.topic_name,
-                    payload.overall_score,
-                    Jsonb(payload.ability_scores),
-                    payload.taken_at,
-                ),
-            )
-            exam = cur.fetchone()
-
-            cur.execute(
-                "SELECT * FROM public.v_student_simulator_context WHERE student_id = %s LIMIT 1",
-                (student_id,),
-            )
-            profile = cur.fetchone()
-            conn.commit()
-            return {"exam": exam, "updated_profile": profile}
-        except Exception as exc:
-            conn.rollback()
-            raise HTTPException(status_code=400, detail=f"Không thể thêm bài kiểm tra: {exc}") from exc
