@@ -1,14 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Trash2, Upload, X } from "lucide-react";
-import { api, fileProxyUrl } from "@/lib/api";
+import { API_BASE, api, fileProxyUrl } from "@/lib/api";
+import { registerNavigationGuard } from "@/lib/navigation-guard";
 import type { DocumentItem } from "@/lib/types";
 
 const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-xs font-semibold text-slate-600";
 const acceptedFiles = ".pdf,application/pdf";
 const documentTypes: Record<string, string> = { syllabus: "Đề cương", textbook: "Sách giáo khoa", lesson_plan: "Kế hoạch bài dạy" };
+type MaterialJob = { id: string; status: string; message: string; title: string };
+const activeJob = (job: MaterialJob) => ["pending", "indexing", "cleanup_failed"].includes(job.status);
+
+async function jobRequest(path: string, options?: RequestInit) {
+  const response = await fetch(`${API_BASE}/api/material-jobs${path}`, options);
+  const result = await response.json();
+  if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Không xử lý được học liệu");
+  return result;
+}
 
 export default function MaterialsPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -22,6 +32,10 @@ export default function MaterialsPage() {
   const [documentGrade, setDocumentGrade] = useState(5);
   const [documentTopic, setDocumentTopic] = useState("");
   const [documentText, setDocumentText] = useState("");
+  const [jobs, setJobs] = useState<MaterialJob[]>([]);
+  const jobsRef = useRef<MaterialJob[]>([]);
+  const startingJob = useRef<Promise<string> | null>(null);
+  jobsRef.current = jobs;
 
   const load = useCallback(async () => {
     try { const result = await api.listDocuments(); setDocuments(result.items); }
@@ -34,6 +48,45 @@ export default function MaterialsPage() {
     const timer = window.setInterval(load, 3000);
     return () => window.clearInterval(timer);
   }, [documents, load]);
+  useEffect(() => {
+    if (!jobs.some(activeJob)) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const updates = await Promise.all(jobs.filter(activeJob).map(async (job) => ({ ...job, ...(await jobRequest(`/${job.id}`)) })));
+        setJobs((current) => current.map((job) => updates.find((update) => update.id === job.id) || job));
+        if (updates.some((job) => job.status === "ready")) await load();
+      } catch (e) { setError(e instanceof Error ? e.message : "Không tải được trạng thái xử lý"); }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [jobs, load]);
+  useEffect(() => {
+    if (!saving && !jobs.some(activeJob)) return;
+    const removeGuard = registerNavigationGuard(async () => {
+      if (!window.confirm("Học liệu đang tải hoặc xử lý. Chuyển trang sẽ hủy và xóa học liệu chưa hoàn tất. Tiếp tục?")) return false;
+      setNotice("Đang hủy và dọn dữ liệu tạm, vui lòng chờ…");
+      try {
+        const starting = startingJob.current;
+        const startingId = starting ? await starting : null;
+        const ids = new Set(jobsRef.current.filter(activeJob).map((job) => job.id));
+        if (startingId) ids.add(startingId);
+        await Promise.all([...ids].map((id) => jobRequest(`/${id}/cancel`, { method: "POST" })));
+        for (const id of ids) {
+          for (;;) {
+            const status = await jobRequest(`/${id}`);
+            if (status.status === "cleanup_failed") throw new Error(status.message);
+            if (["cancelled", "failed", "ready"].includes(status.status)) break;
+            await new Promise((resolve) => window.setTimeout(resolve, 1000));
+          }
+        }
+        return true;
+      } catch (e) { setError(e instanceof Error ? e.message : "Không thể hủy học liệu"); setNotice(""); return false; }
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const pageHide = () => { for (const job of jobsRef.current.filter(activeJob)) navigator.sendBeacon(`${API_BASE}/api/material-jobs/${job.id}/cancel`); };
+    window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("pagehide", pageHide);
+    return () => { removeGuard(); window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("pagehide", pageHide); };
+  }, [saving, jobs]);
 
   async function saveDocument(event: React.FormEvent) {
     event.preventDefault();
@@ -45,17 +98,17 @@ export default function MaterialsPage() {
     setError("");
     setNotice("");
     try {
-      const uploaded = await api.uploadFile(documentFile, "documents");
-      const created = await api.createDocument({
-        title: documentTitle.trim(),
-        doc_type: documentType,
-        grade_level: documentGrade,
-        topic_name: documentTopic.trim() || undefined,
-        storage_path: uploaded?.object_key || null,
-        extracted_text: documentText.trim() || null,
-        metadata: uploaded ? { file_info: uploaded.file_info } : {},
-      });
-      setDocuments((prev) => [created, ...prev]);
+      const form = new FormData();
+      form.append("file", documentFile);
+      form.append("title", documentTitle.trim());
+      form.append("doc_type", documentType);
+      form.append("grade_level", String(documentGrade));
+      form.append("topic_name", documentTopic.trim());
+      form.append("extracted_text", documentText.trim());
+      const promise = jobRequest("", { method: "POST", body: form }).then((result) => result.id as string);
+      startingJob.current = promise;
+      const id = await promise;
+      setJobs((prev) => [...prev, { id, title: documentTitle.trim(), status: "pending", message: "Đang chờ xử lý" }]);
       setDocumentFile(null);
       setDocumentTitle("");
       setDocumentTopic("");
@@ -64,6 +117,7 @@ export default function MaterialsPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không lưu được học liệu");
     } finally {
+      startingJob.current = null;
       setSaving(false);
     }
   }
@@ -71,7 +125,7 @@ export default function MaterialsPage() {
   async function removeDocument(id: string) {
     setError("");
     try { await api.deleteDocument(id); setDocuments((items) => items.filter((item) => item.id !== id)); }
-    catch (e) { setError(e instanceof Error ? e.message : "Không xóa được học liệu"); }
+    catch (e) { setError(e instanceof Error ? e.message : "Không xóa được học liệu"); await load(); }
   }
 
   async function retryDocument(id: string) {
@@ -88,6 +142,7 @@ export default function MaterialsPage() {
       </header>
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {jobs.filter((job) => job.status !== "ready" && job.status !== "cancelled").map((job) => <div key={job.id} role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm"><strong>{job.title}</strong><p className={job.status === "failed" || job.status === "cleanup_failed" ? "text-rose-700" : "text-slate-600"}>{job.message}</p></div>)}
         <div className="grid items-start gap-6 xl:grid-cols-12">
           <form
             onSubmit={saveDocument}
@@ -232,7 +287,7 @@ export default function MaterialsPage() {
                   </p>
                 )}
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600" role="status">
-                  {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} mục tìm kiếm` : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" || doc.index_status === "indexing" ? "Đang xử lý học liệu…" : "Chưa được xử lý"}
+                  {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} mục tìm kiếm` : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" ? "Đang chờ xử lý…" : doc.index_status === "indexing" ? "Đang xử lý học liệu…" : "Chưa được xử lý"}
                   {doc.index_error && <p className={`mt-1 whitespace-pre-line ${doc.index_status === "failed" ? "text-amber-700" : "text-slate-600"}`}>{doc.index_error}</p>}
                   {doc.index_status === "failed" && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">Thử xử lý lại</button>}
                 </div>

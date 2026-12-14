@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { canNavigate } from "@/lib/navigation-guard";
 import {
   BookOpen,
   CheckCircle2,
@@ -45,6 +46,7 @@ const NAV_UPCOMING = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const SidebarContent = (
@@ -78,7 +80,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  onClick={() => setMobileOpen(false)}
+                  onClick={async (event) => {
+                    if (item.href === pathname) return;
+                    event.preventDefault();
+                    if (await canNavigate()) { setMobileOpen(false); router.push(item.href); }
+                  }}
                   className={`flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition ${
                     active
                       ? "bg-blue-50/80 text-blue-700 ring-1 ring-inset ring-blue-200/70"

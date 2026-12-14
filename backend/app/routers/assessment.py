@@ -1,4 +1,9 @@
 import json
+import asyncio
+import threading
+import logging
+import re
+import time
 from uuid import UUID
 
 import httpx
@@ -7,74 +12,172 @@ from fastapi import APIRouter, HTTPException, Request
 from app.config import get_settings
 from app.db import get_conn
 from app.multimodal import file_parts_from_bytes, inspect_upload
-from app.routers.vectors import retrieve_materials
+from app.routers.vectors import _nvidia_error_detail, expand_materials, retrieve_materials
 from app.storage import storage_service
 
 router = APIRouter(prefix="/api/assessment", tags=["assessment"])
+logger = logging.getLogger("uvicorn.error")
 MAX_FILE_BYTES = 50 * 1024 * 1024
 DOCUMENT_TYPES = {"syllabus": "Đề cương", "textbook": "Sách giáo khoa", "lesson_plan": "Kế hoạch bài dạy", "worksheet": "Phiếu bài tập", "reference": "Tài liệu tham khảo"}
+
+
+def _model_error_message(response):
+    detail = _nvidia_error_detail(response)
+    return f"NVIDIA từ chối đánh giá (HTTP {response.status_code})" + (f": {detail}" if detail else ". NVIDIA không cung cấp chi tiết lỗi.")
 
 
 async def _uploaded_parts(form, key: str, label: str, pages: dict) -> list[dict]:
     upload = form.get(key)
     if not upload or not getattr(upload, "filename", None):
         raise HTTPException(400, f"Thiếu {label}")
+    if not upload.filename.lower().endswith(".pdf"):
+        raise HTTPException(400, f"{label}: chỉ nhận tệp PDF")
     data = await upload.read(MAX_FILE_BYTES + 1)
     if not data or len(data) > MAX_FILE_BYTES:
         raise HTTPException(400, f"{label}: tệp rỗng hoặc vượt quá 50 MB")
     try:
-        inspect_upload(data, upload.filename)
-        return file_parts_from_bytes(data, upload.filename, label, pages.get("start"), pages.get("end"))
+        await asyncio.to_thread(inspect_upload, data, upload.filename)
+        return await asyncio.to_thread(file_parts_from_bytes, data, upload.filename, label, pages.get("start"), pages.get("end"))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
-async def _exam_search_text(client: httpx.AsyncClient, exam: list[dict], settings) -> str:
-    """Prepare text for retrieval; image-based exams need multimodal transcription."""
-    if not any(part.get("type") == "image_url" for part in exam):
-        text = "\n".join(part.get("text", "") for part in exam if part.get("type") == "text").strip()
-        if not text:
-            raise HTTPException(400, "Không đọc được nội dung đề kiểm tra để tìm học liệu.")
-        return text
+QUESTION_SCHEMA = {
+    "type": "object",
+    "properties": {"questions": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+        "type": "object",
+        "properties": {"id": {"type": "string", "pattern": "^q[1-9][0-9]*$"}, "text": {"type": "string", "minLength": 1}, "diagram_description": {"type": "string"}, "references": {"type": "array", "items": {"type": "string", "pattern": "^q[1-9][0-9]*$"}}},
+        "required": ["id", "text", "diagram_description", "references"], "additionalProperties": False,
+    }}},
+    "required": ["questions"], "additionalProperties": False,
+}
 
+
+def _normalize_exam_questions(payload):
+    if not isinstance(payload, dict) or set(payload) != {"questions"}:
+        raise ValueError("Kết quả phải là object chỉ có trường questions")
+    questions = payload.get("questions")
+    if not isinstance(questions, list) or not questions or len(questions) > 100:
+        raise ValueError("Danh sách câu hỏi rỗng, sai kiểu hoặc vượt quá 100 câu")
+    normalized, ids = [], set()
+    for index, question in enumerate(questions, start=1):
+        if not isinstance(question, dict):
+            raise ValueError(f"Câu thứ {index}: không phải object")
+        if set(question) != {"id", "text", "diagram_description", "references"}:
+            raise ValueError(f"Câu thứ {index}: thiếu hoặc thừa trường so với schema")
+        question_id = question.get("id")
+        if not isinstance(question_id, str) or not re.fullmatch(r"q[1-9][0-9]*", question_id):
+            raise ValueError(f"Câu thứ {index}: id phải có dạng q1, q2, ...")
+        if question_id in ids:
+            raise ValueError(f"Câu thứ {index}: nhãn câu hỏi bị trùng")
+        if question_id != f"q{index}":
+            raise ValueError(f"Câu thứ {index}: id phải là q{index}")
+        ids.add(question_id)
+        text = question.get("text")
+        diagram = question.get("diagram_description")
+        if not isinstance(diagram, str):
+            raise ValueError(f"Câu thứ {index}: mô tả hình sai kiểu")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"Câu thứ {index}: thiếu nội dung text")
+        references = question.get("references")
+        if not isinstance(references, list) or not all(isinstance(ref, str) and re.fullmatch(r"q[1-9][0-9]*", ref) for ref in references):
+            raise ValueError(f"Câu thứ {index}: tham chiếu phải dùng id dạng q1, q2, ...")
+        normalized.append({"id": question_id, "text": text.strip(), "diagram_description": diagram.strip(), "references": references})
+    for index, question in enumerate(normalized, start=1):
+        if any(ref not in ids for ref in question["references"]):
+            raise ValueError(f"Câu thứ {index}: tham chiếu đến id không có trong danh sách")
+    return normalized
+
+
+async def _parse_exam_questions(client: httpx.AsyncClient, exam: list[dict], settings) -> list[dict]:
     instruction = (
-        "Hãy trích xuất nội dung đề kiểm tra từ tài liệu được cung cấp để tìm học liệu liên quan. "
-        "Giữ nguyên các câu hỏi, dữ kiện và công thức đọc được; mô tả ngắn hình vẽ nếu có. "
-        "Không giải bài, không thêm dữ kiện; nếu không đọc được hãy ghi rõ. Chỉ trả về nội dung đề."
+        "Tách đề kiểm tra thành danh sách từng câu để tìm học liệu; không giải và không tự thêm dữ kiện. "
+        "Đặt id theo thứ tự xuất hiện: q1, q2, q3,... bất kể đề ghi Câu, Bài hay nhãn nào; "
+        "giữ nguyên nhãn gốc trong text cùng nội dung và công thức. diagram_description mô tả hình nếu có. "
+        "references chỉ chứa id q1, q2,... của các câu trong danh sách mà đề nói rõ phải tham chiếu; không tự đoán. "
+        "Mọi câu phải có đủ bốn trường theo schema: không có hình thì diagram_description là chuỗi rỗng, "
+        "không có tham chiếu thì references là mảng rỗng. Nếu không đọc được thì ghi rõ trong text; trả về mọi câu theo thứ tự."
     )
     try:
-        response = await client.post(
-            f"{settings.nvidia_base_url.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
-            json={"model": settings.assessment_model, "messages": [{"role": "user", "content": [{"type": "text", "text": instruction}, *exam]}], "max_tokens": 8192, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}},
-        )
-        response.raise_for_status()
-        choice = response.json()["choices"][0]
-        if choice.get("finish_reason") == "length":
-            raise ValueError("Nội dung đề quá dài để trích xuất đầy đủ; hãy chọn ít trang hơn.")
-        text = choice["message"].get("content") or ""
-        if not text.strip():
-            raise ValueError("Model không trích xuất được nội dung đề.")
-        return text.strip()
+        for attempt in range(2):
+            response = await client.post(
+                f"{settings.nvidia_base_url.rstrip('/')}/chat/completions",
+                headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
+                json={"model": settings.assessment_model, "messages": [{"role": "user", "content": [{"type": "text", "text": instruction}, *exam]}], "max_tokens": 8192, "temperature": 0, "response_format": {"type": "json_schema", "json_schema": {"name": "exam_questions", "strict": True, "schema": QUESTION_SCHEMA}}, "chat_template_kwargs": {"enable_thinking": False}},
+            )
+            response.raise_for_status()
+            choice = response.json()["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise HTTPException(400, "Nội dung đề quá dài để trích xuất đầy đủ; hãy chọn ít trang hơn.")
+            try:
+                payload = json.loads(choice["message"].get("content") or "")
+                return _normalize_exam_questions(payload)
+            except (ValueError, TypeError) as exc:
+                logger.warning("Tách câu hỏi: kết quả model không hợp lệ (lần %s/2): %s", attempt + 1, type(exc).__name__ if isinstance(exc, json.JSONDecodeError) else str(exc))
+                if attempt == 1:
+                    raise HTTPException(502, f"Model không tách được đề sau 2 lần: {str(exc) if not isinstance(exc, json.JSONDecodeError) else 'JSON không hợp lệ'}. Hãy thử lại hoặc chọn ít trang hơn.") from exc
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(502, f"Không thể đọc đề kiểm tra bằng NVIDIA (HTTP {exc.response.status_code}).") from exc
+        detail = _nvidia_error_detail(exc.response)
+        logger.error("Tách đề: NVIDIA HTTP %s; chi tiết=%s", exc.response.status_code, detail or "không có")
+        raise HTTPException(502, f"Không thể đọc đề kiểm tra: NVIDIA HTTP {exc.response.status_code}" + (f" - {detail}" if detail else "")) from exc
     except (httpx.RequestError, KeyError, IndexError, TypeError) as exc:
         raise HTTPException(502, "Không thể đọc đề kiểm tra để tìm học liệu.") from exc
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
 
 
-def _retrieved_material_parts(query: str, doc_ids: list[UUID], documents: dict, pdf_cache: dict) -> list[dict]:
+def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UUID], documents: dict, pdf_cache: dict, cancelled: threading.Event | None = None) -> tuple[list[dict], list[str]]:
     material_parts = []
+    document_ids = [str(i) for i in doc_ids]
+    def check_cancel():
+        if cancelled and cancelled.is_set():
+            raise RuntimeError("Đã hủy đánh giá")
+    by_question = {question["id"]: question for question in questions}
+    merged = {}
+    warnings = []
     try:
-        for hit in retrieve_materials(query, [str(i) for i in doc_ids]):
+        for question in questions:
+            query = f"Câu {question['id']}: {question['text']}\nHình: {question['diagram_description']}"
+            for ref in question["references"]:
+                referenced = by_question.get(ref.strip())
+                if referenced:
+                    query += f"\nThông tin được đề dẫn tới ({ref}): {referenced['text']}\nHình: {referenced['diagram_description']}"
+                else:
+                    warnings.append(f"Câu {question['id']} có tham chiếu {ref} chưa xác định được; kiểm tra đề gốc.")
+            if hint:
+                query += f"\nThông tin bổ sung của giáo viên: {hint}"
+            check_cancel()
+            hits = retrieve_materials(query, document_ids, limit=5)
+            logger.info("RAG câu=%s: %s node gốc: %s", question["id"], len(hits), [{"id": hit.get("node_id"), "document": hit.get("document_id"), "page": hit.get("page"), "type": hit.get("modality"), "score": hit.get("similarity_score")} for hit in hits])
+            for hit in hits:
+                check_cancel()
+                if hit["node_id"] not in merged:
+                    merged[hit["node_id"]] = {**hit, "for_questions": [], "retrieval_origin": "search"}
+                if question["id"] not in merged[hit["node_id"]]["for_questions"]:
+                    merged[hit["node_id"]]["for_questions"].append(question["id"])
+        if not merged:
+            raise ValueError("Không tìm thấy nội dung trong học liệu đã chọn")
+        initial_count = len(merged)
+        expanded = expand_materials(list(merged.values()), document_ids)
+        for hit in expanded:
+            if hit["node_id"] not in merged:
+                merged[hit["node_id"]] = hit
+        logger.info("RAG tổng: %s câu, %s node gốc sau gộp, %s node mở rộng, tổng %s (ảnh=%s, text=%s)", len(questions), initial_count, len(expanded), len(merged), sum(hit.get("modality") in ("image", "table_image", "formula_image", "page_image") for hit in merged.values()), sum(hit.get("modality") in ("text", "table_text", "manual_text") for hit in merged.values()))
+        selected_hits = [hit for hit in merged.values() if hit.get("modality") in ("text", "table_text", "manual_text")]
+        logger.info("RAG chỉ dùng text: %s node, 0 ảnh học liệu", len(selected_hits))
+        for hit in selected_hits:
+            check_cancel()
             doc_id = str(hit.get("document_id"))
             doc = documents.get(doc_id)
             if not doc:
                 raise ValueError("Kết quả tìm kiếm không thuộc tài liệu đã chọn")
             doc_type = hit.get("doc_type") or doc.get("doc_type")
             type_label = DOCUMENT_TYPES.get(doc_type, doc_type or "Không xác định")
-            if hit.get("modality") == "page_image":
+            if hit.get("modality") in ("image", "table_image", "formula_image"):
+                image_path = hit.get("image_path")
+                if not image_path:
+                    raise ValueError("Kết quả tìm kiếm thiếu đường dẫn hình")
+                data = storage_service.get_object_bytes(image_path)[0]
+                material_parts.extend(file_parts_from_bytes(data, image_path, f"Học liệu {doc['title']} (loại: {type_label}; trang {hit.get('page') or 'không xác định'})"))
+            elif hit.get("modality") == "page_image":
                 page = hit.get("page")
                 if type(page) is not int or page < 1 or not doc.get("storage_path"):
                     raise ValueError("Kết quả tìm kiếm thiếu thông tin trang PDF")
@@ -90,12 +193,33 @@ def _retrieved_material_parts(query: str, doc_ids: list[UUID], documents: dict, 
         raise HTTPException(400, f"Không thể đọc học liệu: {exc}") from exc
     if not material_parts:
         raise HTTPException(400, "Không tìm thấy nội dung trong học liệu đã chọn")
-    return material_parts
+    return material_parts, list(dict.fromkeys(warnings))
 
 
 @router.post("/run")
 async def run_assessment(request: Request):
     form = await request.form()
+    cancelled = threading.Event()
+    task = asyncio.create_task(_run_assessment(form, cancelled))
+    try:
+        while not task.done():
+            await asyncio.wait({task}, timeout=0.5)
+            if not task.done() and await request.is_disconnected():
+                cancelled.set()
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                raise HTTPException(499, "Đã hủy đánh giá")
+        return await task
+    finally:
+        if not task.done():
+            cancelled.set()
+            task.cancel()
+
+
+async def _run_assessment(form, cancelled):
     try:
         config = json.loads(str(form.get("config", "{}")))
         classroom_id = UUID(config["classroom_id"])
@@ -143,36 +267,49 @@ async def run_assessment(request: Request):
     if not settings.nvidia_api_key:
         raise HTTPException(503, "Chưa cấu hình NVIDIA_API_KEY")
     results = []
+    run_warnings = []
     async with httpx.AsyncClient(timeout=300) as client:
         pdf_cache = {}
         shared_materials = None
-        for profile, exam, answer in inputs:
+        shared_questions = None
+        for position, (profile, exam, answer) in enumerate(inputs, start=1):
+            logger.info("Đánh giá học sinh %s/%s (profile=%s): bắt đầu", position, len(inputs), profile["student_profile_id"])
             material_parts = []
+            parsed_questions = None
             if doc_ids:
                 if config["mode"] == "shared" and shared_materials is not None:
                     material_parts = shared_materials
+                    parsed_questions = shared_questions
                 else:
-                    exam_text = await _exam_search_text(client, exam, settings)
+                    questions = await _parse_exam_questions(client, exam, settings)
+                    logger.info("Đánh giá học sinh %s/%s: đã tách %s câu, bắt đầu tìm học liệu", position, len(inputs), len(questions))
+                    parsed_questions = questions
                     teacher_hint = str(config.get("retrieval_query") or "").strip()
-                    query = f"Nội dung đề kiểm tra:\n{exam_text}"
-                    if teacher_hint:
-                        query += f"\nThông tin bổ sung của giáo viên:\n{teacher_hint}"
-                    material_parts = _retrieved_material_parts(query, doc_ids, documents, pdf_cache)
+                    material_parts, warnings = await asyncio.to_thread(_retrieved_material_parts, questions, teacher_hint, doc_ids, documents, pdf_cache, cancelled)
+                    run_warnings.extend(warnings)
                     if config["mode"] == "shared":
                         shared_materials = material_parts
+                        shared_questions = questions
             profile_context = {key: profile.get(key) for key in ("grade_level", "plain_text_profile", "current_total_score", "differentiation_band")}
             profile_context["abilities"] = [{key: ability.get(key) for key in ("dimension_code", "dimension_name", "score", "level_label", "level_description")} for ability in profile.get("abilities") or []]
             prompt = "Hãy đánh giá sơ bộ bài làm thật dựa trên đề, hồ sơ năng lực và học liệu được cung cấp. Nêu điểm mạnh, khó khăn và gợi ý hoạt động phù hợp. Nếu không đủ dữ liệu, hãy nói rõ. Đây là kết quả demo cần giáo viên kiểm tra."
             content = [{"type": "text", "text": prompt + "\nHồ sơ năng lực trước đánh giá: " + json.dumps(profile_context, ensure_ascii=False, default=str)}, *material_parts, *exam, *answer]
+            image_counts = [sum(part.get("type") == "image_url" for part in parts) for parts in (material_parts, exam, answer)]
+            logger.info("Đánh giá học sinh %s/%s: gọi NVIDIA model=%s; ảnh học liệu=%s, đề=%s, bài làm=%s; phần nội dung=%s", position, len(inputs), settings.assessment_model, *image_counts, len(content))
+            started = time.monotonic()
             try:
                 response = await client.post(f"{settings.nvidia_base_url.rstrip('/')}/chat/completions", headers={"Authorization": f"Bearer {settings.nvidia_api_key}"}, json={"model": settings.assessment_model, "messages": [{"role": "user", "content": content}], "max_tokens": 2048, "temperature": 0.2, "chat_template_kwargs": {"enable_thinking": False}})
                 response.raise_for_status()
                 text = response.json()["choices"][0]["message"].get("content") or ""
                 if not text.strip():
                     raise ValueError("Model không trả về nội dung")
-                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "error": None})
+                logger.info("Đánh giá học sinh %s/%s: NVIDIA hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
+                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "error": None, "parsed_questions": parsed_questions})
             except httpx.HTTPStatusError as exc:
-                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": f"NVIDIA từ chối request (HTTP {exc.response.status_code}). Kiểm tra key, quyền model hoặc giới hạn API."})
+                message = _model_error_message(exc.response)
+                logger.error("Đánh giá học sinh %s/%s thất bại sau %.1f giây: %s", position, len(inputs), time.monotonic() - started, message)
+                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": message, "parsed_questions": parsed_questions})
             except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
-                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": f"Không thể đánh giá: {type(exc).__name__}"})
-    return {"results": results, "saved": False}
+                logger.exception("Đánh giá học sinh %s/%s thất bại sau %.1f giây (%s)", position, len(inputs), time.monotonic() - started, type(exc).__name__)
+                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": f"Không thể đánh giá: {type(exc).__name__}", "parsed_questions": parsed_questions})
+    return {"results": results, "warnings": list(dict.fromkeys(run_warnings)), "saved": False}

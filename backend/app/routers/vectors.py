@@ -2,19 +2,57 @@ import io
 import json
 import uuid
 import time
+import threading
+import logging
+import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID
 
 import httpx
-import pypdfium2 as pdfium
+import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from PIL import Image
 
 from app.config import get_settings
 from app.db import get_conn
 from app.storage import storage_service
 from app.multimodal import _image_part
+from app.document_layout import parse_pdf
 
 router = APIRouter(prefix="/api/vector", tags=["vector"])
+
+# One document in Docling, one in embedding. Cap in-flight documents so
+# parsed images do not accumulate in memory while the embedding API is slow.
+_docling_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="docling")
+_embedding_lock = threading.Lock()
+_inflight_documents = threading.BoundedSemaphore(2)
+EMBEDDING_BATCH_SIZE = 50
+EMBEDDING_IMAGE_BATCH_SIZE = 10
+logger = logging.getLogger("uvicorn.error")
+
+
+def _nvidia_error_detail(response):
+    """Keep validation messages, never echo input data or credentials."""
+    try:
+        body = response.json()
+        detail = body.get("detail", body.get("message", body.get("title", ""))) if isinstance(body, dict) else ""
+        if not detail and isinstance(body, dict) and isinstance(body.get("error"), dict):
+            detail = body["error"].get("message", "")
+        if isinstance(detail, list):
+            parts = []
+            for item in detail[:5]:
+                if isinstance(item, dict):
+                    loc = ".".join(str(x) for x in item.get("loc", []) if isinstance(x, (str, int)))
+                    parts.append(f"{loc}: {item.get('msg', item.get('type', 'validation error'))}")
+            detail = "; ".join(parts)
+        elif not isinstance(detail, str):
+            detail = ""
+        detail = re.sub(r"data:image/[^\s\"']+", "[image redacted]", detail, flags=re.I)
+        detail = re.sub(r"(?:Bearer\s+|nvapi-)[A-Za-z0-9_.-]+", "[credential redacted]", detail, flags=re.I)
+        return detail[:500]
+    except (ValueError, TypeError):
+        return ""
 
 
 @router.get("/documents")
@@ -57,8 +95,13 @@ def embed(texts: list[str], input_type: str) -> list[list[float]]:
             raise ValueError("Embedding không khớp kích thước")
         return [item["embedding"] for item in data]
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(502, f"NVIDIA embedding trả lỗi HTTP {exc.response.status_code}") from exc
+        detail = _nvidia_error_detail(exc.response)
+        message = f"NVIDIA embedding HTTP {exc.response.status_code}" + (f": {detail}" if detail else "")
+        logger.error("%s | model=%s items=%s input_type=%s", message, settings.nvidia_embedding_model, len(texts), input_type)
+        status = exc.response.status_code if exc.response.status_code in (400, 413, 422, 429) else 502
+        raise HTTPException(status, message) from exc
     except (httpx.RequestError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("NVIDIA embedding lỗi %s | model=%s items=%s input_type=%s", type(exc).__name__, settings.nvidia_embedding_model, len(texts), input_type)
         raise HTTPException(502, "Không tạo được embedding NVIDIA") from exc
 
 
@@ -105,6 +148,10 @@ def ensure_materials_collection():
         raise HTTPException(409, "Kho học liệu không tương thích với cấu hình embedding hiện tại")
     if "document_id" not in (collection_info.get("payload_schema") or {}):
         qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "document_id", "field_schema": "keyword"})
+    if "modality" not in (collection_info.get("payload_schema") or {}):
+        qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "modality", "field_schema": "keyword"})
+    if "page" not in (collection_info.get("payload_schema") or {}):
+        qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "page", "field_schema": "integer"})
 
 
 def _embedding_with_retry(inputs: list[str], attempts: int = 3) -> list[list[float]]:
@@ -112,8 +159,9 @@ def _embedding_with_retry(inputs: list[str], attempts: int = 3) -> list[list[flo
         try:
             return embed(inputs, "passage")
         except HTTPException as exc:
-            if attempt == attempts - 1 or exc.status_code not in (502, 503):
+            if attempt == attempts - 1 or exc.status_code not in (429, 502, 503):
                 raise
+            logger.warning("Thử lại NVIDIA embedding lần %s/%s sau lỗi HTTP %s", attempt + 1, attempts, exc.status_code)
             time.sleep(3 * (attempt + 1))
     raise RuntimeError("Không tạo được embedding")
 
@@ -122,31 +170,24 @@ def _index_progress(document_id: UUID, message: str):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("UPDATE public.document_indexes SET error_message=%s, updated_at=now() WHERE document_id=%s AND status='indexing'", (message, document_id))
         conn.commit()
+    logger.info("Học liệu %s: %s", document_id, message)
 
 
-def _render_page_data_url(pdf: pdfium.PdfDocument, index: int) -> str:
-    page = pdf[index]
-    try:
-        bitmap = page.render(scale=1.5)
-        try:
-            image = bitmap.to_pil()
-            image.thumbnail((1120, 1120))
-            return _image_part(image)["image_url"]["url"]
-        finally:
-            bitmap.close()
-    finally:
-        page.close()
-
-
-@router.post("/documents/{document_id}/index")
 def index_document(document_id: UUID):
+    with _inflight_documents:
+        return _index_document(document_id)
+
+
+def _index_document(document_id: UUID):
     settings = get_settings()
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at FROM public.documents WHERE id = %s", (document_id,))
+        cur.execute("SELECT id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at FROM public.documents WHERE id = %s FOR UPDATE", (document_id,))
         doc = cur.fetchone()
         if not doc:
             raise HTTPException(404, "Không tìm thấy học liệu")
-        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, updated_at) VALUES (%s, 'indexing', %s, %s, 0, now()) ON CONFLICT (document_id) DO UPDATE SET status='indexing', error_message=NULL, updated_at=now()", (document_id, settings.qdrant_materials_collection, settings.nvidia_embedding_model))
+        cur.execute("UPDATE public.document_indexes SET status='indexing', error_message='Đang chờ Docling', updated_at=now() WHERE document_id=%s AND status='pending' RETURNING document_id", (document_id,))
+        if not cur.fetchone():
+            raise HTTPException(409, "Học liệu không ở trạng thái chờ xử lý")
         conn.commit()
     try:
         if not doc.get("storage_path") or Path(doc["storage_path"]).suffix.lower() != ".pdf":
@@ -154,42 +195,18 @@ def index_document(document_id: UUID):
         data, _ = storage_service.get_object_bytes(doc["storage_path"])
         ensure_materials_collection()
         file_info = (doc.get("metadata") or {}).get("file_info") or {}
-        pdf = pdfium.PdfDocument(data)
-        points = []
-        try:
-            page_count = len(pdf)
-            if not page_count:
-                raise ValueError("PDF không có trang nào")
-            base_metadata = {"document_id": str(document_id), "title": doc["title"], "doc_type": doc["doc_type"], "grade_level": doc["grade_level"], "topic_name": doc["topic_name"], "storage_path": doc["storage_path"], "document_created_at": doc["created_at"].isoformat() if doc.get("created_at") else None, "filename": file_info.get("filename"), "file_kind": "pdf", "page_count": page_count, "embedding_model": settings.nvidia_embedding_model}
-            for offset in range(0, page_count, 4):
-                end = min(offset + 4, page_count)
-                _index_progress(document_id, f"Đang xử lý trang {offset + 1}–{end}/{page_count}")
-                images = [_render_page_data_url(pdf, page) for page in range(offset, end)]
-                vectors = _embedding_with_retry(images)
-                for number, vector in zip(range(offset + 1, end + 1), vectors):
-                    points.append({"id": str(uuid.uuid5(document_id, f"page:{number}")), "vector": vector, "payload": {**base_metadata, "modality": "page_image", "page": number}})
-        finally:
-            pdf.close()
-        note = (doc.get("extracted_text") or "").strip()
-        if note:
-            fragments = [note[start:start + 1200] for start in range(0, len(note), 1200)]
-            for offset in range(0, len(fragments), 16):
-                vectors = _embedding_with_retry(fragments[offset:offset + 16])
-                for n, vector in enumerate(vectors, start=offset):
-                    points.append({"id": str(uuid.uuid5(document_id, f"note:{n}")), "vector": vector, "payload": {**base_metadata, "modality": "manual_text", "page": None, "text": fragments[n]}})
-        _index_progress(document_id, "Đang lưu dữ liệu tìm kiếm…")
-        collection = settings.qdrant_materials_collection
-        qdrant_request("POST", f"/collections/{collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": str(document_id)}}]}})
-        for offset in range(0, len(points), 64):
-            qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
-        with get_conn() as conn, conn.cursor() as cur:
-            cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message, updated_at) VALUES (%s, 'ready', %s, %s, %s, NULL, now()) ON CONFLICT (document_id) DO UPDATE SET status='ready', collection_name=EXCLUDED.collection_name, embedding_model=EXCLUDED.embedding_model, chunk_count=EXCLUDED.chunk_count, error_message=NULL, updated_at=now()", (document_id, collection, settings.nvidia_embedding_model, len(points)))
-            conn.commit()
-        return {"document_id": str(document_id), "chunks": len(points), "status": "ready"}
+        started = time.monotonic()
+        nodes, page_count, warning = _docling_worker.submit(parse_pdf, data, document_id, lambda message: _index_progress(document_id, message)).result()
+        logger.info("Học liệu %s: Docling xong %s trang, %s node sau %.1fs (gồm thời gian chờ)", document_id, page_count, len(nodes), time.monotonic() - started)
+        del data
+        _index_progress(document_id, "Đang chờ tạo embedding")
+        with _embedding_lock:
+            return _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings)
     except Exception as exc:
         message = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        logger.exception("Học liệu %s xử lý thất bại: %s", document_id, message)
         with get_conn() as conn, conn.cursor() as cur:
-            cur.execute("UPDATE public.document_indexes SET status='failed', error_message=%s, updated_at=now() WHERE document_id=%s", (str(message)[:500], document_id))
+            cur.execute("UPDATE public.document_indexes SET status='failed', error_message=%s, updated_at=now() WHERE document_id=%s AND status='indexing'", (str(message)[:500], document_id))
             conn.commit()
         if isinstance(exc, HTTPException):
             raise
@@ -198,13 +215,128 @@ def index_document(document_id: UUID):
         raise HTTPException(500, "Không thể lập chỉ mục học liệu") from exc
 
 
-def retrieve_materials(query: str, document_ids: list[str]) -> list[dict]:
+def _embedding_batches(nodes):
+    for kind, is_image, size in (("text", False, EMBEDDING_BATCH_SIZE), ("ảnh", True, EMBEDDING_IMAGE_BATCH_SIZE)):
+        selected = [node for node in nodes if ("image_bytes" in node) == is_image]
+        for offset in range(0, len(selected), size):
+            yield kind, offset, len(selected), selected[offset:offset + size]
+
+
+def _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings):
+    base_metadata = {"document_id": str(document_id), "title": doc["title"], "doc_type": doc["doc_type"], "grade_level": doc["grade_level"], "topic_name": doc["topic_name"], "storage_path": doc["storage_path"], "document_created_at": doc["created_at"].isoformat() if doc.get("created_at") else None, "filename": file_info.get("filename"), "file_kind": "pdf", "page_count": page_count, "embedding_model": settings.nvidia_embedding_model, "layout_version": "layout-v1"}
+    points = []
+    note = (doc.get("extracted_text") or "").strip()
+    if note:
+        nodes = list(nodes) + [{"node_id": str(uuid.uuid5(document_id, f"note:{n}")), "modality": "manual_text", "page": None, "text": note[start:start + 1200]} for n, start in enumerate(range(0, len(note), 1200))]
+    for kind, offset, total, batch in _embedding_batches(nodes):
+        _index_progress(document_id, f"Đang tạo embedding {kind} {offset + 1}–{offset + len(batch)}/{total}")
+        logger.info("Học liệu %s: batch %s %s-%s/%s, trang=%s", document_id, kind, offset + 1, offset + len(batch), total, sorted({node['page'] for node in batch if node.get('page') is not None}))
+        started = time.monotonic()
+        inputs = []
+        for node in batch:
+            if "image_bytes" in node:
+                with Image.open(io.BytesIO(node["image_bytes"])) as image:
+                    inputs.append(_image_part(image)["image_url"]["url"])
+            else:
+                inputs.append(node["text"])
+        vectors = _embedding_with_retry(inputs)
+        logger.info("Học liệu %s: embedding batch %s-%s hoàn tất sau %.1fs", document_id, offset + 1, offset + len(batch), time.monotonic() - started)
+        for node, vector in zip(batch, vectors):
+            payload = {**base_metadata, **{key: value for key, value in node.items() if key not in ("node_id", "image_bytes")}}
+            if "image_bytes" in node:
+                key = f"materials/{document_id}/regions/{node['node_id']}.png"
+                storage_service.put_object_bytes(key, node["image_bytes"], "image/png")
+                payload["image_path"] = key
+            points.append({"id": node["node_id"], "vector": vector, "payload": payload})
+    _index_progress(document_id, "Đang lưu dữ liệu tìm kiếm…")
+    collection = settings.qdrant_materials_collection
+    qdrant_request("POST", f"/collections/{collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": str(document_id)}}]}})
+    for offset in range(0, len(points), 64):
+        qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message, updated_at) VALUES (%s, 'ready', %s, %s, %s, %s, now()) ON CONFLICT (document_id) DO UPDATE SET status='ready', collection_name=EXCLUDED.collection_name, embedding_model=EXCLUDED.embedding_model, chunk_count=EXCLUDED.chunk_count, error_message=EXCLUDED.error_message, updated_at=now()", (document_id, collection, settings.nvidia_embedding_model, len(points), warning))
+        conn.commit()
+    return {"document_id": str(document_id), "chunks": len(points), "status": "ready"}
+
+
+def retrieve_materials(query: str, document_ids: list[str], limit: int = 5) -> list[dict]:
     if not document_ids:
         return []
     settings = get_settings()
     vector = embed([query], "query")[0]
-    response = qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/query", json={"query": vector, "filter": {"must": [{"key": "document_id", "match": {"any": document_ids}}]}, "limit": 6, "with_payload": True})
-    return [point["payload"] for point in response["result"]["points"]]
+    modalities = ["text", "table_text", "manual_text"]
+    response = qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/query", json={"query": vector, "filter": {"must": [{"key": "document_id", "match": {"any": document_ids}}, {"key": "modality", "match": {"any": modalities}}]}, "limit": limit, "with_payload": True})
+    return [{**point["payload"], "node_id": str(point["id"]), "similarity_score": point.get("score")} for point in response["result"]["points"] if point.get("payload", {}).get("modality") in modalities]
+
+
+def expand_materials(hits: list[dict], document_ids: list[str]) -> list[dict]:
+    settings = get_settings()
+    existing = {hit["node_id"] for hit in hits}
+    page_questions = {}
+    for hit in hits:
+        document_id, page = hit.get("document_id"), hit.get("page")
+        if document_id in document_ids and type(page) is int and page > 0:
+            page_questions.setdefault((document_id, page), set()).update(hit.get("for_questions") or [])
+    if page_questions:
+        # Existing collections may predate the page filter and need its payload index.
+        ensure_materials_collection()
+    expanded = []
+    for (document_id, page), questions in page_questions.items():
+        offset = None
+        count = 0
+        page_nodes = []
+        while True:
+            body = {"filter": {"must": [{"key": "document_id", "match": {"value": document_id}}, {"key": "page", "match": {"value": page}}, {"key": "modality", "match": {"any": ["text", "table_text", "manual_text"]}}]}, "limit": 256, "with_payload": True, "with_vector": False}
+            if offset is not None:
+                body["offset"] = offset
+            result = qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/scroll", json=body)["result"]
+            for point in result["points"]:
+                node_id = str(point["id"])
+                payload = point.get("payload") or {}
+                if node_id not in existing and payload.get("document_id") == document_id and payload.get("page") == page and payload.get("modality") in ("text", "table_text", "manual_text"):
+                    existing.add(node_id)
+                    count += 1
+                    page_nodes.append({"id": node_id, "type": payload.get("modality")})
+                    expanded.append({**payload, "node_id": node_id, "for_questions": sorted(questions), "retrieval_origin": "same_page"})
+            offset = result.get("next_page_offset")
+            if offset is None:
+                break
+        logger.info("RAG mở rộng document=%s trang=%s câu=%s thêm=%s node: %s", document_id, page, sorted(questions), count, page_nodes)
+    return expanded
+
+
+def select_top_material_images(hits: list[dict], query_vectors: list[tuple[str, list[float]]], limit: int = 10) -> list[dict]:
+    """Rank all candidate images by their best cosine score across the exam questions."""
+    image_types = {"image", "table_image", "formula_image", "page_image"}
+    images = [hit for hit in hits if hit.get("modality") in image_types]
+    if len(images) <= limit:
+        return hits
+    if not query_vectors:
+        raise ValueError("Không có vector câu hỏi để xếp hạng ảnh học liệu")
+    settings = get_settings()
+    image_ids = [hit["node_id"] for hit in images]
+    vectors_by_id = {}
+    for offset in range(0, len(image_ids), 64):
+        result = qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points", json={"ids": image_ids[offset:offset + 64], "with_payload": False, "with_vector": True})["result"]
+        for point in result:
+            vectors_by_id[str(point["id"])] = point.get("vector")
+    if any(not isinstance(vectors_by_id.get(node_id), list) for node_id in image_ids):
+        raise ValueError("Không lấy đủ vector ảnh từ Qdrant để xếp hạng")
+    image_matrix = np.asarray([vectors_by_id[node_id] for node_id in image_ids], dtype=np.float32)
+    query_matrix = np.asarray([vector for _, vector in query_vectors], dtype=np.float32)
+    if image_matrix.ndim != 2 or query_matrix.ndim != 2 or image_matrix.shape[1] != query_matrix.shape[1]:
+        raise ValueError("Vector ảnh và câu hỏi không cùng kích thước")
+    image_norm = np.linalg.norm(image_matrix, axis=1)
+    query_norm = np.linalg.norm(query_matrix, axis=1)
+    if not np.all(np.isfinite(image_matrix)) or not np.all(np.isfinite(query_matrix)) or np.any(image_norm == 0) or np.any(query_norm == 0):
+        raise ValueError("Vector ảnh hoặc câu hỏi không hợp lệ")
+    scores = (image_matrix / image_norm[:, None]) @ (query_matrix / query_norm[:, None]).T
+    best_question = np.argmax(scores, axis=1)
+    best_scores = scores[np.arange(len(images)), best_question]
+    ranked = sorted(range(len(images)), key=lambda index: (-float(best_scores[index]), image_ids[index]))[:limit]
+    selected = {image_ids[index] for index in ranked}
+    logger.info("RAG chọn %s/%s ảnh theo điểm cosine cao nhất: %s", len(ranked), len(images), [{"id": image_ids[index], "page": images[index].get("page"), "document": images[index].get("document_id"), "score": round(float(best_scores[index]), 6), "question": query_vectors[int(best_question[index])][0]} for index in ranked])
+    return [hit for hit in hits if hit.get("modality") not in image_types or hit["node_id"] in selected]
 
 
 @router.post("/datasets/index")

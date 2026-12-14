@@ -106,6 +106,40 @@ class SupabaseStorageService:
         mime = response.headers.get("content-type") or mimetypes.guess_type(object_key)[0] or "application/octet-stream"
         return response.content, mime
 
+    def put_object_bytes(self, object_key: str, data: bytes, content_type: str) -> None:
+        """Store a derived object at a stable key so retries replace the same crop."""
+        self._ensure_bucket()
+        bucket = quote(self.settings.supabase_storage_bucket, safe="")
+        response = self._request(
+            "POST", f"/object/{bucket}/{quote(object_key, safe='/')}",
+            content=data, headers={"Content-Type": content_type, "x-upsert": "true"},
+        )
+        if response.is_error:
+            raise RuntimeError(f"Không thể lưu hình học liệu (HTTP {response.status_code})")
+
+    def delete_material_objects(self, document_id: str, original_key: str | None) -> None:
+        """Delete this document's original PDF and all generated region images."""
+        bucket = quote(self.settings.supabase_storage_bucket, safe="")
+        prefix = f"materials/{document_id}/regions"
+        keys = [original_key] if original_key else []
+        offset = 0
+        while True:
+            response = self._request("POST", f"/object/list/{bucket}", json={
+                "prefix": prefix, "limit": 1000, "offset": offset,
+                "sortBy": {"column": "name", "order": "asc"},
+            })
+            if response.is_error:
+                raise RuntimeError(f"Không thể liệt kê ảnh học liệu trong Storage (HTTP {response.status_code})")
+            items = response.json()
+            keys.extend(f"{prefix}/{item['name']}" for item in items if item.get("id") and item.get("name"))
+            if len(items) < 1000:
+                break
+            offset += len(items)
+        for start in range(0, len(keys), 1000):
+            response = self._request("DELETE", f"/object/{bucket}", json={"prefixes": keys[start:start + 1000]})
+            if response.is_error:
+                raise RuntimeError(f"Không thể xóa file học liệu trong Storage (HTTP {response.status_code})")
+
     def get_image_data_url(self, object_key: str) -> str:
         data, content_type = self.get_object_bytes(object_key)
         encoded = base64.b64encode(data).decode("ascii")

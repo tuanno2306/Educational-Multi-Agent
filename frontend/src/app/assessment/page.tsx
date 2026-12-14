@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { API_BASE, api } from "@/lib/api";
 import { MathMarkdown } from "@/components/MathMarkdown";
 import type { Classroom, DocumentItem, StudentProfile } from "@/lib/types";
+import { registerNavigationGuard } from "@/lib/navigation-guard";
 
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
-const accept = ".pdf,.docx,.png,.jpg,.jpeg,.webp,.txt,.md";
+const accept = ".pdf,application/pdf";
 type PageRange = { start: string; end: string };
 type Selection = { answer: File | null; exam: File | null; answerPages: PageRange; examPages: PageRange };
-type Result = { profile_id: string; student_name: string; result: string | null; error: string | null };
+type ParsedQuestion = { id: string; text: string; diagram_description: string; references: string[] };
+type Result = { profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedQuestion[] | null };
 const emptyRange = (): PageRange => ({ start: "", end: "" });
 const emptySelection = (): Selection => ({ answer: null, exam: null, answerPages: emptyRange(), examPages: emptyRange() });
 const rangePayload = (range: PageRange) => ({ start: range.start ? Number(range.start) : null, end: range.end ? Number(range.end) : null });
@@ -35,36 +37,81 @@ export default function AssessmentPage() {
   const [docPages, setDocPages] = useState<Record<string, PageRange>>({});
   const [retrievalQuery, setRetrievalQuery] = useState("");
   const [results, setResults] = useState<Result[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const assessmentRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!busy) return;
+    const removeGuard = registerNavigationGuard(async () => {
+      if (!window.confirm("Đánh giá đang chạy. Chuyển trang sẽ hủy lượt đánh giá và mất kết quả chưa hoàn tất. Tiếp tục?")) return false;
+      assessmentRequest.current?.abort();
+      return true;
+    });
+    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const pageHide = () => assessmentRequest.current?.abort();
+    window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("pagehide", pageHide);
+    return () => { removeGuard(); window.removeEventListener("beforeunload", beforeUnload); window.removeEventListener("pagehide", pageHide); };
+  }, [busy]);
 
   useEffect(() => { Promise.all([api.listClassrooms(), api.listDocuments()]).then(([c, d]) => { setClasses(c.items); setDocuments(d.items); if (c.items.length) setClassId(c.items[0].id); }).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => { api.listDocuments().then((result) => setDocuments(result.items)).catch(() => {}); }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    const readyIds = new Set(documents.filter((doc) => doc.index_status === "ready").map((doc) => doc.id));
+    if (Object.keys(docPages).some((id) => !readyIds.has(id))) {
+      setDocPages((previous) => Object.fromEntries(Object.entries(previous).filter(([id]) => readyIds.has(id))));
+      setError("Một học liệu đã chọn không còn sẵn sàng và đã được bỏ chọn.");
+    }
+  }, [documents, docPages]);
   useEffect(() => { setSelected({}); setResults([]); setStudents([]); if (classId) api.listClassroomStudents(classId).then((v) => setStudents(v.items)).catch((e) => setError(e.message)); }, [classId]);
   function update(id: string, next: Partial<Selection>) { setSelected((prev) => ({ ...prev, [id]: { ...prev[id], ...next } })); }
   function toggle(id: string) { setSelected((prev) => { const next = { ...prev }; if (next[id]) delete next[id]; else next[id] = emptySelection(); return next; }); }
   async function run() {
     const ids = Object.keys(selected);
     if (!ids.length || (mode === "shared" && !shared) || ids.some((id) => !selected[id].answer || (mode === "individual" && !selected[id].exam))) { setError("Chọn học sinh, đề kiểm tra và bài làm cho từng học sinh."); return; }
-    setError(""); setResults([]); setBusy(true);
+    setError(""); setResults([]); setWarnings([]); setBusy(true);
+    const controller = new AbortController();
+    assessmentRequest.current = controller;
     try {
       const form = new FormData();
       const config = { classroom_id: classId, mode, retrieval_query: retrievalQuery, shared_exam_pages: rangePayload(sharedPages), students: ids.map((id) => ({ profile_id: id, exam_pages: rangePayload(selected[id].examPages), answer_pages: rangePayload(selected[id].answerPages) })), documents: Object.entries(docPages).map(([id, pages]) => ({ id, ...rangePayload(pages) })) };
       form.append("config", JSON.stringify(config));
       if (mode === "shared" && shared) form.append("shared_exam", shared);
       ids.forEach((id) => { form.append(`answer_${id}`, selected[id].answer!); if (mode === "individual") form.append(`exam_${id}`, selected[id].exam!); });
-      const response = await fetch(`${API_BASE}/api/assessment/run`, { method: "POST", body: form });
+      const response = await fetch(`${API_BASE}/api/assessment/run`, { method: "POST", body: form, signal: controller.signal });
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không thể chạy đánh giá");
-      setResults(body.results);
-    } catch (e) { setError(e instanceof Error ? e.message : "Không thể kết nối backend"); } finally { setBusy(false); }
+      setResults(body.results); setWarnings(body.warnings || []);
+    } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không thể kết nối backend"); } finally { if (assessmentRequest.current === controller) assessmentRequest.current = null; setBusy(false); }
   }
   return <div className="mx-auto max-w-6xl space-y-6 px-5 py-8 lg:px-9">
     <header><p className="text-xs font-semibold uppercase tracking-widest text-blue-600">Assessment · Demo</p><h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">Đánh giá bài làm học sinh</h1><p className="mt-2 text-sm leading-6 text-slate-500">Kết hợp bài làm thật, hồ sơ năng lực và học liệu để tạo nhận xét tham khảo cho giáo viên.</p></header>
     {error && <div role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
     <section className={panel}><div className="mb-4 flex items-center gap-2"><Users className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">1. Chọn lớp và học sinh</h2></div><select className={input} value={classId} onChange={(e) => setClassId(e.target.value)}><option value="">Chọn lớp học</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} · Lớp {c.grade_level}</option>)}</select><div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{students.map((s) => <label key={s.student_profile_id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm ${selected[s.student_profile_id] ? "border-blue-300 bg-blue-50" : "border-slate-200"}`}><input type="checkbox" checked={!!selected[s.student_profile_id]} onChange={() => toggle(s.student_profile_id)} /><span><strong>{s.full_name}</strong><span className="block text-xs text-slate-500">{s.student_code || "Hồ sơ năng lực hiện tại"}</span></span></label>)}</div>{!students.length && <p className="mt-3 text-sm text-slate-400">Chọn lớp có học sinh để bắt đầu.</p>}</section>
-    <section className={panel}><div className="mb-4 flex items-center gap-2"><FileUp className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">2. Đề kiểm tra và bài làm</h2></div><div className="mb-5 flex flex-wrap gap-4 text-sm"><label><input type="radio" checked={mode === "shared"} onChange={() => setMode("shared")} /> Một đề chung</label><label><input type="radio" checked={mode === "individual"} onChange={() => setMode("individual")} /> Đề riêng từng học sinh</label></div>{mode === "shared" && <FilePicker label="Tệp đề kiểm tra chung" file={shared} range={sharedPages} onFile={setShared} onRange={setSharedPages} />}<div className="mt-5 space-y-3">{students.filter((s) => selected[s.student_profile_id]).map((s) => { const id = s.student_profile_id; const item = selected[id]; return <div key={id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"><div className="flex items-center justify-between"><strong className="text-sm">{s.full_name}</strong><span className="text-xs text-slate-500">Năng lực: {s.current_total_score ?? "—"}/50</span></div>{mode === "individual" && <FilePicker label="Tệp đề riêng" file={item.exam} range={item.examPages} onFile={(v) => update(id, { exam: v })} onRange={(v) => update(id, { examPages: v })} />}<FilePicker label="Tệp bài làm" file={item.answer} range={item.answerPages} onFile={(v) => update(id, { answer: v })} onRange={(v) => update(id, { answerPages: v })} /></div>; })}</div><p className="mt-3 text-xs text-slate-500">PDF, DOCX, ảnh, TXT hoặc Markdown · tối đa 50 MB/tệp. Đề và bài làm chỉ dùng trong lượt này.</p></section>
-    <section className={panel}><div className="mb-2 flex items-center gap-2"><BookOpen className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">3. Chọn học liệu liên quan</h2><span className="text-xs text-slate-400">Không bắt buộc</span></div><p className="mb-4 text-xs text-slate-500">Hệ thống tự tìm học liệu theo nội dung đề kiểm tra. Giáo viên có thể bổ sung chủ đề hoặc yêu cầu nếu cần.</p><label htmlFor="retrieval-hint" className="mb-1.5 block text-xs font-semibold text-slate-600">Thông tin tìm kiếm bổ sung <span className="font-normal text-slate-400">· tùy chọn</span></label><input id="retrieval-hint" className={input} value={retrievalQuery} onChange={(e) => setRetrievalQuery(e.target.value)} placeholder="Ví dụ: phép cộng phân số" /><div className="mt-3 space-y-2">{documents.map((d) => <div key={d.id} className="rounded-lg border border-slate-200 p-3"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!docPages[d.id]} onChange={(e) => setDocPages((prev) => { const next = { ...prev }; if (e.target.checked) next[d.id] = emptyRange(); else delete next[d.id]; return next; })} /><span>{d.title} <span className="text-xs text-slate-400">· Lớp {d.grade_level}</span></span></label></div>)}</div></section>
+    <section className={panel}><div className="mb-4 flex items-center gap-2"><FileUp className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">2. Đề kiểm tra và bài làm</h2></div><div className="mb-5 flex flex-wrap gap-4 text-sm"><label><input type="radio" checked={mode === "shared"} onChange={() => setMode("shared")} /> Một đề chung</label><label><input type="radio" checked={mode === "individual"} onChange={() => setMode("individual")} /> Đề riêng từng học sinh</label></div>{mode === "shared" && <FilePicker label="Tệp đề kiểm tra chung" file={shared} range={sharedPages} onFile={setShared} onRange={setSharedPages} />}<div className="mt-5 space-y-3">{students.filter((s) => selected[s.student_profile_id]).map((s) => { const id = s.student_profile_id; const item = selected[id]; return <div key={id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"><div className="flex items-center justify-between"><strong className="text-sm">{s.full_name}</strong><span className="text-xs text-slate-500">Năng lực: {s.current_total_score ?? "—"}/50</span></div>{mode === "individual" && <FilePicker label="Tệp đề riêng" file={item.exam} range={item.examPages} onFile={(v) => update(id, { exam: v })} onRange={(v) => update(id, { examPages: v })} />}<FilePicker label="Tệp bài làm" file={item.answer} range={item.answerPages} onFile={(v) => update(id, { answer: v })} onRange={(v) => update(id, { answerPages: v })} /></div>; })}</div><p className="mt-3 text-xs text-slate-500">Chỉ nhận PDF · tối đa 50 MB/tệp. Đề và bài làm chỉ dùng trong lượt này.</p></section>
+    <section className={panel}>
+      <div className="mb-2 flex items-center gap-2"><BookOpen className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">3. Chọn học liệu liên quan</h2><span className="text-xs text-slate-400">Không bắt buộc</span></div>
+      <p className="mb-4 text-xs text-slate-500">Hệ thống tách đề thành các câu, tìm học liệu cho từng câu rồi gộp để đánh giá. Giáo viên có thể bổ sung chủ đề nếu cần.</p>
+      <label htmlFor="retrieval-hint" className="mb-1.5 block text-xs font-semibold text-slate-600">Thông tin tìm kiếm bổ sung <span className="font-normal text-slate-400">· tùy chọn</span></label>
+      <input id="retrieval-hint" className={input} value={retrievalQuery} onChange={(e) => setRetrievalQuery(e.target.value)} placeholder="Ví dụ: phép cộng phân số" />
+      <div className="mt-3 space-y-2">{documents.map((d) => {
+        const ready = d.index_status === "ready";
+        const status = d.index_status === "pending" ? "Đang chờ xử lý" : d.index_status === "indexing" ? "Đang xử lý" : d.index_status === "failed" ? "Xử lý thất bại" : "Chưa xử lý";
+        return <div key={d.id} className={`rounded-lg border border-slate-200 p-3 ${ready ? "" : "bg-slate-50"}`}>
+          <label className={`flex items-center gap-2 text-sm ${ready ? "cursor-pointer" : "cursor-not-allowed text-slate-400"}`}>
+            <input type="checkbox" disabled={!ready} checked={ready && !!docPages[d.id]} onChange={(e) => setDocPages((prev) => { const next = { ...prev }; if (e.target.checked) next[d.id] = emptyRange(); else delete next[d.id]; return next; })} />
+            <span>{d.title} <span className="text-xs text-slate-400">· Lớp {d.grade_level}{!ready && ` · ${status}`}</span></span>
+          </label>
+        </div>;
+      })}</div>
+    </section>
     <div className="flex flex-wrap items-center gap-4"><button disabled={busy} onClick={run} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}{busy ? "Đang đánh giá…" : "Chạy đánh giá demo"}</button><span className="text-xs text-slate-500">Kết quả chỉ hiển thị trong phiên; cần giáo viên kiểm tra.</span></div>
-    {results.length > 0 && <section className="space-y-3"><h2 className="text-xl font-semibold">Kết quả tham khảo</h2>{results.map((r) => <article key={r.profile_id} className={panel}><h3 className="mb-3 font-semibold">{r.student_name}</h3>{r.error ? <p className="text-sm text-rose-600">{r.error}</p> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}</article>)}</section>}
+    {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cần kiểm tra đề gốc:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
+    {results.length > 0 && <section className="space-y-3"><h2 className="text-xl font-semibold">Kết quả tham khảo</h2>{results.map((r) => <article key={r.profile_id} className={panel}><h3 className="mb-3 font-semibold">{r.student_name}</h3>{r.error ? <p className="text-sm text-rose-600">{r.error}</p> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}{r.parsed_questions && <details className="mt-5 rounded-lg border border-slate-200 p-3 text-sm"><summary className="cursor-pointer font-medium text-slate-700">Xem đề đã tách để tìm học liệu</summary><p className="mt-2 text-xs text-amber-700">Model có thể đọc sai hoặc bỏ sót câu, hình và tham chiếu; hãy đối chiếu đề gốc.</p><div className="mt-3 space-y-3">{r.parsed_questions.map((q) => <div key={q.id} className="border-t border-slate-100 pt-2"><strong>{q.id}</strong><p className="whitespace-pre-wrap">{q.text}</p>{q.diagram_description && <p className="mt-1 text-slate-600">Hình: {q.diagram_description}</p>}{q.references.length > 0 && <p className="mt-1 text-slate-500">Tham chiếu: {q.references.join(", ")}</p>}</div>)}</div></details>}</article>)}</section>}
   </div>;
 }

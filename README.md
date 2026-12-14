@@ -25,11 +25,12 @@ Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc
 - Chạy migration `backend/migrations/002_assessment_and_retrieval.sql` trong Supabase SQL Editor nếu project chưa có hai bảng mới.
 - Tạo cluster Qdrant Cloud, tạo database API key có quyền đọc/ghi cho cluster. Đặt `QDRANT_URL` và `QDRANT_API_KEY` trong `.env`; không chia sẻ API key. Khởi động lại backend.
 - Khi lưu học liệu, hệ thống tự tạo collection `learning_materials` nếu cần và tự lập chỉ mục. Học liệu sẽ hiển thị trạng thái xử lý trên giao diện. Model embedding có thể cấu hình qua `.env`.
-- Học liệu chỉ nhận PDF. Hệ thống render từng trang và gửi ảnh trang đến NVIDIA để tạo embedding, kể cả PDF scan; Qdrant lưu vector và metadata tham chiếu, còn file PDF gốc nằm trên Supabase Storage. Khi đánh giá, những trang phù hợp được render lại và gửi cho model. Chưa có OCR hoặc kiểm định độ chính xác nội dung.
+- Học liệu chỉ nhận PDF. Docling chạy OCR tiếng Việt và phân tích bố cục, tạo các node chữ, hình, bảng và công thức phát hiện được; ảnh crop và PDF gốc nằm trên Supabase Storage. Text và ảnh crop được gửi đến NVIDIA tạo embedding rồi lưu vector và metadata vào Qdrant. Khi cài/chạy lần đầu cần Internet để tải model Docling/OCR và tokenizer; xử lý sách dài có thể lâu.
+- OCR, nhận diện hình/bảng và các liên kết lân cận có thể sai hoặc thiếu. Phải kiểm thử trên dữ liệu thực tế, nhất là công thức và hình học. Node hình lân cận là ứng viên dựa trên vị trí, không phải quan hệ ngữ nghĩa đã được xác nhận.
 - Kho dataset cho Generator chưa nằm trong luồng giao diện hiện tại.
 
 ## Assessment demo
 
-Chọn lớp, học sinh, đề chung hoặc đề riêng và file bài làm từng học sinh. Chọn học liệu đã index nếu muốn dùng RAG; hệ thống tìm theo đề kiểm tra và có thể nhận thêm chủ đề tùy chọn từ giáo viên. Tệp đề và bài làm được gửi trực tiếp đến backend, xử lý trong lượt hiện tại; kết quả demo không được lưu thành lịch sử. Model có thể mắc lỗi, giáo viên cần kiểm tra nhận xét.
+Chọn lớp, học sinh, đề chung hoặc đề riêng và file bài làm từng học sinh. Nếu chọn học liệu, model tách đề thành câu; hệ thống tìm tối đa 10 node ban đầu cho từng câu, gộp và mở rộng bằng metadata. Kết quả đánh giá cho xem bản tách đề để đối chiếu; tham chiếu chưa xác định được hiển thị cảnh báo. Tệp đề và bài làm được xử lý trong lượt hiện tại, không lưu lịch sử.
 
-PDF dùng trong đề/bài làm tối đa 20 trang mỗi tệp mỗi lượt. Chọn khoảng trang cho PDF dài hơn. Hệ thống hỗ trợ PDF, DOCX, ảnh PNG/JPG/WEBP, TXT và Markdown; giới hạn 50 MB mỗi tệp.
+Đề và bài làm chỉ nhận PDF, tối đa 20 trang được chọn và 50 MB mỗi tệp. Chọn khoảng trang cho PDF dài hơn. Model có thể đọc sai nội dung hoặc bỏ sót tham chiếu, giáo viên cần kiểm tra.
