@@ -24,7 +24,6 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
       score: found ? Number(found.score) : 5,
       rounded: found ? found.rounded_level : 5,
       label: found?.level_label || "",
-      behavior: found?.simulator_behavior || "",
     };
   });
 
@@ -172,14 +171,9 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
             </span>
           </div>
           {hovered.label && <div className="text-slate-700 mt-0.5">{hovered.label}</div>}
-          {hovered.behavior && (
-            <div className="text-slate-500 mt-1">
-              <span className="font-medium text-slate-600">Hành vi Simulator:</span> {hovered.behavior}
-            </div>
-          )}
         </div>
       ) : (
-        <p className="mt-1 text-xs text-slate-400">Di chuột vào từng trục năng lực để xem mô tả nhập vai</p>
+        <p className="mt-1 text-xs text-slate-400">Di chuột vào từng trục năng lực để xem mức năng lực</p>
       )}
     </div>
   );

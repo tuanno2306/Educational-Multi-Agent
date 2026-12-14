@@ -91,3 +91,8 @@ ehthumbs.db
 Desktop.ini
 
 /minio_data/
+
+/stepverify_parts/
+/stepverify_vi/
+
+/backend/migrations/

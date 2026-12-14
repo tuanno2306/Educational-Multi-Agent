@@ -3,8 +3,7 @@ import type {
   DifferentiationBand,
   DocumentItem,
   HealthStatus,
-  QuestionItem,
-  StudentSimulatorContext,
+  StudentProfile,
 } from "./types";
 
 export const API_BASE =
@@ -89,7 +88,7 @@ export const api = {
     apiFetch<Classroom>("/api/classrooms", { method: "POST", body: JSON.stringify(body) }),
 
   listClassroomStudents: (classroomId: string) =>
-    apiFetch<{ items: StudentSimulatorContext[] }>(`/api/classrooms/${classroomId}/students`),
+    apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`),
 
   createStudent: (body: {
     classroom_id: string;
@@ -99,7 +98,7 @@ export const api = {
     input_mode: "plain_text" | "structured" | "hybrid";
     plain_text_profile?: string;
     initial_scores?: Record<string, number>;
-  }) => apiFetch<StudentSimulatorContext>("/api/students", { method: "POST", body: JSON.stringify(body) }),
+  }) => apiFetch<StudentProfile>("/api/students", { method: "POST", body: JSON.stringify(body) }),
 
   teacherUpdateProfile: (
     profileId: string,
@@ -109,7 +108,7 @@ export const api = {
       input_mode?: "plain_text" | "structured" | "hybrid";
     }
   ) =>
-    apiFetch<StudentSimulatorContext>(`/api/profiles/${profileId}/teacher-update`, {
+    apiFetch<StudentProfile>(`/api/profiles/${profileId}/teacher-update`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
@@ -125,29 +124,14 @@ export const api = {
     topic_name?: string;
     storage_path?: string | null;
     extracted_text?: string | null;
+    metadata?: Record<string, unknown>;
   }) => apiFetch<DocumentItem>("/api/documents", { method: "POST", body: JSON.stringify(body) }),
   deleteDocument: (id: string) =>
     apiFetch<{ deleted: boolean }>(`/api/documents/${id}`, { method: "DELETE" }),
+  retryDocumentIndex: (id: string) =>
+    apiFetch<{ status: string }>(`/api/documents/${id}/retry-index`, { method: "POST" }),
 
-  listQuestions: (gradeLevel?: number) =>
-    apiFetch<{ items: QuestionItem[] }>(
-      gradeLevel ? `/api/questions?grade_level=${gradeLevel}` : "/api/questions"
-    ),
-  createQuestion: (body: {
-    document_id?: string | null;
-    grade_level: number;
-    topic_name?: string;
-    question_type: string;
-    content: string;
-    reference_answer?: string;
-    difficulty_level?: number;
-    target_dimensions?: string[];
-    image_object_key?: string | null;
-  }) => apiFetch<QuestionItem>("/api/questions", { method: "POST", body: JSON.stringify(body) }),
-  deleteQuestion: (id: string) =>
-    apiFetch<{ deleted: boolean }>(`/api/questions/${id}`, { method: "DELETE" }),
-
-  uploadFile: async (file: File, folder: "documents" | "questions" = "questions") => {
+  uploadFile: async (file: File, folder: "documents" = "documents") => {
     const form = new FormData();
     form.append("file", file);
     form.append("folder", folder);
@@ -158,73 +142,9 @@ export const api = {
       size: number;
       url: string;
       filename: string;
-      extracted_text: string | null;
+      file_info: { filename: string; kind: string; page_count?: number };
     }>("/api/files/upload", { method: "POST", body: form });
   },
 
 };
 
-export interface StreamSimulationPayload {
-  classroom_id?: string | null;
-  document_id?: string | null;
-  student_profile_ids: string[];
-  question_id?: string | null;
-  ad_hoc_question_content?: string | null;
-  ad_hoc_question_image_key?: string | null;
-  ad_hoc_question_grade_level?: number | null;
-  ad_hoc_question_topic?: string | null;
-  title?: string | null;
-  enable_thinking: boolean;
-  temperature: number;
-  max_completion_tokens: number;
-  seed: number;
-}
-
-export async function streamSimulation(
-  payload: StreamSimulationPayload,
-  onEvent: (event: Record<string, unknown>) => void,
-  signal?: AbortSignal
-): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/simulator/stream`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!res.ok || !res.body) {
-    let msg = `Lỗi chạy Simulator (${res.status})`;
-    try {
-      const err = await res.json();
-      if (err?.detail) msg = String(err.detail);
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const parts = buffer.split("\n\n");
-    buffer = parts.pop() || "";
-    for (const part of parts) {
-      const line = part
-        .split("\n")
-        .find((l) => l.startsWith("data: "));
-      if (!line) continue;
-      const raw = line.slice(6).trim();
-      if (!raw) continue;
-      try {
-        onEvent(JSON.parse(raw));
-      } catch {
-        // ignore malformed chunk
-      }
-    }
-  }
-}

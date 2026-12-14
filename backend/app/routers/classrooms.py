@@ -37,7 +37,6 @@ def get_active_ability_tree():
                          'tier_code', l.tier_code,
                          'label_vi', l.label_vi,
                          'description_vi', l.description_vi,
-                         'simulator_behavior', l.simulator_behavior,
                          'typical_errors', l.typical_errors
                        ) ORDER BY l.score
                      ) FILTER (WHERE l.id IS NOT NULL),
@@ -93,7 +92,7 @@ def list_classroom_students(classroom_id: UUID):
         cur.execute(
             """
             SELECT *
-            FROM public.v_student_simulator_context
+            FROM public.v_student_assessment_context
             WHERE classroom_id = %s
             ORDER BY student_code NULLS LAST, full_name
             """,
@@ -160,7 +159,7 @@ def create_student(payload: StudentCreate):
             )
 
             cur.execute(
-                "SELECT * FROM public.v_student_simulator_context WHERE student_profile_id = %s",
+                "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
                 (profile_id,),
             )
             created = cur.fetchone()
@@ -175,7 +174,7 @@ def create_student(payload: StudentCreate):
 def get_student_profile(profile_id: UUID):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT * FROM public.v_student_simulator_context WHERE student_profile_id = %s",
+            "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
             (profile_id,),
         )
         profile = cur.fetchone()
@@ -203,7 +202,7 @@ def teacher_update_profile(profile_id: UUID, payload: TeacherProfileUpdate):
                 ),
             )
             cur.execute(
-                "SELECT * FROM public.v_student_simulator_context WHERE student_profile_id = %s",
+                "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
                 (profile_id,),
             )
             updated = cur.fetchone()

@@ -25,20 +25,20 @@ const NAV_MAIN = [
   },
   {
     href: "/materials",
-    label: "Học liệu & Đề bài",
-    desc: "Đề cương, công thức & ảnh",
+    label: "Học liệu",
+    desc: "Đề cương và tài liệu giảng dạy",
     icon: BookOpen,
   },
   {
-    href: "/simulator",
-    label: "Phòng Mô phỏng",
-    desc: "Mô phỏng bài làm phân hóa",
+    href: "/assessment",
+    label: "Đánh giá bài làm",
+    desc: "Đề, bài làm và hồ sơ năng lực",
     icon: Cpu,
   },
 ];
 
 const NAV_UPCOMING = [
-  { label: "Đánh giá & Phân tích lỗi", icon: ClipboardCheck },
+  { label: "Theo dõi lỗi", icon: ClipboardCheck },
   { label: "Lộ trình & Bài tập", icon: Sparkles },
   { label: "Kiểm định & Hỗ trợ GV", icon: CheckCircle2 },
 ];

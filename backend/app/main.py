@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import close_pool, init_pool
-from app.routers import classrooms, health, materials, simulator
+from app.routers import assessment, classrooms, health, materials, vectors
 
 
 @asynccontextmanager
@@ -22,7 +22,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="Educational Multi-Agent API (Phase 1: Simulator Agent)",
+        title="Educational Multi-Agent API (Assessment demo)",
         version="1.0.0",
         lifespan=lifespan,
     )
@@ -38,7 +38,8 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(classrooms.router)
     app.include_router(materials.router)
-    app.include_router(simulator.router)
+    app.include_router(assessment.router)
+    app.include_router(vectors.router)
     return app
 
 

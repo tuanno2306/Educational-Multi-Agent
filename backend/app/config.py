@@ -21,12 +21,18 @@ class Settings(BaseSettings):
     # Supabase PostgreSQL (Session Pooler)
     supabase_db_url: str = ""
 
-    # NVIDIA NIM / Simulator Agent
+    # NVIDIA NIM / Assessment
     nvidia_api_key: str = ""
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
-    simulator_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-    simulator_temperature: float = 0.5
-    simulator_prompt_version: str = "v1"
+    assessment_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
+    # Qdrant Cloud; collections are separated by purpose.
+    qdrant_url: str = ""
+    qdrant_api_key: str = ""
+    qdrant_materials_collection: str = "learning_materials"
+    qdrant_questions_collection: str = "question_dataset"
+    nvidia_embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
+    nvidia_embedding_dimensions: int = 2048
 
     # Supabase Storage
     supabase_url: str = ""

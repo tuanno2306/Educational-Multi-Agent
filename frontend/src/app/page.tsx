@@ -15,13 +15,13 @@ import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
 import type {
   Classroom,
   DifferentiationBand,
-  StudentSimulatorContext,
+  StudentProfile,
 } from "@/lib/types";
 
 export default function ClassroomsPage() {
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>("");
-  const [students, setStudents] = useState<StudentSimulatorContext[]>([]);
+  const [students, setStudents] = useState<StudentProfile[]>([]);
   const [bandFilter, setBandFilter] = useState<DifferentiationBand | "ALL">("ALL");
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
 
@@ -38,7 +38,7 @@ export default function ClassroomsPage() {
   // Modals
   const [showNewClass, setShowNewClass] = useState(false);
   const [newClassName, setNewClassName] = useState("");
-  const [newClassGrade, setNewClassGrade] = useState(8);
+  const [newClassGrade, setNewClassGrade] = useState(5);
   const [newClassYear, setNewClassYear] = useState("2025-2026");
 
   const [showNewStudent, setShowNewStudent] = useState(false);
@@ -244,10 +244,10 @@ export default function ClassroomsPage() {
           </button>
 
           <Link
-            href="/simulator"
+            href="/assessment"
             className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition"
           >
-            Mở Phòng Mô phỏng
+            Mở Đánh giá bài làm
             <ArrowUpRight className="h-4 w-4" />
           </Link>
         </div>
@@ -562,7 +562,7 @@ export default function ClassroomsPage() {
                 required
                 value={newClassName}
                 onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="Ví dụ: Lớp 10A2 - Toán THPT"
+                placeholder="Ví dụ: Lớp 5A1 - Toán Tiểu học"
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               />
             </div>
@@ -632,7 +632,7 @@ export default function ClassroomsPage() {
                   type="text"
                   value={newStudentCode}
                   onChange={(e) => setNewStudentCode(e.target.value)}
-                  placeholder="HS8A1-06"
+                  placeholder="HS5A1-06"
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
                 />
               </div>

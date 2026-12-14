@@ -8,12 +8,11 @@ export interface AbilityItem {
   tier_code: DifferentiationBand | null;
   level_label: string | null;
   level_description: string | null;
-  simulator_behavior: string | null;
   typical_errors: string[];
   score_source: string;
 }
 
-export interface StudentSimulatorContext {
+export interface StudentProfile {
   student_profile_id: string;
   student_id: string;
   student_code: string | null;
@@ -45,31 +44,15 @@ export interface Classroom {
 export interface DocumentItem {
   id: string;
   title: string;
-  doc_type: "syllabus" | "textbook" | "lesson_plan" | "worksheet" | "reference";
+  doc_type: "syllabus" | "textbook" | "lesson_plan";
   grade_level: number;
   topic_name: string | null;
   storage_path: string | null;
   extracted_text: string | null;
   metadata: Record<string, unknown>;
-  created_at: string;
-}
-
-export interface QuestionItem {
-  id: string;
-  document_id: string | null;
-  document_title?: string | null;
-  grade_level: number;
-  topic_name: string | null;
-  question_type: "multiple_choice" | "short_answer" | "essay" | "word_problem";
-  content: string;
-  reference_answer: string | null;
-  difficulty_level: number | null;
-  target_dimensions: string[];
-  metadata: {
-    image_object_key?: string;
-    image_url?: string;
-    [key: string]: unknown;
-  };
+  index_status?: "pending" | "indexing" | "ready" | "failed" | null;
+  index_error?: string | null;
+  chunk_count?: number | null;
   created_at: string;
 }
 

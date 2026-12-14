@@ -21,7 +21,7 @@ def health_check():
             "storage": {"ok": storage_ok, "message": storage_msg},
             "nvidia_nim": {
                 "ok": nvidia_ok,
-                "model": settings.simulator_model,
+                "model": settings.assessment_model,
                 "base_url": settings.nvidia_base_url,
                 "message": "NVIDIA_API_KEY đã cấu hình" if nvidia_ok else "Thiếu NVIDIA_API_KEY trong .env",
             },

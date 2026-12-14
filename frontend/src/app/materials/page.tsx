@@ -1,623 +1,375 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  BookOpen,
-  FileText,
-  Image as ImageIcon,
-  Plus,
-  Trash2,
-  Upload,
-} from "lucide-react";
-import { MathMarkdown } from "@/components/MathMarkdown";
-import { api, fileProxyUrl, GDPT_DIMENSIONS } from "@/lib/api";
-import type { DocumentItem, QuestionItem } from "@/lib/types";
+import { BookOpen, FileText, Trash2, Upload, X } from "lucide-react";
+import { api, fileProxyUrl } from "@/lib/api";
+import type { DocumentItem } from "@/lib/types";
+
+const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+const labelClass = "mb-1.5 block text-xs font-semibold text-slate-600";
+const acceptedFiles = ".pdf,application/pdf";
+const documentTypes: Record<string, string> = { syllabus: "Đề cương", textbook: "Sách giáo khoa", lesson_plan: "Kế hoạch bài dạy" };
 
 export default function MaterialsPage() {
-  const [tab, setTab] = useState<"questions" | "documents">("questions");
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentTitle, setDocumentTitle] = useState("");
+  const [documentType, setDocumentType] = useState("textbook");
+  const [documentGrade, setDocumentGrade] = useState(5);
+  const [documentTopic, setDocumentTopic] = useState("");
+  const [documentText, setDocumentText] = useState("");
 
-  // Document form
-  const [docTitle, setDocTitle] = useState("");
-  const [docType, setDocType] = useState("syllabus");
-  const [docGrade, setDocGrade] = useState(8);
-  const [docTopic, setDocTopic] = useState("");
-  const [docText, setDocText] = useState("");
-  const [docStoragePath, setDocStoragePath] = useState<string | null>(null);
-  const [uploadingDoc, setUploadingDoc] = useState(false);
-
-  // Question form
-  const [qDocId, setQDocId] = useState<string>("");
-  const [qGrade, setQGrade] = useState(8);
-  const [qTopic, setQTopic] = useState("");
-  const [qType, setQType] = useState("essay");
-  const [qDifficulty, setQDifficulty] = useState(5);
-  const [qContent, setQContent] = useState("");
-  const [qRefAnswer, setQRefAnswer] = useState("");
-  const [qDims, setQDims] = useState<string[]>(["mathematical_problem_solving"]);
-  const [qImageKey, setQImageKey] = useState<string | null>(null);
-  const [uploadingImg, setUploadingImg] = useState(false);
-
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [docsRes, qRes] = await Promise.all([api.listDocuments(), api.listQuestions()]);
-      setDocuments(docsRes.items);
-      setQuestions(qRes.items);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể tải học liệu và đề bài");
-    } finally {
-      setLoading(false);
-    }
+  const load = useCallback(async () => {
+    try { const result = await api.listDocuments(); setDocuments(result.items); }
+    catch (e) { setError(e instanceof Error ? e.message : "Không tải được học liệu"); }
+    finally { setLoading(false); }
   }, []);
-
+  useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (!documents.some((doc) => doc.index_status === "pending" || doc.index_status === "indexing")) return;
+    const timer = window.setInterval(load, 3000);
+    return () => window.clearInterval(timer);
+  }, [documents, load]);
 
-  const handleUploadDocFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingDoc(true);
-    setError(null);
-    try {
-      const uploaded = await api.uploadFile(file, "documents");
-      setDocStoragePath(uploaded.object_key);
-      if (!docTitle) setDocTitle(file.name.replace(/\.[^.]+$/, ""));
-      if (uploaded.extracted_text) setDocText(uploaded.extracted_text);
-      notify("Đã tải tệp học liệu lên thành công");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải tệp lên");
-    } finally {
-      setUploadingDoc(false);
+  async function saveDocument(event: React.FormEvent) {
+    event.preventDefault();
+    if (!documentFile) {
+      setError("Chọn tệp PDF cho học liệu.");
+      return;
     }
-  };
-
-  const handleCreateDocument = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!docTitle.trim()) return;
-    setError(null);
+    setSaving(true);
+    setError("");
+    setNotice("");
     try {
+      const uploaded = await api.uploadFile(documentFile, "documents");
       const created = await api.createDocument({
-        title: docTitle.trim(),
-        doc_type: docType,
-        grade_level: docGrade,
-        topic_name: docTopic.trim() || undefined,
-        storage_path: docStoragePath,
-        extracted_text: docText.trim() || null,
+        title: documentTitle.trim(),
+        doc_type: documentType,
+        grade_level: documentGrade,
+        topic_name: documentTopic.trim() || undefined,
+        storage_path: uploaded?.object_key || null,
+        extracted_text: documentText.trim() || null,
+        metadata: uploaded ? { file_info: uploaded.file_info } : {},
       });
       setDocuments((prev) => [created, ...prev]);
-      setDocTitle("");
-      setDocTopic("");
-      setDocText("");
-      setDocStoragePath(null);
-      notify("Đã lưu đề cương / học liệu");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tạo học liệu");
-    }
-  };
-
-  const handleUploadQuestionImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingImg(true);
-    setError(null);
-    try {
-      const uploaded = await api.uploadFile(file, "questions");
-      setQImageKey(uploaded.object_key);
-      notify("Đã tải ảnh đề bài lên thành công");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải ảnh lên");
+      setDocumentFile(null);
+      setDocumentTitle("");
+      setDocumentTopic("");
+      setDocumentText("");
+      setNotice("Đã nhận học liệu. Hệ thống đang xử lý để có thể sử dụng khi đánh giá.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không lưu được học liệu");
     } finally {
-      setUploadingImg(false);
+      setSaving(false);
     }
-  };
+  }
 
-  const handleCreateQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qContent.trim()) return;
-    setError(null);
-    try {
-      const created = await api.createQuestion({
-        document_id: qDocId || null,
-        grade_level: qGrade,
-        topic_name: qTopic.trim() || undefined,
-        question_type: qType,
-        content: qContent.trim(),
-        reference_answer: qRefAnswer.trim() || undefined,
-        difficulty_level: qDifficulty,
-        target_dimensions: qDims,
-        image_object_key: qImageKey,
-      });
-      setQuestions((prev) => [created, ...prev]);
-      setQContent("");
-      setQRefAnswer("");
-      setQImageKey(null);
-      notify("Đã thêm câu hỏi vào ngân hàng đề");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tạo câu hỏi");
-    }
-  };
+  async function removeDocument(id: string) {
+    setError("");
+    try { await api.deleteDocument(id); setDocuments((items) => items.filter((item) => item.id !== id)); }
+    catch (e) { setError(e instanceof Error ? e.message : "Không xóa được học liệu"); }
+  }
 
-  const toggleDim = (code: string) => {
-    setQDims((prev) =>
-      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
-    );
-  };
+  async function retryDocument(id: string) {
+    setError("");
+    try { await api.retryDocumentIndex(id); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Không thể xử lý lại học liệu"); }
+  }
 
   return (
-    <div className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Học liệu, Đề cương & Ngân hàng Đề bài
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Quản lý đề cương bám sát chương trình và ngân hàng đề Toán (hỗ trợ công thức toán học và ảnh minh họa).
-          </p>
-        </div>
-
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-sm">
-          <button
-            type="button"
-            onClick={() => setTab("questions")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "questions"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <FileText className="h-4 w-4" />
-            Ngân hàng Đề bài ({questions.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("documents")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "documents"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <BookOpen className="h-4 w-4" />
-            Đề cương & Học liệu ({documents.length})
-          </button>
-        </div>
-      </div>
-
-      {toast && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
-          {toast}
-        </div>
-      )}
-      {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 flex items-center justify-between">
-          <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-xs underline">
-            Đóng
-          </button>
-        </div>
-      )}
-
-      {tab === "questions" ? (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Create Question Form */}
+    <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-7">
+      <header className="border-b border-slate-200 pb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Đề cương & Học liệu</h1>
+        <p className="mt-1.5 text-sm text-slate-500">Quản lý học liệu dùng để đánh giá bài làm và hỗ trợ giảng dạy.</p>
+      </header>
+      {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
+      {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+        <div className="grid items-start gap-6 xl:grid-cols-12">
           <form
-            onSubmit={handleCreateQuestion}
-            className="xl:col-span-5 rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+            onSubmit={saveDocument}
+            className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-5"
           >
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Plus className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">Tạo câu hỏi Toán mới</h2>
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                <BookOpen className="h-4 w-4 text-blue-600" /> Thêm học liệu
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Tải PDF; hệ thống sẽ tự xử lý từng trang để tìm kiếm cả chữ và hình.
+              </p>
             </div>
-
+            <FilePicker
+              file={documentFile}
+              onChange={(file) => {
+                setDocumentFile(file);
+                if (file && !documentTitle.trim())
+                  setDocumentTitle(file.name.replace(/\.[^.]+$/, ""));
+              }}
+            />
+            <div>
+              <label className={labelClass} htmlFor="document-title">
+                Tên tài liệu
+              </label>
+              <input
+                id="document-title"
+                className={inputClass}
+                required
+                value={documentTitle}
+                onChange={(e) => setDocumentTitle(e.target.value)}
+                placeholder="Ví dụ: Toán 5 · Tập 1"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Khối lớp (1–12)</label>
+                <label className={labelClass} htmlFor="document-type">
+                  Loại tài liệu
+                </label>
+                <select
+                  id="document-type"
+                  className={inputClass}
+                  value={documentType}
+                  onChange={(e) => setDocumentType(e.target.value)}
+                >
+                  {Object.entries(documentTypes).map(([value, name]) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="document-grade">
+                  Khối lớp
+                </label>
                 <input
+                  id="document-grade"
+                  className={inputClass}
                   type="number"
                   min={1}
                   max={12}
-                  value={qGrade}
-                  onChange={(e) => setQGrade(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Độ khó (1–10)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={qDifficulty}
-                  onChange={(e) => setQDifficulty(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono"
+                  required
+                  value={documentGrade}
+                  onChange={(e) => setDocumentGrade(Number(e.target.value))}
                 />
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Chủ đề</label>
-                <input
-                  type="text"
-                  value={qTopic}
-                  onChange={(e) => setQTopic(e.target.value)}
-                  placeholder="Phương trình bậc nhất"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Dạng bài</label>
-                <select
-                  value={qType}
-                  onChange={(e) => setQType(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                >
-                  <option value="essay">Tự luận</option>
-                  <option value="word_problem">Bài toán thực tế / lời văn</option>
-                  <option value="short_answer">Trả lời ngắn</option>
-                  <option value="multiple_choice">Trắc nghiệm</option>
-                </select>
-              </div>
-            </div>
-
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Gắn với Đề cương / Học liệu
+              <label className={labelClass} htmlFor="document-topic">
+                Chủ đề{" "}
+                <span className="font-normal text-slate-400">· tùy chọn</span>
               </label>
-              <select
-                value={qDocId}
-                onChange={(e) => setQDocId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-              >
-                <option value="">-- Không gắn --</option>
-                {documents.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    [Lớp {d.grade_level}] {d.title}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="document-topic"
+                className={inputClass}
+                value={documentTopic}
+                onChange={(e) => setDocumentTopic(e.target.value)}
+              />
             </div>
-
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nội dung đề bài (hỗ trợ LaTeX `$...$` và `$$...$$`) *
+              <label className={labelClass} htmlFor="document-text">
+                Nội dung hoặc ghi chú{" "}
+                <span className="font-normal text-slate-400">
+                  · tùy chọn
+                </span>
               </label>
               <textarea
-                rows={4}
-                required
-                value={qContent}
-                onChange={(e) => setQContent(e.target.value)}
-                placeholder="Ví dụ: Giải phương trình $\frac{2x - 1}{3} - \frac{x + 2}{2} = 1$"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono focus:border-blue-500 focus:outline-none"
+                id="document-text"
+                className={inputClass}
+                rows={5}
+                value={documentText}
+                onChange={(e) => setDocumentText(e.target.value)}
+                placeholder="Nhập nội dung hoặc ghi chú cho học liệu"
               />
-              {qContent.trim() && (
-                <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-                  <div className="text-[11px] font-medium text-slate-400 mb-1">Xem trước LaTeX</div>
-                  <MathMarkdown content={qContent} />
-                </div>
-              )}
             </div>
-
-            {/* Upload question image */}
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Ảnh hình vẽ / đề bài minh họa (tùy chọn)
-              </label>
-              <div className="flex items-center gap-3">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                  <ImageIcon className="h-3.5 w-3.5 text-blue-600" />
-                  {uploadingImg ? "Đang tải lên..." : "Chọn ảnh (PNG/JPG)"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleUploadQuestionImage}
-                    className="hidden"
-                  />
-                </label>
-                {qImageKey && (
+            <button
+              disabled={saving}
+              type="submit"
+              className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {saving ? "Đang tải lên..." : "Lưu và xử lý học liệu"}
+            </button>
+          </form>
+          <section className="space-y-3 xl:col-span-7">
+            <ListHeading title="Học liệu" count={documents.length} />
+            <Empty
+              loading={loading}
+              count={documents.length}
+              label="Chưa có học liệu nào."
+            />
+            {documents.map((doc) => (
+              <article
+                key={doc.id}
+                className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="mb-2 flex flex-wrap gap-2 text-xs">
+                      <Badge>Lớp {doc.grade_level}</Badge>
+                      <Badge>
+                        {documentTypes[doc.doc_type] || doc.doc_type}
+                      </Badge>
+                      {doc.topic_name && <Badge>{doc.topic_name}</Badge>}
+                    </div>
+                    <h3 className="font-semibold text-slate-900">
+                      {doc.title}
+                    </h3>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setQImageKey(null)}
-                    className="text-xs text-rose-600 hover:underline"
+                    aria-label="Xóa học liệu"
+                    onClick={() => removeDocument(doc.id)}
+                    className="text-slate-400 hover:text-rose-600"
                   >
-                    Gỡ ảnh
+                    <Trash2 className="h-4 w-4" />
                   </button>
+                </div>
+                {doc.extracted_text && (
+                  <p className="line-clamp-4 whitespace-pre-line text-sm text-slate-600">
+                    {doc.extracted_text}
+                  </p>
                 )}
-              </div>
-              {qImageKey && (
-                <img
-                  src={fileProxyUrl(qImageKey) || ""}
-                  alt="Ảnh đề bài"
-                  className="mt-2 max-h-40 rounded-lg border border-slate-200 object-contain bg-slate-50"
-                />
-              )}
-            </div>
+                <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600" role="status">
+                  {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} mục tìm kiếm` : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" || doc.index_status === "indexing" ? "Đang xử lý học liệu…" : "Chưa được xử lý"}
+                  {doc.index_error && <p className={`mt-1 whitespace-pre-line ${doc.index_status === "failed" ? "text-amber-700" : "text-slate-600"}`}>{doc.index_error}</p>}
+                  {doc.index_status === "failed" && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">Thử xử lý lại</button>}
+                </div>
+                {doc.storage_path && (
+                  <Attachment path={doc.storage_path} name="Mở tệp học liệu" />
+                )}
+              </article>
+            ))}
+          </section>
+        </div>
+    </div>
+  );
+}
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Năng lực GDPT 2018 mục tiêu
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {GDPT_DIMENSIONS.map((d) => {
-                  const active = qDims.includes(d.code);
-                  return (
-                    <button
-                      key={d.code}
-                      type="button"
-                      onClick={() => toggleDim(d.code)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                        active
-                          ? "border-blue-300 bg-blue-50 text-blue-700"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      }`}
-                    >
-                      {d.short}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Đáp án tham khảo (tùy chọn)
-              </label>
-              <textarea
-                rows={2}
-                value={qRefAnswer}
-                onChange={(e) => setQRefAnswer(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-700 transition"
-            >
-              Lưu câu hỏi
-            </button>
-          </form>
-
-          {/* Question List */}
-          <div className="xl:col-span-7 space-y-3">
-            {loading ? (
-              <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
-                Đang tải ngân hàng câu hỏi...
-              </div>
-            ) : questions.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-400">
-                Chưa có câu hỏi nào. Hãy tạo câu hỏi đầu tiên ở biểu mẫu bên trái.
-              </div>
-            ) : (
-              questions.map((q) => {
-                const imgUrl = fileProxyUrl(q.metadata?.image_url || q.metadata?.image_object_key);
-                return (
-                  <article
-                    key={q.id}
-                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono font-medium text-slate-700">
-                          Lớp {q.grade_level}
-                        </span>
-                        {q.topic_name && (
-                          <span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">
-                            {q.topic_name}
-                          </span>
-                        )}
-                        {q.difficulty_level && (
-                          <span className="rounded-md border border-slate-200 px-2 py-0.5 font-mono text-slate-600">
-                            Độ khó {q.difficulty_level}/10
-                          </span>
-                        )}
-                        {q.document_title && (
-                          <span className="text-slate-400">• {q.document_title}</span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.deleteQuestion(q.id);
-                          setQuestions((prev) => prev.filter((item) => item.id !== q.id));
-                        }}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                        title="Xóa câu hỏi"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <MathMarkdown content={q.content} />
-
-                    {imgUrl && (
-                      <img
-                        src={imgUrl}
-                        alt="Hình minh họa đề bài"
-                        className="max-h-52 rounded-lg border border-slate-200 bg-slate-50 object-contain"
-                      />
-                    )}
-                  </article>
-                );
-              })
-            )}
-          </div>
+function FilePicker({
+  file,
+  onChange,
+}: {
+  file: File | null;
+  onChange: (file: File | null) => void;
+}) {
+  const [preview, setPreview] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file || !file.type.startsWith("image/")) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    <div>
+      <span className={labelClass}>Tệp PDF *</span>
+      {file ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/50 px-4 py-3">
+          <span className="flex min-w-0 items-center gap-2 text-sm text-blue-800">
+            <FileText className="h-4 w-4 shrink-0" />
+            <span className="truncate">{file.name}</span>
+          </span>
+          <button
+            type="button"
+            aria-label="Bỏ tệp"
+            onClick={() => onChange(null)}
+          >
+            <X className="h-4 w-4 text-slate-500" />
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Create Document Form */}
-          <form
-            onSubmit={handleCreateDocument}
-            className="xl:col-span-5 rounded-xl border border-slate-200 bg-white p-5 space-y-4"
-          >
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Upload className="h-4 w-4 text-blue-600" />
-              <h2 className="text-sm font-semibold text-slate-900">Thêm Đề cương / Học liệu</h2>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Tải tệp PDF / TXT / Ảnh (tự động trích xuất nội dung PDF)
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                <Upload className="h-3.5 w-3.5 text-blue-600" />
-                {uploadingDoc ? "Đang tải lên..." : "Chọn tệp học liệu"}
-                <input
-                  type="file"
-                  accept=".pdf,.txt,.md,image/*"
-                  onChange={handleUploadDocFile}
-                  className="hidden"
-                />
-              </label>
-              {docStoragePath && (
-                <div className="mt-1 font-mono text-[11px] text-emerald-700">
-                  Đã đính kèm tệp thành công
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tiêu đề *</label>
-              <input
-                type="text"
-                required
-                value={docTitle}
-                onChange={(e) => setDocTitle(e.target.value)}
-                placeholder="Ví dụ: Đề cương Chương Phương trình bậc nhất một ẩn - Toán 8"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Loại</label>
-                <select
-                  value={docType}
-                  onChange={(e) => setDocType(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
-                >
-                  <option value="syllabus">Đề cương</option>
-                  <option value="textbook">Giáo trình/SGK</option>
-                  <option value="lesson_plan">Kế hoạch bài dạy</option>
-                  <option value="worksheet">Phiếu bài tập</option>
-                  <option value="reference">Tham khảo</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Khối lớp</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={docGrade}
-                  onChange={(e) => setDocGrade(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Chủ đề</label>
-                <input
-                  type="text"
-                  value={docTopic}
-                  onChange={(e) => setDocTopic(e.target.value)}
-                  placeholder="Đại số 8"
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nội dung đề cương / Yêu cầu cần đạt (Simulator dùng để giới hạn phạm vi kiến thức)
-              </label>
-              <textarea
-                rows={6}
-                value={docText}
-                onChange={(e) => setDocText(e.target.value)}
-                placeholder="Dán nội dung đề cương hoặc tải PDF ở trên để tự trích xuất..."
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-700 transition"
-            >
-              Lưu học liệu
-            </button>
-          </form>
-
-          {/* Document List */}
-          <div className="xl:col-span-7 space-y-3">
-            {documents.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-400">
-                Chưa có đề cương / học liệu nào.
-              </div>
-            ) : (
-              documents.map((doc) => (
-                <article
-                  key={doc.id}
-                  className="rounded-xl border border-slate-200 bg-white p-4 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-medium text-slate-700">
-                          Lớp {doc.grade_level}
-                        </span>
-                        <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-700 font-medium">
-                          {doc.doc_type}
-                        </span>
-                        {doc.topic_name && (
-                          <span className="text-slate-500">{doc.topic_name}</span>
-                        )}
-                      </div>
-                      <h3 className="mt-1.5 text-sm font-semibold text-slate-900">{doc.title}</h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api.deleteDocument(doc.id);
-                        setDocuments((prev) => prev.filter((item) => item.id !== doc.id));
-                      }}
-                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  {doc.extracted_text && (
-                    <p className="text-xs leading-relaxed text-slate-600 whitespace-pre-line line-clamp-5">
-                      {doc.extracted_text}
-                    </p>
-                  )}
-                  {doc.storage_path && (
-                    <a
-                      href={fileProxyUrl(doc.storage_path) || "#"}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-block font-mono text-[11px] text-blue-600 hover:underline"
-                    >
-                      Xem tệp đính kèm
-                    </a>
-                  )}
-                </article>
-              ))
-            )}
-          </div>
-        </div>
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 hover:border-blue-400 hover:bg-blue-50/40">
+          <span className="rounded-lg bg-white p-2 text-blue-600 shadow-sm">
+            <Upload className="h-4 w-4" />
+          </span>
+          <span>
+            <span className="block text-sm font-medium text-slate-700">
+              Chọn tệp
+            </span>
+            <span className="text-xs text-slate-500">
+              PDF · tối đa 50 MB
+            </span>
+          </span>
+          <input
+            type="file"
+            accept={acceptedFiles}
+            className="hidden"
+            onChange={(e) => {
+              onChange(e.target.files?.[0] || null);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
+      {preview && (
+        <img src={preview} alt="Xem trước tệp ảnh" className="mt-3 max-h-52 rounded-lg border border-slate-200 object-contain" />
       )}
     </div>
   );
+}
+
+function Attachment({
+  path,
+  name,
+  image = false,
+}: {
+  path: string;
+  name: string;
+  image?: boolean;
+}) {
+  const url = fileProxyUrl(path) || "#";
+  return (
+    <div className="space-y-2">
+      {image && (
+        <img
+          src={url}
+          alt={name}
+          className="max-h-56 rounded-lg border border-slate-200 object-contain"
+        />
+      )}
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:underline"
+      >
+        <FileText className="h-3.5 w-3.5" />
+        {name}
+      </a>
+    </div>
+  );
+}
+function Badge({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="rounded-md bg-slate-100 px-2 py-1 font-medium text-slate-600">
+      {children}
+    </span>
+  );
+}
+function ListHeading({ title, count }: { title: string; count: number }) {
+  return (
+    <div className="flex items-center justify-between px-1">
+      <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+      <span className="text-xs text-slate-400">{count} mục</span>
+    </div>
+  );
+}
+function Empty({
+  loading,
+  count,
+  label,
+}: {
+  loading: boolean;
+  count: number;
+  label: string;
+}) {
+  return loading || !count ? (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm text-slate-400">
+      {loading ? "Đang tải..." : label}
+    </div>
+  ) : null;
 }

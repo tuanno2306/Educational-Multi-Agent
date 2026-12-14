@@ -1,7 +1,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # --- Classrooms & Students ---
@@ -27,43 +27,20 @@ class TeacherProfileUpdate(BaseModel):
     input_mode: Literal["plain_text", "structured", "hybrid"] | None = None
 
 
-# --- Documents & Questions ---
+# --- Documents ---
 class DocumentCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=240)
-    doc_type: Literal["syllabus", "textbook", "lesson_plan", "worksheet", "reference"] = "syllabus"
+    doc_type: Literal["syllabus", "textbook", "lesson_plan"] = "syllabus"
     grade_level: int = Field(..., ge=1, le=12)
     topic_name: str | None = None
     storage_path: str | None = None
     extracted_text: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
-
-class QuestionCreate(BaseModel):
-    document_id: UUID | None = None
-    grade_level: int = Field(..., ge=1, le=12)
-    topic_name: str | None = None
-    question_type: Literal["multiple_choice", "short_answer", "essay", "word_problem"] = "essay"
-    content: str = Field(..., min_length=1)
-    reference_answer: str | None = None
-    difficulty_level: int | None = Field(default=5, ge=1, le=10)
-    target_dimensions: list[str] = Field(default_factory=list)
-    image_object_key: str | None = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    @model_validator(mode="after")
+    def require_pdf(self):
+        if not self.storage_path or not self.storage_path.lower().endswith(".pdf"):
+            raise ValueError("Học liệu cần có tệp PDF")
+        return self
 
 
-# --- Simulator Agent ---
-class SimulationStreamRequest(BaseModel):
-    classroom_id: UUID | None = None
-    document_id: UUID | None = None
-    student_profile_ids: list[UUID] = Field(..., min_length=1)
-    question_id: UUID | None = None
-    # Cho phép nhập nhanh câu hỏi trực tiếp trong Simulator Studio
-    ad_hoc_question_content: str | None = None
-    ad_hoc_question_image_key: str | None = None
-    ad_hoc_question_grade_level: int | None = Field(default=None, ge=1, le=12)
-    ad_hoc_question_topic: str | None = None
-    title: str | None = None
-    enable_thinking: bool = True
-    temperature: float | None = Field(default=None, ge=0.0, le=1.5)
-    max_completion_tokens: int = Field(default=6144, ge=256, le=16384)
-    seed: int = 42

@@ -1,45 +1,36 @@
 import io
+from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Response, UploadFile
 from psycopg.types.json import Jsonb
-from pypdf import PdfReader
-
 from app.db import get_conn
-from app.schemas import DocumentCreate, QuestionCreate
+from app.multimodal import inspect_upload
+from app.schemas import DocumentCreate
 from app.storage import storage_service
+from app.config import get_settings
+from app.routers.vectors import index_document, qdrant_request
 
 router = APIRouter(prefix="/api", tags=["materials"])
-
-
-def _extract_text_from_upload(data: bytes, filename: str, content_type: str | None) -> str | None:
-    lower = filename.lower()
-    if lower.endswith(".pdf") or (content_type and "pdf" in content_type):
-        try:
-            reader = PdfReader(io.BytesIO(data))
-            pages = [page.extract_text() or "" for page in reader.pages]
-            text = "\n\n".join(p.strip() for p in pages if p.strip())
-            return text or None
-        except Exception:
-            return None
-    if lower.endswith((".txt", ".md")):
-        try:
-            return data.decode("utf-8", errors="ignore").strip() or None
-        except Exception:
-            return None
-    return None
 
 
 @router.post("/files/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    folder: str = Form("questions"),
+    folder: str = Form("documents"),
 ):
     data = await file.read()
     if not data:
         raise HTTPException(status_code=400, detail="File tải lên bị rỗng")
     if len(data) > 50 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="File vượt quá giới hạn 50MB")
+    if folder == "documents" and Path(file.filename or "").suffix.lower() != ".pdf":
+        raise HTTPException(status_code=400, detail="Học liệu chỉ hỗ trợ PDF. Hãy chuyển tệp sang PDF trước khi tải lên.")
+
+    try:
+        file_info = inspect_upload(data, file.filename or "")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không đọc được tệp: {exc}") from exc
 
     try:
         uploaded = storage_service.upload_bytes(
@@ -51,11 +42,10 @@ async def upload_file(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    extracted_text = _extract_text_from_upload(data, file.filename or "", file.content_type)
     return {
         **uploaded,
         "filename": file.filename,
-        "extracted_text": extracted_text,
+        "file_info": file_info,
     }
 
 
@@ -76,28 +66,39 @@ def list_documents(grade_level: int | None = None):
         if grade_level is not None:
             cur.execute(
                 """
-                SELECT id, title, doc_type, grade_level, topic_name, storage_path,
-                       extracted_text, metadata, created_at
-                FROM public.documents
-                WHERE grade_level = %s
-                ORDER BY created_at DESC
+                SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count
+                FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
+                WHERE d.grade_level = %s
+                ORDER BY d.created_at DESC
                 """,
                 (grade_level,),
             )
         else:
             cur.execute(
                 """
-                SELECT id, title, doc_type, grade_level, topic_name, storage_path,
-                       extracted_text, metadata, created_at
-                FROM public.documents
-                ORDER BY created_at DESC
+                SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count
+                FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
+                ORDER BY d.created_at DESC
                 """
             )
         return {"items": cur.fetchall()}
 
 
+def _index_in_background(document_id: UUID):
+    try:
+        index_document(document_id)
+    except Exception:
+        # Catch failures before index_document can update the status itself.
+        try:
+            with get_conn() as conn, conn.cursor() as cur:
+                cur.execute("UPDATE public.document_indexes SET status='failed', error_message=COALESCE(error_message, 'Không thể xử lý học liệu; vui lòng thử lại.'), updated_at=now() WHERE document_id=%s AND status IN ('pending', 'indexing')", (document_id,))
+                conn.commit()
+        except Exception:
+            pass
+
+
 @router.post("/documents", status_code=201)
-def create_document(payload: DocumentCreate):
+def create_document(payload: DocumentCreate, background_tasks: BackgroundTasks):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
@@ -118,89 +119,41 @@ def create_document(payload: DocumentCreate):
             ),
         )
         row = cur.fetchone()
+        settings = get_settings()
+        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model) VALUES (%s, 'pending', %s, %s)", (row["id"], settings.qdrant_materials_collection, settings.nvidia_embedding_model))
         conn.commit()
-        return row
+    background_tasks.add_task(_index_in_background, row["id"])
+    return {**row, "index_status": "pending", "index_error": None, "chunk_count": 0}
+
+
+@router.post("/documents/{document_id}/retry-index", status_code=202)
+def retry_index(document_id: UUID, background_tasks: BackgroundTasks):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE public.document_indexes SET status='pending', error_message=NULL, updated_at=now() WHERE document_id=%s AND status='failed' RETURNING document_id", (document_id,))
+        if not cur.fetchone():
+            raise HTTPException(409, "Học liệu không tồn tại hoặc không ở trạng thái cần thử lại")
+        conn.commit()
+    background_tasks.add_task(_index_in_background, document_id)
+    return {"status": "pending"}
 
 
 @router.delete("/documents/{document_id}")
 def delete_document(document_id: UUID):
     with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT i.status FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id=d.id WHERE d.id=%s", (document_id,))
+        document = cur.fetchone()
+        if not document:
+            raise HTTPException(status_code=404, detail="Không tìm thấy học liệu")
+        if document["status"] in ("pending", "indexing"):
+            raise HTTPException(409, "Đang xử lý học liệu; hãy chờ hoàn tất trước khi xóa")
+        settings = get_settings()
+        if document["status"] in ("ready", "failed"):
+            names = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
+            if settings.qdrant_materials_collection in names:
+                qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": str(document_id)}}]}})
         cur.execute("DELETE FROM public.documents WHERE id = %s RETURNING id", (document_id,))
         deleted = cur.fetchone()
         conn.commit()
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Không tìm thấy học liệu")
         return {"deleted": True, "id": str(document_id)}
 
 
-@router.get("/questions")
-def list_questions(grade_level: int | None = None, document_id: UUID | None = None):
-    with get_conn() as conn, conn.cursor() as cur:
-        clauses: list[str] = []
-        params: list[object] = []
-        if grade_level is not None:
-            clauses.append("q.grade_level = %s")
-            params.append(grade_level)
-        if document_id is not None:
-            clauses.append("q.document_id = %s")
-            params.append(document_id)
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        cur.execute(
-            f"""
-            SELECT q.id, q.document_id, d.title AS document_title, q.grade_level, q.topic_name,
-                   q.question_type, q.content, q.reference_answer, q.difficulty_level,
-                   q.target_dimensions, q.metadata, q.created_at
-            FROM public.questions q
-            LEFT JOIN public.documents d ON d.id = q.document_id
-            {where_sql}
-            ORDER BY q.created_at DESC
-            """,
-            params,
-        )
-        return {"items": cur.fetchall()}
-
-
-@router.post("/questions", status_code=201)
-def create_question(payload: QuestionCreate):
-    meta = dict(payload.metadata or {})
-    if payload.image_object_key:
-        meta["image_object_key"] = payload.image_object_key
-        meta["image_url"] = f"/api/files/{payload.image_object_key}"
-
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO public.questions (
-              document_id, grade_level, topic_name, question_type, content,
-              reference_answer, difficulty_level, target_dimensions, metadata
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb)
-            RETURNING id, document_id, grade_level, topic_name, question_type, content,
-                      reference_answer, difficulty_level, target_dimensions, metadata, created_at
-            """,
-            (
-                payload.document_id,
-                payload.grade_level,
-                payload.topic_name,
-                payload.question_type,
-                payload.content,
-                payload.reference_answer,
-                payload.difficulty_level,
-                Jsonb(payload.target_dimensions),
-                Jsonb(meta),
-            ),
-        )
-        row = cur.fetchone()
-        conn.commit()
-        return row
-
-
-@router.delete("/questions/{question_id}")
-def delete_question(question_id: UUID):
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("DELETE FROM public.questions WHERE id = %s RETURNING id", (question_id,))
-        deleted = cur.fetchone()
-        conn.commit()
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Không tìm thấy câu hỏi")
-        return {"deleted": True, "id": str(question_id)}
