@@ -4,11 +4,12 @@ import threading
 import logging
 import re
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
+from app.agents.assessment_baseline import run_baseline
 from app.config import get_settings
 from app.db import get_conn
 from app.multimodal import file_parts_from_bytes, inspect_upload
@@ -266,6 +267,8 @@ async def _run_assessment(form, cancelled):
     settings = get_settings()
     if not settings.nvidia_api_key:
         raise HTTPException(503, "Chưa cấu hình NVIDIA_API_KEY")
+    test_id = str(config.get("test_id") or uuid4())
+    feedback = {item["profile_id"]: item.get("teacher_feedback") for item in students}
     results = []
     run_warnings = []
     async with httpx.AsyncClient(timeout=300) as client:
@@ -275,13 +278,18 @@ async def _run_assessment(form, cancelled):
         for position, (profile, exam, answer) in enumerate(inputs, start=1):
             logger.info("Đánh giá học sinh %s/%s (profile=%s): bắt đầu", position, len(inputs), profile["student_profile_id"])
             material_parts = []
-            parsed_questions = None
+            if config["mode"] == "shared" and shared_questions is not None:
+                parsed_questions = shared_questions
+            else:
+                parsed_questions = await _parse_exam_questions(client, exam, settings)
+                if config["mode"] == "shared":
+                    shared_questions = parsed_questions
             if doc_ids:
                 if config["mode"] == "shared" and shared_materials is not None:
                     material_parts = shared_materials
                     parsed_questions = shared_questions
                 else:
-                    questions = await _parse_exam_questions(client, exam, settings)
+                    questions = parsed_questions
                     logger.info("Đánh giá học sinh %s/%s: đã tách %s câu, bắt đầu tìm học liệu", position, len(inputs), len(questions))
                     parsed_questions = questions
                     teacher_hint = str(config.get("retrieval_query") or "").strip()
@@ -292,24 +300,25 @@ async def _run_assessment(form, cancelled):
                         shared_questions = questions
             profile_context = {key: profile.get(key) for key in ("grade_level", "plain_text_profile", "current_total_score", "differentiation_band")}
             profile_context["abilities"] = [{key: ability.get(key) for key in ("dimension_code", "dimension_name", "score", "level_label", "level_description")} for ability in profile.get("abilities") or []]
-            prompt = "Hãy đánh giá sơ bộ bài làm thật dựa trên đề, hồ sơ năng lực và học liệu được cung cấp. Nêu điểm mạnh, khó khăn và gợi ý hoạt động phù hợp. Nếu không đủ dữ liệu, hãy nói rõ. Đây là kết quả demo cần giáo viên kiểm tra."
-            content = [{"type": "text", "text": prompt + "\nHồ sơ năng lực trước đánh giá: " + json.dumps(profile_context, ensure_ascii=False, default=str)}, *material_parts, *exam, *answer]
             image_counts = [sum(part.get("type") == "image_url" for part in parts) for parts in (material_parts, exam, answer)]
-            logger.info("Đánh giá học sinh %s/%s: gọi NVIDIA model=%s; ảnh học liệu=%s, đề=%s, bài làm=%s; phần nội dung=%s", position, len(inputs), settings.assessment_model, *image_counts, len(content))
+            logger.info("Đánh giá học sinh %s/%s: gọi NVIDIA model=%s; ảnh học liệu=%s, đề=%s, bài làm=%s; phần nội dung=%s", position, len(inputs), settings.assessment_model, *image_counts, sum(len(parts) for parts in (material_parts, exam, answer)))
             started = time.monotonic()
             try:
-                response = await client.post(f"{settings.nvidia_base_url.rstrip('/')}/chat/completions", headers={"Authorization": f"Bearer {settings.nvidia_api_key}"}, json={"model": settings.assessment_model, "messages": [{"role": "user", "content": content}], "max_tokens": 2048, "temperature": 0.2, "chat_template_kwargs": {"enable_thinking": False}})
-                response.raise_for_status()
-                text = response.json()["choices"][0]["message"].get("content") or ""
-                if not text.strip():
-                    raise ValueError("Model không trả về nội dung")
+                assessment, usage = await run_baseline(
+                    client, settings, test_id=test_id,
+                    student_id=str(profile.get("student_id") or profile["student_profile_id"]),
+                    questions=parsed_questions, profile=profile_context,
+                    teacher_feedback=feedback.get(str(profile["student_profile_id"])),
+                    materials=material_parts, exam=exam, answer=answer,
+                )
+                text = json.dumps(assessment, ensure_ascii=False, indent=2)
                 logger.info("Đánh giá học sinh %s/%s: NVIDIA hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
-                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "error": None, "parsed_questions": parsed_questions})
+                results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "assessment": assessment, "usage": usage, "latency_seconds": round(time.monotonic() - started, 3), "variant": "v3-a", "error": None, "parsed_questions": parsed_questions})
             except httpx.HTTPStatusError as exc:
                 message = _model_error_message(exc.response)
                 logger.error("Đánh giá học sinh %s/%s thất bại sau %.1f giây: %s", position, len(inputs), time.monotonic() - started, message)
                 results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": message, "parsed_questions": parsed_questions})
             except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
-                logger.exception("Đánh giá học sinh %s/%s thất bại sau %.1f giây (%s)", position, len(inputs), time.monotonic() - started, type(exc).__name__)
+                logger.error("Đánh giá học sinh %s/%s thất bại sau %.1f giây (%s)", position, len(inputs), time.monotonic() - started, type(exc).__name__)
                 results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": f"Không thể đánh giá: {type(exc).__name__}", "parsed_questions": parsed_questions})
     return {"results": results, "warnings": list(dict.fromkeys(run_warnings)), "saved": False}

@@ -34,3 +34,31 @@ Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc
 Chọn lớp, học sinh, đề chung hoặc đề riêng và file bài làm từng học sinh. Nếu chọn học liệu, model tách đề thành câu; hệ thống tìm tối đa 10 node ban đầu cho từng câu, gộp và mở rộng bằng metadata. Kết quả đánh giá cho xem bản tách đề để đối chiếu; tham chiếu chưa xác định được hiển thị cảnh báo. Tệp đề và bài làm được xử lý trong lượt hiện tại, không lưu lịch sử.
 
 Đề và bài làm chỉ nhận PDF, tối đa 20 trang được chọn và 50 MB mỗi tệp. Chọn khoảng trang cho PDF dài hơn. Model có thể đọc sai nội dung hoặc bỏ sót tham chiếu, giáo viên cần kiểm tra.
+
+## Assessment baseline V3-A
+
+Endpoint demo `/api/assessment/run` hiện dùng baseline một lượt phân tích, không few-shot,
+critic hoặc SymPy. Đề PDF được tách câu trước (một lượt gọi riêng, tái sử dụng cho đề chung),
+sau đó mỗi học sinh có một lượt assessment với temperature 0 và structured output v0.6.
+Bảy nhãn lỗi tiếng Việt theo `archive/assessment_output_v0.6.md`; performance/severity
+vẫn là rubric pilot. Bước tách câu có tối đa hai lần thử như trước; baseline không tự
+retry/review. Nếu output sai schema/ID hoặc bị cắt, học sinh đó được trả lỗi.
+
+Chọn lớp, đề và bài làm tại trang Assessment; nhập điểm/nhận xét giáo viên nếu có.
+Kết quả hiển thị từng câu, bằng chứng, giả thuyết nguyên nhân, đề xuất và JSON gốc.
+API giữ `result` dạng chuỗi và bổ sung `assessment`, `variant`, `usage`, `latency_seconds`
+cho kết quả thành công. `usage` và latency chỉ tính lượt assessment, chưa gồm tách đề/RAG.
+`test_id` có thể gửi qua config, nếu thiếu được tạo cho lượt chạy; `student_id` lấy từ
+hồ sơ. Câu dùng ID chuẩn hóa q1, q2,... từ bước tách đề, cần đối chiếu với PDF gốc.
+Điểm năng lực trong profile không phải điểm của bài kiểm tra hiện tại.
+
+Kiểm thử baseline offline (API giả lập, không đo chất lượng model):
+
+```powershell
+$env:PYTHONPATH = "backend"
+python -m unittest discover -s backend/tests -p test_assessment_baseline.py -v
+```
+
+Chưa có benchmark thực nghiệm hoặc kết luận chất lượng. Validator chỉ kiểm tra cấu trúc,
+phủ đủ ID và tham chiếu; không xác minh tính đúng toán học hay tính xác thực của evidence.
+Kết quả chưa lưu lịch sử; cần lưu riêng khi làm benchmark. Chưa có bộ điều tiết RPM toàn cục.
