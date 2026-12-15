@@ -61,4 +61,33 @@ python -m unittest discover -s backend/tests -p test_assessment_baseline.py -v
 
 Chưa có benchmark thực nghiệm hoặc kết luận chất lượng. Validator chỉ kiểm tra cấu trúc,
 phủ đủ ID và tham chiếu; không xác minh tính đúng toán học hay tính xác thực của evidence.
-Kết quả chưa lưu lịch sử; cần lưu riêng khi làm benchmark. Chưa có bộ điều tiết RPM toàn cục.
+Kết quả tự lưu cục bộ theo mô tả bên dưới. Chưa có bộ điều tiết RPM toàn cục.
+
+### Xem input/output khi debug
+
+Bật checkbox **Debug** trên trang Assessment trước khi chạy. Mỗi kết quả có phần
+debug hiển thị prompt/context và ảnh thực tế gửi vào lượt assessment, bản model đọc
+lại câu hỏi, phương án trắc nghiệm, lựa chọn/đáp án/lời giải học sinh và output gốc.
+Bản đọc là báo cáo của model, có thể sai; không phải nhật ký suy nghĩ nội bộ.
+Debug dùng cùng một lượt assessment nhưng thêm token và có thể làm output chạm giới hạn.
+Kết quả ghi variant `v3-a-debug`; không trộn với baseline thường khi benchmark.
+JSON v0.6 vẫn nằm riêng trong `assessment`. Request debug không chứa header/API key,
+không ghi debug vào log hoặc database; dữ liệu debug được lưu cục bộ khi bật chế độ này.
+Nếu JSON không hợp lệ hoặc bị cắt, mở output gốc trong phần debug để kiểm tra.
+
+### Folder kết quả
+
+Sau mỗi học sinh, backend tự lưu vào `output/assessment/<run_id>/student-01/`
+(student-02,... cho học sinh tiếp theo). UI hiện đường dẫn tuyệt đối hoặc thông báo
+nếu không lưu được. Mỗi lần chạy có run_id riêng; không ghi đè kết quả trước.
+
+- `assessment.json`: output v0.6 khi đánh giá thành công.
+- `result.json`: kết quả đầy đủ, gồm token, thời gian nếu có và lỗi nếu lượt gọi thất bại.
+- `metadata.json`: thời điểm UTC, model/settings, ID và cấu hình lượt chạy.
+- Khi bật Debug: thêm `input.json`, `readback.json`, `raw_output.txt` khi có dữ liệu.
+- Ảnh debug lưu thành `input-image-001.jpg`,...; đường dẫn trong input.json tham chiếu
+  các ảnh này thay cho chuỗi base64. Payload trong UI vẫn giữ ảnh gốc.
+
+Folder này được Git ignore vì chứa bài làm và thông tin học sinh. Các lượt đã hoàn tất
+trước khi thêm tính năng không được lưu lại. Lỗi đọc/tách đề xảy ra trước assessment
+chưa tạo artifact học sinh; kết quả assessment đã hoàn tất được lưu từng học sinh.

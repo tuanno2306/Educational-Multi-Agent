@@ -74,6 +74,24 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual(result[1]["references"], ["q1"])
         self.assertEqual(result[1]["diagram_description"], "Hình tam giác")
 
+    def test_question_normalization_merges_standalone_subpart(self):
+        result = assessment._normalize_exam_questions({"questions": [
+                {"id": "q1", "text": "Bài 1: Đặt tính rồi tính", "diagram_description": "", "references": []},
+                {"id": "q2", "text": "a) 1 + 2", "diagram_description": "", "references": []},
+                {"id": "q3", "text": "b) 3 - 1", "diagram_description": "Hình ý b", "references": ["q1"]},
+                {"id": "q4", "text": "Bài 2: Xem ý a bài trước", "diagram_description": "", "references": ["q2"]},
+            ]})
+        self.assertEqual(len(result), 2)
+        self.assertIn("a) 1 + 2\nb) 3 - 1", result[0]["text"])
+        self.assertEqual(result[0]["diagram_description"], "Hình ý b")
+        self.assertEqual(result[0]["references"], [])
+        self.assertEqual(result[1]["id"], "q2")
+        self.assertEqual(result[1]["references"], ["q1"])
+        text = "Bài 1: Đặt tính rồi tính: a) 1 + 2; b) 3 - 1"
+        result = assessment._normalize_exam_questions({"questions": [
+            {"id": "q1", "text": text, "diagram_description": "", "references": []}]})
+        self.assertEqual(result[0]["text"], text)
+
     def test_question_normalization_rejects_missing_content_and_duplicate_ids(self):
         with self.assertRaisesRegex(ValueError, "thiếu nội dung"):
             assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "", "diagram_description": "", "references": []}]})
