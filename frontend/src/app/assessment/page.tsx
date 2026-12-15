@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { API_BASE, api } from "@/lib/api";
-import { AssessmentResult, type AssessmentData } from "@/components/AssessmentResult";
+import { AssessmentResult } from "@/components/AssessmentResult";
 import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
+import { ExerciseGenerator } from "@/components/ExerciseGenerator";
 import { MathMarkdown } from "@/components/MathMarkdown";
-import type { Classroom, DocumentItem, StudentProfile } from "@/lib/types";
+import type { AssessmentData, Classroom, DocumentItem, ParsedExamQuestion, StudentProfile } from "@/lib/types";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -14,8 +15,7 @@ const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const accept = ".pdf,application/pdf";
 type PageRange = { start: string; end: string };
 type Selection = { teacherFeedback: string; answer: File | null; exam: File | null; answerPages: PageRange; examPages: PageRange };
-type ParsedQuestion = { id: string; text: string; diagram_description: string; references: string[] };
-type Result = { saved_path?: string; save_error?: string; debug?: AssessmentDebugData | null; assessment?: AssessmentData; profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedQuestion[] | null };
+type Result = { saved_path?: string; save_error?: string; debug?: AssessmentDebugData | null; assessment?: AssessmentData; profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedExamQuestion[] | null };
 const emptyRange = (): PageRange => ({ start: "", end: "" });
 const emptySelection = (): Selection => ({ teacherFeedback: "", answer: null, exam: null, answerPages: emptyRange(), examPages: emptyRange() });
 const rangePayload = (range: PageRange) => ({ start: range.start ? Number(range.start) : null, end: range.end ? Number(range.end) : null });
@@ -116,6 +116,30 @@ export default function AssessmentPage() {
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={debug} disabled={busy} onChange={(e) => setDebug(e.target.checked)} />Debug: xem input/output của agent đọc bài và agent chấm (hai lượt riêng, kể cả khi tắt Debug)</label>
     <div className="flex flex-wrap items-center gap-4"><button disabled={busy} onClick={run} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}{busy ? "Đang đánh giá…" : "Chạy đánh giá demo"}</button><span className="text-xs text-slate-500">Kết quả tự lưu vào output/assessment; cần giáo viên kiểm tra.</span></div>
     {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cần kiểm tra đề gốc:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
-    {results.length > 0 && <section className="space-y-3"><h2 className="text-xl font-semibold">Kết quả tham khảo</h2>{results.map((r) => <article key={r.profile_id} className={panel}><h3 className="mb-3 font-semibold">{r.student_name}</h3>{r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}{r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}{r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}{r.debug && <AssessmentDebug data={r.debug} />}{r.parsed_questions && <details className="mt-5 rounded-lg border border-slate-200 p-3 text-sm"><summary className="cursor-pointer font-medium text-slate-700">Xem đề đã tách để tìm học liệu</summary><p className="mt-2 text-xs text-amber-700">Model có thể đọc sai hoặc bỏ sót câu, hình và tham chiếu; hãy đối chiếu đề gốc.</p><div className="mt-3 space-y-3">{r.parsed_questions.map((q) => <div key={q.id} className="border-t border-slate-100 pt-2"><strong>{q.id}</strong><p className="whitespace-pre-wrap">{q.text}</p>{q.diagram_description && <p className="mt-1 text-slate-600">Hình: {q.diagram_description}</p>}{q.references.length > 0 && <p className="mt-1 text-slate-500">Tham chiếu: {q.references.join(", ")}</p>}</div>)}</div></details>}</article>)}</section>}
+    {results.length > 0 && <section className="space-y-3">
+      <h2 className="text-xl font-semibold">Kết quả tham khảo</h2>
+      {results.map((r) => {
+        const gradeLevel = students.find((student) => student.student_profile_id === r.profile_id)?.grade_level;
+        return <article key={r.profile_id} className={panel}>
+          <h3 className="mb-3 font-semibold">{r.student_name}</h3>
+          {r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}
+          {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && (
+            <ExerciseGenerator assessment={r.assessment} questions={r.parsed_questions} gradeLevel={gradeLevel} />
+          )}
+          {r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}
+          {r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}
+          {r.debug && <AssessmentDebug data={r.debug} />}
+          {r.parsed_questions && <details className="mt-5 rounded-lg border border-slate-200 p-3 text-sm">
+            <summary className="cursor-pointer font-medium text-slate-700">Xem đề đã tách để tìm học liệu</summary>
+            <p className="mt-2 text-xs text-amber-700">Model có thể đọc sai hoặc bỏ sót câu, hình và tham chiếu; hãy đối chiếu đề gốc.</p>
+            <div className="mt-3 space-y-3">{r.parsed_questions.map((q) => <div key={q.id} className="border-t border-slate-100 pt-2">
+              <strong>{q.id}</strong><p className="whitespace-pre-wrap">{q.text}</p>
+              {q.diagram_description && <p className="mt-1 text-slate-600">Hình: {q.diagram_description}</p>}
+              {q.references.length > 0 && <p className="mt-1 text-slate-500">Tham chiếu: {q.references.join(", ")}</p>}
+            </div>)}</div>
+          </details>}
+        </article>;
+      })}
+    </section>}
   </div>;
 }

@@ -106,14 +106,21 @@ class MaterialPipelineTests(unittest.TestCase):
 
     def test_material_is_published_after_embedding_and_storage(self):
         job = {"id": str(uuid4()), "status": "pending", "message": "", "cancel": threading.Event(), "done": threading.Event()}
-        payload = SimpleNamespace(extracted_text=None, title="Book", doc_type="textbook", grade_level=5, topic_name=None)
-        settings = SimpleNamespace(nvidia_embedding_model="test", qdrant_materials_collection="materials")
+        payload = SimpleNamespace(extracted_text=None, title="Reference exam", doc_type="reference", grade_level=5, topic_name=None, metadata={"library": "reference_exams"})
+        settings = SimpleNamespace(nvidia_embedding_model="test", qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions")
         parsed = SimpleNamespace(result=lambda: ([{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "test"}], 1, None))
         steps = []
+        published = []
+        indexed_in = []
         class Cursor:
             def __enter__(self): return self
             def __exit__(self, *args): pass
-            def execute(self, sql, params): steps.append("database")
+            def execute(self, sql, params):
+                steps.append("database")
+                if sql.startswith("INSERT INTO public.documents"):
+                    published.append(params[-2].obj)
+                if sql.startswith("INSERT INTO public.document_indexes"):
+                    indexed_in.append(params[1])
         class Connection:
             def cursor(self): return Cursor()
             def commit(self): pass
@@ -123,26 +130,109 @@ class MaterialPipelineTests(unittest.TestCase):
         with patch.object(material_jobs, "get_settings", return_value=settings), \
              patch.object(material_jobs._docling_worker, "submit", return_value=parsed), \
              patch.object(material_jobs, "_embedding_with_retry", side_effect=embed), \
-             patch.object(material_jobs, "ensure_materials_collection"), \
+             patch.object(material_jobs, "ensure_materials_collection") as ensure, \
              patch.object(material_jobs.storage_service, "put_object_bytes", side_effect=lambda *args: steps.append("storage")), \
-             patch.object(material_jobs, "qdrant_request", side_effect=lambda *args, **kwargs: steps.append("qdrant")), \
+             patch.object(material_jobs, "qdrant_request", side_effect=lambda *args, **kwargs: steps.append("qdrant")) as qdrant, \
              patch.object(material_jobs, "get_conn", conn):
             material_jobs._run(job, b"pdf", payload, {"filename": "test.pdf"})
         self.assertEqual(job["status"], "ready")
         self.assertEqual(steps, ["embedding", "storage", "qdrant", "database", "database"])
+        self.assertEqual(published, [{"library": "reference_exams", "file_info": {"filename": "test.pdf"}}])
+        self.assertEqual(indexed_in, ["reference_exams"])
+        ensure.assert_called_once_with("reference_exams")
+        self.assertEqual(qdrant.call_args.args, ("PUT", "/collections/reference_exams/points?wait=true"))
 
     def test_material_upload_creates_only_a_temporary_job(self):
         with patch("app.routers.materials.inspect_upload", return_value={"filename": "test.pdf", "kind": "pdf", "page_count": 1}), \
              patch.object(material_jobs, "start", return_value="test-job") as start:
-            response = TestClient(app).post("/api/material-jobs", data={"title": "Test", "doc_type": "textbook", "grade_level": "5"}, files={"file": ("test.pdf", b"fake PDF", "application/pdf")})
+            response = TestClient(app).post("/api/material-jobs", data={"title": "Test", "doc_type": "reference", "grade_level": "5", "library": "reference_exams"}, files={"file": ("test.pdf", b"fake PDF", "application/pdf")})
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json()["id"], "test-job")
         start.assert_called_once()
+        self.assertEqual(start.call_args.args[1].metadata["library"], "reference_exams")
+
+    def test_reference_exam_search_limits_top_k_to_ready_text_in_the_selected_grade(self):
+        exam_id, other_id = uuid4(), uuid4()
+        sql_calls = []
+
+        class Cursor:
+            def __enter__(self): return self
+            def __exit__(self, *_args): pass
+            def execute(self, sql, params): sql_calls.append((sql, params))
+            def fetchall(self):
+                return [{"id": exam_id, "title": "Đề ôn", "grade_level": 4, "storage_path": "documents/exam.pdf"}]
+
+        class Connection:
+            def cursor(self): return Cursor()
+
+        @contextmanager
+        def conn(): yield Connection()
+
+        settings = SimpleNamespace(qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions", nvidia_embedding_model="test")
+        points = [
+            {"id": "a", "score": .9, "payload": {"document_id": str(exam_id), "modality": "text", "text": "Cộng hai phân số", "page": 2}},
+            {"id": "image", "score": .8, "payload": {"document_id": str(exam_id), "modality": "image"}},
+            {"id": "b", "score": .7, "payload": {"document_id": str(other_id), "modality": "text", "text": "Ngoài kho"}},
+        ]
+        with patch.object(vectors, "get_settings", return_value=settings), \
+             patch.object(vectors, "get_conn", conn), \
+             patch.object(vectors, "embed", return_value=[[1.0]]) as embed, \
+             patch.object(vectors, "qdrant_request", return_value={"result": {"points": points}}) as query:
+            items = vectors.retrieve_reference_exams("phân số", grade_level=4, top_k=10)
+        self.assertEqual(items, [{
+            "node_id": "a", "document_id": str(exam_id), "title": "Đề ôn", "storage_path": "documents/exam.pdf",
+            "grade_level": 4, "page": 2, "text": "Cộng hai phân số", "similarity_score": .9,
+        }])
+        self.assertIn("d.metadata->>'library' = 'reference_exams' AND i.status = 'ready'", sql_calls[0][0])
+        self.assertIn("AND d.grade_level = %s", sql_calls[0][0])
+        self.assertEqual(sql_calls[0][1], ["reference_exams", "test", 4])
+        embed.assert_called_once_with(["phân số"], "query")
+        body = query.call_args.kwargs["json"]
+        self.assertEqual(body["limit"], 10)
+        self.assertEqual(body["filter"]["must"][0]["match"]["any"], [str(exam_id)])
+        self.assertEqual(query.call_count, 1)
+        self.assertEqual(query.call_args.args, ("POST", "/collections/reference_exams/points/query"))
+
+    def test_reindex_moves_only_the_reference_exam_out_of_the_legacy_collection(self):
+        document_id = uuid4()
+        doc = {"title": "Đề cũ", "doc_type": "reference", "grade_level": 4, "topic_name": None, "storage_path": "documents/exam.pdf"}
+        nodes = [{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "Bài 1: Cộng hai phân số"}]
+        steps = []
+
+        class Cursor:
+            def __enter__(self): return self
+            def __exit__(self, *_args): pass
+            def execute(self, sql, params): steps.append(("publish", params[1]))
+
+        class Connection:
+            def cursor(self): return Cursor()
+            def commit(self): pass
+
+        @contextmanager
+        def conn(): yield Connection()
+
+        def qdrant(method, path, **kwargs):
+            if method == "GET":
+                return {"result": {"collections": [{"name": "materials"}, {"name": "reference_exams"}]}}
+            steps.append((method, path, kwargs["json"]))
+
+        with patch.object(vectors, "get_conn", conn), patch.object(vectors, "_index_progress"), \
+             patch.object(vectors, "_embedding_with_retry", return_value=[[1.0]]), \
+             patch.object(vectors, "qdrant_request", side_effect=qdrant):
+            vectors._finish_index(document_id, doc, {}, nodes, 1, None, SimpleNamespace(nvidia_embedding_model="test"), "reference_exams", "materials")
+
+        self.assertEqual([(op, path) for op, path, *_ in steps], [
+            ("POST", "/collections/reference_exams/points/delete?wait=true"),
+            ("PUT", "/collections/reference_exams/points?wait=true"),
+            ("POST", "/collections/materials/points/delete?wait=true"),
+            ("publish", "reference_exams"),
+        ])
+        self.assertEqual(steps[2][2]["filter"]["must"], [{"key": "document_id", "match": {"value": str(document_id)}}])
 
     def test_cancel_after_first_upload_cleans_staged_pdf_without_publishing(self):
         event = threading.Event()
         job = {"id": str(uuid4()), "status": "pending", "message": "", "cancel": event, "done": threading.Event()}
-        payload = SimpleNamespace(extracted_text=None, title="Book", doc_type="textbook", grade_level=5, topic_name=None)
+        payload = SimpleNamespace(extracted_text=None, title="Book", doc_type="textbook", grade_level=5, topic_name=None, metadata={})
         settings = SimpleNamespace(nvidia_embedding_model="test", qdrant_materials_collection="materials")
         parsed = SimpleNamespace(result=lambda: ([{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "test"}], 1, None))
         def upload(*args): event.set()

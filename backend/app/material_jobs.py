@@ -14,7 +14,10 @@ from app.db import get_conn
 from app.document_layout import parse_pdf
 from app.multimodal import _image_part
 from app.storage import storage_service
-from app.routers.vectors import _docling_worker, _embedding_lock, _embedding_batches, _embedding_with_retry, ensure_materials_collection, qdrant_request
+from app.routers.vectors import (
+    _docling_worker, _embedding_lock, _embedding_batches, _embedding_with_retry,
+    delete_document_points, document_collection, ensure_materials_collection, qdrant_request,
+)
 
 logger = logging.getLogger("uvicorn.error")
 _jobs = {}
@@ -79,11 +82,10 @@ def _progress(job, message):
 
 
 def _cleanup(job):
-    settings = get_settings()
     failures = []
     if job.get("vectors_written"):
         try:
-            qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": job["id"]}}]}})
+            delete_document_points(job["collection_name"], job["id"])
             job["vectors_written"] = False
         except Exception:
             logger.exception("Không xóa được vector học liệu tạm %s", job["id"])
@@ -113,6 +115,8 @@ def _run(job, data, payload, file_info):
     settings = get_settings()
     try:
         _check(job)
+        collection = document_collection(settings, payload.metadata.get("library"))
+        job["collection_name"] = collection
         nodes, page_count, warning = _docling_worker.submit(parse_pdf, data, document_id, lambda msg: _progress(job, msg)).result()
         _progress(job, "Đang chờ tạo embedding")
         note = (payload.extracted_text or "").strip()
@@ -140,7 +144,7 @@ def _run(job, data, payload, file_info):
                     points.append({"id": node["node_id"], "vector": vector, "payload": metadata})
 
         _progress(job, "Đang lưu học liệu đã xử lý")
-        ensure_materials_collection()
+        ensure_materials_collection(collection)
         _check(job)
         job["stored"] = True  # cleanup is needed even if an upload fails partway through
         storage_service.put_object_bytes(key, data, "application/pdf")
@@ -151,13 +155,14 @@ def _run(job, data, payload, file_info):
         for offset in range(0, len(points), 64):
             _check(job)
             job["vectors_written"] = True
-            qdrant_request("PUT", f"/collections/{settings.qdrant_materials_collection}/points?wait=true", json={"points": points[offset:offset + 64]})
+            qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
         # Coordinate the final publish with cancellation: never publish after a confirmed cancel.
         with _lock:
             _check(job)
             with get_conn() as conn, conn.cursor() as cur:
-                cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb({"file_info": file_info}), now))
-                cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, settings.qdrant_materials_collection, settings.nvidia_embedding_model, len(points), warning))
+                metadata = {**payload.metadata, "file_info": file_info}
+                cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb(metadata), now))
+                cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, collection, settings.nvidia_embedding_model, len(points), warning))
                 conn.commit()
             job.update(status="ready", message="Đã xử lý xong")
     except Exception as exc:

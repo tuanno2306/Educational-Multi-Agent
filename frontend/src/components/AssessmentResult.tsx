@@ -1,11 +1,5 @@
+import type { AssessmentData } from "@/lib/types";
 import { MathMarkdown } from "./MathMarkdown";
-
-export interface AssessmentData {
-  test_id: string;
-  student_id: string;
-  questions: { question_id: string; performance: { correctness: string; completion: string }; errors: { error_type: string; description: string; evidence: string; possible_cause: string | null; severity: string }[] }[];
-  recommendations: { target_question_ids: string[]; recommend_type: string; reason: string; recommendation: string }[];
-}
 
 export function AssessmentResult({ data }: { data: AssessmentData }) {
   return <div className="space-y-4">

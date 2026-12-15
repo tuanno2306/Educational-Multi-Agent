@@ -25,6 +25,7 @@ Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc
 - Chạy migration `backend/migrations/002_assessment_and_retrieval.sql` trong Supabase SQL Editor nếu project chưa có hai bảng mới.
 - Tạo cluster Qdrant Cloud, tạo database API key có quyền đọc/ghi cho cluster. Đặt `QDRANT_URL` và `QDRANT_API_KEY` trong `.env`; không chia sẻ API key. Khởi động lại backend.
 - Khi lưu học liệu, hệ thống tự tạo collection `learning_materials` nếu cần và tự lập chỉ mục. Học liệu sẽ hiển thị trạng thái xử lý trên giao diện. Model embedding có thể cấu hình qua `.env`.
+- Kho đề tham khảo tự tạo collection riêng `reference_exams` khi tải PDF đầu tiên. Có thể đổi tên qua `QDRANT_REFERENCE_EXAMS_COLLECTION`. Bộ đề đã lập chỉ mục vào kho học liệu trước đây có nút **Lập chỉ mục lại** để chuyển sang kho riêng.
 - Học liệu chỉ nhận PDF. Docling chạy OCR tiếng Việt và phân tích bố cục, tạo các node chữ, hình, bảng và công thức phát hiện được; ảnh crop và PDF gốc nằm trên Supabase Storage. Text và ảnh crop được gửi đến NVIDIA tạo embedding rồi lưu vector và metadata vào Qdrant. Khi cài/chạy lần đầu cần Internet để tải model Docling/OCR và tokenizer; xử lý sách dài có thể lâu.
 - OCR, nhận diện hình/bảng và các liên kết lân cận có thể sai hoặc thiếu. Phải kiểm thử trên dữ liệu thực tế, nhất là công thức và hình học. Node hình lân cận là ứng viên dựa trên vị trí, không phải quan hệ ngữ nghĩa đã được xác nhận.
 - Kho dataset cho Generator chưa nằm trong luồng giao diện hiện tại.

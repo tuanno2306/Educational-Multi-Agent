@@ -275,7 +275,7 @@ async def _run_assessment(form, cancelled):
             raise HTTPException(400, "Có học sinh không thuộc lớp đã chọn hoặc không tồn tại")
         documents = {}
         if doc_ids:
-            cur.execute("SELECT id, title, doc_type, grade_level, topic_name, extracted_text, storage_path FROM public.documents WHERE id = ANY(%s)", (doc_ids,))
+            cur.execute("SELECT id, title, doc_type, grade_level, topic_name, extracted_text, storage_path FROM public.documents WHERE id = ANY(%s) AND COALESCE(metadata->>'library', 'materials') = 'materials'", (doc_ids,))
             documents = {str(row["id"]): row for row in cur.fetchall()}
             if len(documents) != len(doc_ids):
                 raise HTTPException(400, "Có học liệu không tồn tại")
@@ -352,9 +352,11 @@ async def _run_assessment(form, cancelled):
                 logger.info("Đánh giá học sinh %s/%s: NVIDIA hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
                 results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "assessment": assessment, "usage": usage, "latency_seconds": round(time.monotonic() - started, 3), "variant": "v3-answer-reader-debug" if debug is not None else "v3-answer-reader", "error": None, "parsed_questions": parsed_questions, "debug": debug})
             except (AnswerReaderError, AssessmentOutputError) as exc:
+                elapsed = round(time.monotonic() - started, 3)
+                logger.error("Đánh giá học sinh %s/%s thất bại sau %.1f giây: %s", position, len(inputs), elapsed, exc)
                 results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"],
                                 "result": None, "error": str(exc), "error_type": type(exc).__name__,
-                                "parsed_questions": parsed_questions, "debug": debug})
+                                "latency_seconds": elapsed, "parsed_questions": parsed_questions, "debug": debug})
             except httpx.ReadTimeout:
                 elapsed = round(time.monotonic() - started, 3)
                 logger.error("Assessment read timeout run=%s position=%s elapsed=%.1fs", run_id, position, elapsed)

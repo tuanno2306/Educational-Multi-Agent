@@ -28,9 +28,12 @@ class TeacherProfileUpdate(BaseModel):
 
 
 # --- Documents ---
+DocumentLibrary = Literal["materials", "reference_exams"]
+
+
 class DocumentCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=240)
-    doc_type: Literal["syllabus", "textbook", "lesson_plan"] = "syllabus"
+    doc_type: Literal["syllabus", "textbook", "lesson_plan", "reference"] = "syllabus"
     grade_level: int = Field(..., ge=1, le=12)
     topic_name: str | None = None
     storage_path: str | None = None

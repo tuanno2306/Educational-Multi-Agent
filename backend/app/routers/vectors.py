@@ -111,15 +111,15 @@ def status():
     if not settings.qdrant_url or not settings.qdrant_api_key:
         return {"configured": False, "collections": [], "message": "Chưa cấu hình Qdrant Cloud"}
     found = qdrant_request("GET", "/collections")["result"]["collections"]
-    return {"configured": True, "collections": [item["name"] for item in found], "materials_collection": settings.qdrant_materials_collection, "questions_collection": settings.qdrant_questions_collection}
+    return {"configured": True, "collections": [item["name"] for item in found], "materials_collection": settings.qdrant_materials_collection, "reference_exams_collection": settings.qdrant_reference_exams_collection, "questions_collection": settings.qdrant_questions_collection}
 
 
 @router.post("/setup")
 def setup():
     settings = get_settings()
-    names = (settings.qdrant_materials_collection, settings.qdrant_questions_collection)
-    if names[0] == names[1]:
-        raise HTTPException(400, "Hai collection phải có tên khác nhau")
+    names = (settings.qdrant_materials_collection, settings.qdrant_questions_collection, document_collection(settings, "reference_exams"))
+    if len(set(names)) != len(names):
+        raise HTTPException(400, "Mỗi kho phải có tên collection riêng")
     existing = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
     for name in names:
         if name not in existing:
@@ -131,9 +131,18 @@ def setup():
     return {"collections": list(names)}
 
 
-def ensure_materials_collection():
+def document_collection(settings, library: str | None) -> str:
+    if library != "reference_exams":
+        return settings.qdrant_materials_collection
+    name = settings.qdrant_reference_exams_collection
+    if not name or name in (settings.qdrant_materials_collection, settings.qdrant_questions_collection):
+        raise HTTPException(409, "QDRANT_REFERENCE_EXAMS_COLLECTION phải là tên riêng của Kho đề tham khảo")
+    return name
+
+
+def ensure_materials_collection(collection: str | None = None):
     settings = get_settings()
-    name = settings.qdrant_materials_collection
+    name = collection or settings.qdrant_materials_collection
     existing = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
     if name not in existing:
         try:
@@ -145,13 +154,19 @@ def ensure_materials_collection():
     collection_info = qdrant_request("GET", f"/collections/{name}")["result"]
     info = collection_info["config"]["params"]["vectors"]
     if info.get("size") != settings.nvidia_embedding_dimensions or info.get("distance", "").lower() != "cosine":
-        raise HTTPException(409, "Kho học liệu không tương thích với cấu hình embedding hiện tại")
+        raise HTTPException(409, f"Collection {name} không tương thích với cấu hình embedding hiện tại")
     if "document_id" not in (collection_info.get("payload_schema") or {}):
         qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "document_id", "field_schema": "keyword"})
     if "modality" not in (collection_info.get("payload_schema") or {}):
         qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "modality", "field_schema": "keyword"})
     if "page" not in (collection_info.get("payload_schema") or {}):
         qdrant_request("PUT", f"/collections/{name}/index?wait=true", json={"field_name": "page", "field_schema": "integer"})
+
+
+def delete_document_points(collection: str, document_id: str):
+    qdrant_request("POST", f"/collections/{collection}/points/delete?wait=true", json={
+        "filter": {"must": [{"key": "document_id", "match": {"value": document_id}}]},
+    })
 
 
 def _embedding_with_retry(inputs: list[str], attempts: int = 3) -> list[list[float]]:
@@ -185,15 +200,17 @@ def _index_document(document_id: UUID):
         doc = cur.fetchone()
         if not doc:
             raise HTTPException(404, "Không tìm thấy học liệu")
-        cur.execute("UPDATE public.document_indexes SET status='indexing', error_message='Đang chờ Docling', updated_at=now() WHERE document_id=%s AND status='pending' RETURNING document_id", (document_id,))
-        if not cur.fetchone():
+        cur.execute("UPDATE public.document_indexes SET status='indexing', error_message='Đang chờ Docling', updated_at=now() WHERE document_id=%s AND status='pending' RETURNING collection_name", (document_id,))
+        index = cur.fetchone()
+        if not index:
             raise HTTPException(409, "Học liệu không ở trạng thái chờ xử lý")
         conn.commit()
     try:
         if not doc.get("storage_path") or Path(doc["storage_path"]).suffix.lower() != ".pdf":
             raise ValueError("Học liệu cần có tệp PDF. Vui lòng chuyển tài liệu sang PDF và tải lại.")
         data, _ = storage_service.get_object_bytes(doc["storage_path"])
-        ensure_materials_collection()
+        collection = document_collection(settings, (doc.get("metadata") or {}).get("library"))
+        ensure_materials_collection(collection)
         file_info = (doc.get("metadata") or {}).get("file_info") or {}
         started = time.monotonic()
         nodes, page_count, warning = _docling_worker.submit(parse_pdf, data, document_id, lambda message: _index_progress(document_id, message)).result()
@@ -201,7 +218,7 @@ def _index_document(document_id: UUID):
         del data
         _index_progress(document_id, "Đang chờ tạo embedding")
         with _embedding_lock:
-            return _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings)
+            return _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings, collection, index.get("collection_name"))
     except Exception as exc:
         message = exc.detail if isinstance(exc, HTTPException) else str(exc)
         logger.exception("Học liệu %s xử lý thất bại: %s", document_id, message)
@@ -222,7 +239,7 @@ def _embedding_batches(nodes):
             yield kind, offset, len(selected), selected[offset:offset + size]
 
 
-def _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings):
+def _finish_index(document_id, doc, file_info, nodes, page_count, warning, settings, collection, previous_collection):
     base_metadata = {"document_id": str(document_id), "title": doc["title"], "doc_type": doc["doc_type"], "grade_level": doc["grade_level"], "topic_name": doc["topic_name"], "storage_path": doc["storage_path"], "document_created_at": doc["created_at"].isoformat() if doc.get("created_at") else None, "filename": file_info.get("filename"), "file_kind": "pdf", "page_count": page_count, "embedding_model": settings.nvidia_embedding_model, "layout_version": "layout-v1"}
     points = []
     note = (doc.get("extracted_text") or "").strip()
@@ -249,24 +266,62 @@ def _finish_index(document_id, doc, file_info, nodes, page_count, warning, setti
                 payload["image_path"] = key
             points.append({"id": node["node_id"], "vector": vector, "payload": payload})
     _index_progress(document_id, "Đang lưu dữ liệu tìm kiếm…")
-    collection = settings.qdrant_materials_collection
-    qdrant_request("POST", f"/collections/{collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": str(document_id)}}]}})
+    delete_document_points(collection, str(document_id))
     for offset in range(0, len(points), 64):
         qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
+    if previous_collection and previous_collection != collection:
+        names = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
+        if previous_collection in names:
+            delete_document_points(previous_collection, str(document_id))
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message, updated_at) VALUES (%s, 'ready', %s, %s, %s, %s, now()) ON CONFLICT (document_id) DO UPDATE SET status='ready', collection_name=EXCLUDED.collection_name, embedding_model=EXCLUDED.embedding_model, chunk_count=EXCLUDED.chunk_count, error_message=EXCLUDED.error_message, updated_at=now()", (document_id, collection, settings.nvidia_embedding_model, len(points), warning))
         conn.commit()
     return {"document_id": str(document_id), "chunks": len(points), "status": "ready"}
 
 
-def retrieve_materials(query: str, document_ids: list[str], limit: int = 5) -> list[dict]:
+def retrieve_materials(query: str, document_ids: list[str], limit: int = 5, *, collection: str | None = None) -> list[dict]:
     if not document_ids:
         return []
-    settings = get_settings()
+    collection = collection or get_settings().qdrant_materials_collection
     vector = embed([query], "query")[0]
     modalities = ["text", "table_text", "manual_text"]
-    response = qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/query", json={"query": vector, "filter": {"must": [{"key": "document_id", "match": {"any": document_ids}}, {"key": "modality", "match": {"any": modalities}}]}, "limit": limit, "with_payload": True})
+    response = qdrant_request("POST", f"/collections/{collection}/points/query", json={"query": vector, "filter": {"must": [{"key": "document_id", "match": {"any": document_ids}}, {"key": "modality", "match": {"any": modalities}}]}, "limit": limit, "with_payload": True})
     return [{**point["payload"], "node_id": str(point["id"]), "similarity_score": point.get("score")} for point in response["result"]["points"] if point.get("payload", {}).get("modality") in modalities]
+
+
+def retrieve_reference_exams(query: str, *, grade_level: int | None = None, top_k: int = 5) -> list[dict]:
+    settings = get_settings()
+    collection = document_collection(settings, "reference_exams")
+    params = [collection, settings.nvidia_embedding_model]
+    grade_filter = ""
+    if grade_level is not None:
+        grade_filter = "AND d.grade_level = %s"
+        params.append(grade_level)
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""
+            SELECT d.id, d.title, d.grade_level, d.storage_path
+            FROM public.documents d JOIN public.document_indexes i ON i.document_id = d.id
+            WHERE d.metadata->>'library' = 'reference_exams' AND i.status = 'ready'
+              AND i.collection_name = %s AND i.embedding_model = %s {grade_filter}
+            """,
+            params,
+        )
+        documents = {str(row["id"]): row for row in cur.fetchall()}
+    hits = retrieve_materials(query, list(documents), limit=top_k, collection=collection)
+    items = []
+    for hit in hits:
+        document_id = hit.get("document_id")
+        doc = documents.get(document_id)
+        if not doc or not hit.get("text"):
+            continue
+        items.append({
+            "node_id": hit["node_id"], "document_id": document_id,
+            "title": doc["title"], "grade_level": doc["grade_level"],
+            "storage_path": doc["storage_path"], "page": hit.get("page"),
+            "text": hit["text"], "similarity_score": hit.get("similarity_score"),
+        })
+    return items
 
 
 def expand_materials(hits: list[dict], document_ids: list[str]) -> list[dict]:

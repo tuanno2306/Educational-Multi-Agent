@@ -31,7 +31,6 @@ export interface AssessmentDebugData {
     selection_mark?: string | null;
     student_answer: string[];
     answer_completion?: string;
-    final_answer?: string | null;
     reading_status: string;
   }[];
 }
@@ -61,7 +60,6 @@ export function AssessmentDebug({ data }: { data: AssessmentDebugData }) {
       {r.selection_mark && <p>Dấu chọn model nhìn thấy: {r.selection_mark}</p>}
       <p className="mt-2 font-medium">Đáp án / lời giải học sinh:</p>
       <pre className="whitespace-pre-wrap">{r.student_answer.join("\n") || "Không ghi nhận nội dung"}</pre>
-      <p className="mt-2">Đáp án cuối học sinh đã ghi: {r.final_answer ?? "Chưa có / chưa xác định"}</p>
     </div>)}
     <details className="my-3"><summary className="cursor-pointer">Input thực tế gửi LLM</summary>
       <p>Model: {data.request?.model} · Temperature: {data.request?.temperature} · Max tokens: {data.request?.max_tokens}</p>

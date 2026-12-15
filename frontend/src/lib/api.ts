@@ -2,6 +2,9 @@ import type {
   Classroom,
   DifferentiationBand,
   DocumentItem,
+  DocumentLibrary,
+  GeneratorInput,
+  GeneratorResult,
   HealthStatus,
   StudentProfile,
 } from "./types";
@@ -113,10 +116,13 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  listDocuments: (gradeLevel?: number) =>
-    apiFetch<{ items: DocumentItem[] }>(
-      gradeLevel ? `/api/documents?grade_level=${gradeLevel}` : "/api/documents"
-    ),
+  listDocuments: (gradeLevel?: number, library: DocumentLibrary = "materials") => {
+    const query = new URLSearchParams({ library });
+    if (gradeLevel) query.set("grade_level", String(gradeLevel));
+    return apiFetch<{ items: DocumentItem[] }>(`/api/documents?${query}`);
+  },
+  generateExercises: (body: GeneratorInput, signal?: AbortSignal) =>
+    apiFetch<GeneratorResult>("/api/generator/run", { method: "POST", body: JSON.stringify(body), signal }),
   createDocument: (body: {
     title: string;
     doc_type: string;

@@ -41,19 +41,84 @@ export interface Classroom {
   created_at: string;
 }
 
+export type DocumentLibrary = "materials" | "reference_exams";
+
 export interface DocumentItem {
   id: string;
   title: string;
-  doc_type: "syllabus" | "textbook" | "lesson_plan";
+  doc_type: "syllabus" | "textbook" | "lesson_plan" | "reference";
   grade_level: number;
   topic_name: string | null;
   storage_path: string | null;
   extracted_text: string | null;
   metadata: Record<string, unknown>;
-  index_status?: "pending" | "indexing" | "ready" | "failed" | null;
+  index_status?: "pending" | "indexing" | "ready" | "failed" | "needs_reindex" | null;
   index_error?: string | null;
   chunk_count?: number | null;
   created_at: string;
+}
+
+export interface ParsedExamQuestion {
+  id: string;
+  text: string;
+  diagram_description: string;
+  references: string[];
+}
+
+interface QuestionPerformance {
+  correctness: "correct" | "partially_correct" | "incorrect" | "unknown";
+  completion: "complete" | "incomplete" | "not_attempted" | "unknown";
+}
+
+interface AssessmentRecommendation {
+  target_question_ids: string[];
+  recommend_type: string;
+  reason: string;
+  recommendation: string;
+}
+
+export interface AssessmentData {
+  test_id: string;
+  student_id: string;
+  questions: {
+    question_id: string;
+    performance: QuestionPerformance;
+    errors: { error_type: string; description: string; evidence: string; possible_cause: string | null; severity: string }[];
+  }[];
+  recommendations: AssessmentRecommendation[];
+}
+
+export interface GeneratorInput {
+  grade_level: number;
+  parsed_questions: ParsedExamQuestion[];
+  questions: Pick<AssessmentData["questions"][number], "question_id" | "performance">[];
+  recommendations: AssessmentRecommendation[];
+}
+
+interface GeneratedExercise {
+  question: string;
+  hints: string[];
+  answer: string;
+  solution: string;
+}
+
+type OptionLabel = "A" | "B" | "C" | "D";
+
+interface GeneratedMultipleChoice extends GeneratedExercise {
+  options: Record<OptionLabel, string>;
+  answer: OptionLabel;
+}
+
+export interface GeneratorResult {
+  groups: {
+    group_id: string;
+    source_question_ids: string[];
+    recommendation: string;
+    reference_count: number;
+    multiple_choice: GeneratedMultipleChoice[];
+    written: GeneratedExercise[];
+  }[];
+  warnings: string[];
 }
 
 export interface HealthStatus {

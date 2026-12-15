@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Cpu,
+  Files,
   GraduationCap,
   Layers,
   Menu,
@@ -35,6 +36,12 @@ const NAV_MAIN = [
     label: "Đánh giá bài làm",
     desc: "Đề, bài làm và hồ sơ năng lực",
     icon: Cpu,
+  },
+  {
+    href: "/reference-exams",
+    label: "Kho đề tham khảo",
+    desc: "Nguồn gợi ý cho bài tập mới",
+    icon: Files,
   },
 ];
 

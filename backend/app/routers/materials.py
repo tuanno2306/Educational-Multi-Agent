@@ -9,10 +9,10 @@ from pydantic import ValidationError
 from psycopg.types.json import Jsonb
 from app.db import get_conn
 from app.multimodal import inspect_upload
-from app.schemas import DocumentCreate
+from app.schemas import DocumentCreate, DocumentLibrary
 from app.storage import storage_service
 from app.config import get_settings
-from app.routers.vectors import index_document, qdrant_request
+from app.routers.vectors import delete_document_points, document_collection, index_document, qdrant_request
 from app import material_jobs
 
 router = APIRouter(prefix="/api", tags=["materials"])
@@ -21,7 +21,11 @@ logger = logging.getLogger("uvicorn.error")
 
 
 @router.post("/material-jobs", status_code=202)
-async def start_material_job(file: UploadFile = File(...), title: str = Form(...), doc_type: str = Form(...), grade_level: int = Form(...), topic_name: str = Form(""), extracted_text: str = Form("")):
+async def start_material_job(
+    file: UploadFile = File(...), title: str = Form(...), doc_type: str = Form(...),
+    grade_level: int = Form(...), topic_name: str = Form(""), extracted_text: str = Form(""),
+    library: DocumentLibrary = Form("materials"),
+):
     if Path(file.filename or "").suffix.lower() != ".pdf":
         raise HTTPException(400, "Học liệu chỉ hỗ trợ PDF")
     data = await file.read(50 * 1024 * 1024 + 1)
@@ -29,7 +33,12 @@ async def start_material_job(file: UploadFile = File(...), title: str = Form(...
         raise HTTPException(400, "PDF rỗng hoặc vượt quá 50 MB")
     try:
         file_info = inspect_upload(data, file.filename or "")
-        payload = DocumentCreate(title=title.strip(), doc_type=doc_type, grade_level=grade_level, topic_name=topic_name.strip() or None, extracted_text=extracted_text.strip() or None, storage_path="temporary.pdf")
+        payload = DocumentCreate(
+            title=title.strip(), doc_type="reference" if library == "reference_exams" else doc_type,
+            grade_level=grade_level, topic_name=topic_name.strip() or None,
+            extracted_text=extracted_text.strip() or None, storage_path="temporary.pdf",
+            metadata={"library": library},
+        )
     except (ValueError, ValidationError) as exc:
         raise HTTPException(400, "Thông tin hoặc tệp học liệu không hợp lệ") from exc
     return {"id": material_jobs.start(data, payload, file_info)}
@@ -98,27 +107,30 @@ def get_file(object_key: str):
 
 
 @router.get("/documents")
-def list_documents(grade_level: int | None = None):
+def list_documents(grade_level: int | None = None, library: DocumentLibrary = "materials"):
+    # Existing documents predate the library marker and belong to Học liệu.
+    filters = ["COALESCE(d.metadata->>'library', 'materials') = %s"]
+    params = [library]
+    if grade_level is not None:
+        filters.append("d.grade_level = %s")
+        params.append(grade_level)
     with get_conn() as conn, conn.cursor() as cur:
-        if grade_level is not None:
-            cur.execute(
-                """
-                SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count
-                FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
-                WHERE d.grade_level = %s
-                ORDER BY d.created_at DESC
-                """,
-                (grade_level,),
-            )
-        else:
-            cur.execute(
-                """
-                SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count
-                FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
-                ORDER BY d.created_at DESC
-                """
-            )
-        return {"items": cur.fetchall()}
+        cur.execute(
+            f"""
+            SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count, i.collection_name
+            FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
+            WHERE {' AND '.join(filters)}
+            ORDER BY d.created_at DESC
+            """,
+            params,
+        )
+        items = cur.fetchall()
+    if library == "reference_exams":
+        expected_collection = document_collection(get_settings(), library)
+        for item in items:
+            if item["index_status"] == "ready" and item["collection_name"] != expected_collection:
+                item.update(index_status="needs_reindex", index_error="Lập chỉ mục lại để chuyển bộ đề sang kho riêng.")
+    return {"items": items}
 
 
 def _index_in_background(document_id: UUID):
@@ -142,6 +154,8 @@ def _enqueue_document(document_id: UUID):
 
 @router.post("/documents", status_code=201)
 def create_document(payload: DocumentCreate, background_tasks: BackgroundTasks):
+    settings = get_settings()
+    collection = document_collection(settings, payload.metadata.get("library"))
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
@@ -162,8 +176,7 @@ def create_document(payload: DocumentCreate, background_tasks: BackgroundTasks):
             ),
         )
         row = cur.fetchone()
-        settings = get_settings()
-        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model) VALUES (%s, 'pending', %s, %s)", (row["id"], settings.qdrant_materials_collection, settings.nvidia_embedding_model))
+        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model) VALUES (%s, 'pending', %s, %s)", (row["id"], collection, settings.nvidia_embedding_model))
         conn.commit()
     background_tasks.add_task(_enqueue_document, row["id"])
     return {**row, "index_status": "pending", "index_error": None, "chunk_count": 0}
@@ -172,10 +185,20 @@ def create_document(payload: DocumentCreate, background_tasks: BackgroundTasks):
 @router.post("/documents/{document_id}/retry-index", status_code=202)
 def retry_index(document_id: UUID, background_tasks: BackgroundTasks):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT id FROM public.documents WHERE id=%s FOR UPDATE", (document_id,))
-        if not cur.fetchone():
+        cur.execute("SELECT metadata FROM public.documents WHERE id=%s FOR UPDATE", (document_id,))
+        document = cur.fetchone()
+        if not document:
             raise HTTPException(404, "Không tìm thấy học liệu")
-        cur.execute("UPDATE public.document_indexes SET status='pending', error_message=NULL, updated_at=now() WHERE document_id=%s AND status='failed' RETURNING document_id", (document_id,))
+        library = (document["metadata"] or {}).get("library")
+        collection = document_collection(get_settings(), library)
+        cur.execute(
+            """
+            UPDATE public.document_indexes SET status='pending', error_message=NULL, updated_at=now()
+            WHERE document_id=%s AND (status='failed' OR (%s AND status='ready' AND collection_name<>%s))
+            RETURNING document_id
+            """,
+            (document_id, library == "reference_exams", collection),
+        )
         if not cur.fetchone():
             raise HTTPException(409, "Học liệu không tồn tại hoặc không ở trạng thái cần thử lại")
         conn.commit()
@@ -186,17 +209,18 @@ def retry_index(document_id: UUID, background_tasks: BackgroundTasks):
 @router.delete("/documents/{document_id}")
 def delete_document(document_id: UUID):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT d.storage_path, i.status FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id=d.id WHERE d.id=%s FOR UPDATE OF d", (document_id,))
+        cur.execute("SELECT d.storage_path, d.metadata, i.status, i.collection_name FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id=d.id WHERE d.id=%s FOR UPDATE OF d", (document_id,))
         document = cur.fetchone()
         if not document:
             raise HTTPException(status_code=404, detail="Không tìm thấy học liệu")
         if document["status"] in ("pending", "indexing"):
             raise HTTPException(409, "Đang xử lý học liệu; hãy chờ hoàn tất trước khi xóa")
-        settings = get_settings()
+        collection = document_collection(get_settings(), (document["metadata"] or {}).get("library"))
         try:
             names = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
-            if settings.qdrant_materials_collection in names:
-                qdrant_request("POST", f"/collections/{settings.qdrant_materials_collection}/points/delete?wait=true", json={"filter": {"must": [{"key": "document_id", "match": {"value": str(document_id)}}]}})
+            for name in dict.fromkeys((collection, document["collection_name"])):
+                if name in names:
+                    delete_document_points(name, str(document_id))
             cur.execute("SELECT COUNT(*) AS count FROM public.documents WHERE storage_path=%s AND id<>%s", (document["storage_path"], document_id))
             original_key = document["storage_path"] if cur.fetchone()["count"] == 0 else None
             storage_service.delete_material_objects(str(document_id), original_key)

@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     qdrant_url: str = ""
     qdrant_api_key: str = ""
     qdrant_materials_collection: str = "learning_materials"
+    qdrant_reference_exams_collection: str = "reference_exams"
     qdrant_questions_collection: str = "question_dataset"
     nvidia_embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
     nvidia_embedding_dimensions: int = 2048
