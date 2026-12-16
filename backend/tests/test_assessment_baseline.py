@@ -3,7 +3,7 @@ import json
 import unittest
 from types import SimpleNamespace
 import httpx
-from app.agents.assessment_baseline import ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AnswerReaderError, AssessmentOutputError, answer_plan, read_answers, run_baseline, validate_assessment, validate_readback, validate_worksheet
+from app.agents.assessment_baseline import ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AnswerReaderError, AssessmentOutputError, WorksheetOutput, answer_plan, read_answers, run_baseline, validate_assessment, validate_readback, validate_worksheet
 
 
 def sample():
@@ -137,12 +137,17 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(extract=extract, invalid=invalid):
                 calls = []
                 def handler(request):
+                    self.assertEqual(request.url.path, "/v1beta/models/gemini-3.5-flash-lite:generateContent")
+                    self.assertEqual(request.headers["x-goog-api-key"], "secret-test-key")
+                    self.assertNotIn("Authorization", request.headers)
                     payload = json.loads(request.content); calls.append(payload)
                     output = {"readback": [written(part="b" if invalid else "")]} if len(calls) == 1 else sample()
                     if len(calls) == 1 and extract:
                         output["questions"] = worksheet()["questions"]
-                    return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
-                settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="secret-test-key", assessment_model="test")
+                    return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [
+                        {"text": "internal reasoning", "thought": True}, {"text": json.dumps(output)},
+                    ]}}], "usageMetadata": {"totalTokenCount": 10, "thoughtsTokenCount": 3}})
+                settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="secret-test-key", gemini_model="gemini-3.5-flash-lite")
                 debug = {}
                 async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                     parsed_question = worksheet()["questions"][0]
@@ -162,15 +167,21 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
                         profile={"teacher": "private-profile"}, teacher_feedback="5 điểm", materials=[],
                         exam=[{"type": "text", "text": "original-exam"}], readback=readback, debug=debug)
                 self.assertEqual(len(calls), 2)
-                self.assertTrue(all(call["chat_template_kwargs"]["enable_thinking"] for call in calls))
-                self.assertEqual(calls[0]["max_tokens"], ANSWER_READER_MAX_TOKENS)
-                self.assertEqual(calls[1]["max_tokens"], ASSESSMENT_MAX_TOKENS)
+                reader_config, grade_config = [call["generationConfig"] for call in calls]
+                self.assertEqual(reader_config["thinkingConfig"], {"thinkingLevel": "LOW"})
+                self.assertEqual(grade_config["thinkingConfig"], {"thinkingLevel": "MEDIUM"})
+                self.assertEqual(reader_config["maxOutputTokens"], ANSWER_READER_MAX_TOKENS)
+                self.assertEqual(grade_config["maxOutputTokens"], ASSESSMENT_MAX_TOKENS)
+                self.assertNotIn("temperature", reader_config)
+                self.assertEqual(reader_config["responseMimeType"], "application/json")
                 self.assertEqual(result, sample())
                 self.assertNotIn("private-profile", json.dumps(calls[0]))
-                reader_content = calls[0]["messages"][1]["content"]
+                reader_content = calls[0]["contents"][0]["parts"]
                 self.assertEqual(reader_content[1:], [
-                    {"type": "text", "text": "Tệp PDF đề kiểm tra:"}, *exam,
-                    {"type": "text", "text": "Tệp PDF bài làm học sinh:"}, *answer,
+                    {"text": "Tệp PDF đề kiểm tra:"}, {"text": "original-exam"},
+                    {"inlineData": {"mimeType": "image/jpeg", "data": "AAAA"}},
+                    {"text": "Tệp PDF bài làm học sinh:"}, {"text": "1. 9,00"},
+                    {"inlineData": {"mimeType": "image/jpeg", "data": "BBBB"}},
                 ])
                 self.assertEqual(questions, [parsed_question])
                 if not extract:
@@ -178,45 +189,57 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
                         "question_id": "q1", "text": parsed_question["text"],
                         "diagram_description": "Hai cột phép tính", "references": [], "expected_part_ids": [""],
                     }])
-                schema = calls[0]["response_format"]["json_schema"]["schema"]
+                schema = reader_config["responseJsonSchema"]
                 self.assertNotIn("final_answer", schema["$defs"]["ReadbackItem"]["properties"])
-                content = calls[1]["messages"][1]["content"]
-                self.assertEqual([p["type"] for p in content], ["text", "text"])
+                if extract:
+                    question_schema = schema["properties"]["questions"]
+                    self.assertEqual(question_schema["items"], {"$ref": "#/$defs/ParsedQuestion"})
+                    self.assertNotIn("minItems", question_schema)
+                    self.assertNotIn("maxItems", question_schema)
+                    self.assertEqual(WorksheetOutput.model_json_schema()["properties"]["questions"]["maxItems"], 100)
+                content = calls[1]["contents"][0]["parts"]
+                self.assertTrue(all(set(part) == {"text"} for part in content))
                 self.assertEqual(content[-1]["text"], "original-exam")
                 self.assertEqual(json.loads(content[0]["text"])["student_readback"], [written()])
                 self.assertEqual(debug["readback"], [written()])
                 self.assertNotIn("secret-test-key", json.dumps(debug))
                 self.assertEqual(reader_usage["total_tokens"], 10)
+                self.assertEqual(reader_usage["reasoning_tokens"], 3)
                 self.assertEqual(usage["total_tokens"], 10)
 
     async def test_truncated_or_invalid_worksheet_is_not_retried(self):
-        for finish, content in (("length", ""), ("stop", "not JSON"), ("stop", '{"readback": []}')):
+        for finish, content in (("MAX_TOKENS", ""), ("STOP", "not JSON"), ("STOP", '{"readback": []}'), ("SAFETY", "")):
             calls = []
             def handler(request):
                 calls.append(request)
-                return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": content}}]})
-            settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test")
+                result = {"promptFeedback": {"blockReason": finish}} if finish == "SAFETY" else {
+                    "candidates": [{"finishReason": finish, "content": {"parts": [{"text": content}]}}],
+                }
+                return httpx.Response(200, json=result)
+            settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="test", gemini_model="test")
             debug = {}
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                 with self.assertRaises(AnswerReaderError):
                     await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
             self.assertEqual(len(calls), 1)
             self.assertEqual(debug["answer_reader"]["raw_output"], content)
+            self.assertEqual(debug["answer_reader"]["finish_reason"], finish)
 
     async def test_truncated_grading_preserves_successful_readback_and_reports_stage(self):
         calls = []
         def handler(request):
             calls.append(json.loads(request.content))
-            return httpx.Response(200, json={"choices": [{"finish_reason": "stop" if len(calls) == 1 else "length", "message": {
-                "content": json.dumps(worksheet()) if len(calls) == 1 else ""}}], "usage": {"completion_tokens": 8192}})
-        settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test")
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP" if len(calls) == 1 else "MAX_TOKENS",
+                "content": {"parts": [{"text": json.dumps(worksheet()) if len(calls) == 1 else ""}]}}],
+                "usageMetadata": {"candidatesTokenCount": 8192}})
+        settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="test", gemini_model="test")
         debug = {}
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             questions, readback, _ = await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
             with self.assertRaisesRegex(AssessmentOutputError, "Agent chấm"):
                 await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions, profile={}, teacher_feedback=None, materials=[], exam=[], readback=readback, debug=debug)
         self.assertEqual(debug["readback"], [written()])
-        self.assertEqual(debug["finish_reason"], "length")
+        self.assertEqual(debug["finish_reason"], "MAX_TOKENS")
         self.assertEqual(debug["assessment_usage"]["completion_tokens"], 8192)
 
 

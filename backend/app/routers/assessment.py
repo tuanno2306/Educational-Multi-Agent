@@ -9,13 +9,18 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
-from app.agents.assessment_baseline import ASSESSMENT_READ_TIMEOUT_SECONDS, ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AnswerReaderError, AssessmentOutputError, read_answers, run_baseline
+from app.agents.assessment_baseline import (
+    ANSWER_READER_MAX_TOKENS, ANSWER_READER_THINKING_LEVEL, ASSESSMENT_MAX_TOKENS,
+    ASSESSMENT_READ_TIMEOUT_SECONDS, ASSESSMENT_THINKING_LEVEL, AnswerReaderError,
+    AssessmentOutputError, read_answers, run_baseline,
+)
 from app.agents.assessment_pdf_text import embedded_text_parts
+from app.agents.gemini import gemini_error_detail
 from app.assessment_results import save_result
 from app.config import get_settings
 from app.db import get_conn
 from app.multimodal import file_parts_from_bytes, inspect_upload
-from app.routers.vectors import _nvidia_error_detail, expand_materials, retrieve_materials
+from app.routers.vectors import expand_materials, retrieve_materials
 from app.storage import storage_service
 
 router = APIRouter(prefix="/api/assessment", tags=["assessment"])
@@ -25,8 +30,8 @@ DOCUMENT_TYPES = {"syllabus": "Đề cương", "textbook": "Sách giáo khoa", "
 
 
 def _model_error_message(response):
-    detail = _nvidia_error_detail(response)
-    return f"NVIDIA từ chối đánh giá (HTTP {response.status_code})" + (f": {detail}" if detail else ". NVIDIA không cung cấp chi tiết lỗi.")
+    detail = gemini_error_detail(response)
+    return f"Gemini trả HTTP {response.status_code} khi đánh giá" + (f": {detail}" if detail else ".")
 
 
 async def _uploaded_parts(form, key: str, label: str, pages: dict) -> list[dict]:
@@ -187,8 +192,8 @@ async def _run_assessment(form, cancelled):
         inputs.append((profiles[pid], exam, answer))
 
     settings = get_settings()
-    if not settings.nvidia_api_key:
-        raise HTTPException(503, "Chưa cấu hình NVIDIA_API_KEY")
+    if not settings.gemini_api_key:
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
     test_id = str(config.get("test_id") or uuid4())
     feedback = {item["profile_id"]: item.get("teacher_feedback") for item in students}
     run_id = str(uuid4())
@@ -230,7 +235,7 @@ async def _run_assessment(form, cancelled):
                         if config["mode"] == "shared":
                             shared_materials = material_parts
                 stage = "chấm bài"
-                logger.info("Đánh giá học sinh %s/%s: đã đọc %s câu, gọi chấm model=%s; phần học liệu=%s", position, len(inputs), len(parsed_questions), settings.assessment_model, len(material_parts))
+                logger.info("Đánh giá học sinh %s/%s: đã đọc %s câu, gọi chấm model=%s; phần học liệu=%s", position, len(inputs), len(parsed_questions), settings.gemini_model, len(material_parts))
                 assessment, usage = await run_baseline(
                     client, settings, test_id=test_id,
                     student_id=str(profile.get("student_id") or profile["student_profile_id"]),
@@ -241,7 +246,7 @@ async def _run_assessment(form, cancelled):
                 usage = {"assessment": usage, "answer_reader": reader_usage,
                          "scope": "worksheet/answer reading + assessment; excludes retrieval"}
                 text = json.dumps(assessment, ensure_ascii=False, indent=2)
-                logger.info("Đánh giá học sinh %s/%s: NVIDIA hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
+                logger.info("Đánh giá học sinh %s/%s: Gemini hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
                 results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "assessment": assessment, "usage": usage, "error": None, "parsed_questions": parsed_questions, "debug": debug})
             except (AnswerReaderError, AssessmentOutputError) as exc:
                 elapsed = round(time.monotonic() - started, 3)
@@ -278,9 +283,9 @@ async def _run_assessment(form, cancelled):
                 run_warnings.append("Không hoàn tất đọc phiếu đầu tiên hoặc truy xuất học liệu chung; đã dừng đề chung, chưa xử lý các học sinh tiếp theo.")
             metadata = {
                 "run_id": run_id, "created_at": datetime.now(timezone.utc).isoformat(),
-                "test_id": test_id, "model": settings.assessment_model,
-                "temperature": 0, "max_tokens": ASSESSMENT_MAX_TOKENS, "enable_thinking": True,
-                "answer_reader_max_tokens": ANSWER_READER_MAX_TOKENS,
+                "test_id": test_id, "provider": "gemini", "model": settings.gemini_model,
+                "max_tokens": ASSESSMENT_MAX_TOKENS, "thinking_level": ASSESSMENT_THINKING_LEVEL,
+                "answer_reader_max_tokens": ANSWER_READER_MAX_TOKENS, "answer_reader_thinking_level": ANSWER_READER_THINKING_LEVEL,
                 "read_timeout_seconds": ASSESSMENT_READ_TIMEOUT_SECONDS,
                 "variant": record["variant"],
                 "profile_id": record["profile_id"], "classroom_id": str(classroom_id),

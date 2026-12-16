@@ -7,11 +7,13 @@ import httpx
 from pydantic import Field, StringConstraints, ValidationError
 
 from app.agents.assessment_baseline import StrictModel
+from app.agents.gemini import GeminiResponseError, generate_json
 
 
 QuestionId = Annotated[str, StringConstraints(pattern=r"^q[1-9][0-9]*$")]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 GENERATOR_MAX_TOKENS = 32768
+GENERATOR_THINKING_LEVEL = "MEDIUM"
 MULTIPLE_CHOICE_COUNT = 5
 WRITTEN_COUNT = 3
 
@@ -93,32 +95,20 @@ async def generate_group(
         "reference_excerpts": reference_excerpts,
         "requested_counts": {"multiple_choice": MULTIPLE_CHOICE_COUNT, "written": WRITTEN_COUNT},
     }
-    payload = {
-        "model": settings.assessment_model,
-        "messages": [
-            {"role": "system", "content": GENERATOR_INSTRUCTION},
-            {"role": "user", "content": [{"type": "text", "text": json.dumps(context, ensure_ascii=False)}]},
-        ],
-        "temperature": 0.2,
-        "max_tokens": GENERATOR_MAX_TOKENS,
-        "chat_template_kwargs": {"enable_thinking": True},
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": "generated_exercises", "strict": True, "schema": ExerciseGroup.model_json_schema(),
-        }},
-    }
-    response = await client.post(
-        f"{settings.nvidia_base_url.rstrip('/')}/chat/completions",
-        headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
-        json=payload,
-    )
-    response.raise_for_status()
     try:
-        choice = response.json()["choices"][0]
-        if choice.get("finish_reason") == "length":
-            raise GeneratorOutputError("Generator trả kết quả chưa hoàn chỉnh do chạm giới hạn token.")
-        return ExerciseGroup.model_validate_json(choice["message"].get("content") or "")
-    except GeneratorOutputError:
-        raise
+        reply = await generate_json(
+            client, settings, instruction=GENERATOR_INSTRUCTION,
+            parts=[{"type": "text", "text": json.dumps(context, ensure_ascii=False)}],
+            schema=ExerciseGroup, max_tokens=GENERATOR_MAX_TOKENS, thinking_level=GENERATOR_THINKING_LEVEL,
+        )
+    except GeminiResponseError as exc:
+        raise GeneratorOutputError(str(exc)) from exc
+    if reply.truncated:
+        raise GeneratorOutputError("Generator trả kết quả chưa hoàn chỉnh do chạm giới hạn token.")
+    if reply.finish_reason not in (None, "STOP"):
+        raise GeneratorOutputError(f"Gemini dừng sinh bài luyện ({reply.finish_reason}).")
+    try:
+        return ExerciseGroup.model_validate_json(reply.text)
     except ValidationError as exc:
         wrong_count = any(
             error["type"] in ("too_short", "too_long") and error["loc"] in (("multiple_choice",), ("written",))
@@ -126,7 +116,5 @@ async def generate_group(
         )
         if wrong_count:
             raise GeneratorOutputError(f"Nhóm cần đúng {MULTIPLE_CHOICE_COUNT} câu trắc nghiệm và {WRITTEN_COUNT} câu tự luận.") from exc
-        raise GeneratorOutputError("Generator trả JSON bài tập không hợp lệ.") from exc
-    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise GeneratorOutputError("Generator trả JSON bài tập không hợp lệ.") from exc
 

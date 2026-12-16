@@ -17,7 +17,8 @@ export interface AssessmentDebugData {
   request?: {
     model: string;
     messages: { role: string; content: string | { type: string; text?: string; image_url?: { url: string } }[] }[];
-    temperature: number;
+    temperature?: number;
+    thinking_level?: string;
     max_tokens: number;
   };
   raw_output?: string;
@@ -64,7 +65,9 @@ export function AssessmentDebug({ data }: { data: AssessmentDebugData }) {
       <pre className="whitespace-pre-wrap">{r.student_answer.join("\n") || "Không ghi nhận nội dung"}</pre>
     </div>)}
     <details className="my-3"><summary className="cursor-pointer">Input thực tế gửi LLM</summary>
-      <p>Model: {data.request?.model} · Temperature: {data.request?.temperature} · Max tokens: {data.request?.max_tokens}</p>
+      <p>Model: {data.request?.model} · Max tokens: {data.request?.max_tokens}
+        {data.request?.thinking_level && ` · Thinking: ${data.request.thinking_level}`}
+        {data.request?.temperature !== undefined && ` · Temperature: ${data.request.temperature}`}</p>
       {data.request?.messages.map((m, i) => <div key={i} className="my-3 border-t pt-2">
         <strong>{m.role}</strong>
         {typeof m.content === "string" ? <pre className="whitespace-pre-wrap">{m.content}</pre> : m.content.map((p, j) => p.type === "text" ? <pre key={j} className="my-2 whitespace-pre-wrap">{p.text}</pre> : p.type === "image_url" && p.image_url?.url.startsWith("data:image/") ? <details key={j}><summary className="cursor-pointer">Ảnh input #{j + 1}</summary><img loading="lazy" className="my-2 h-auto max-w-full" src={p.image_url.url} alt={`Ảnh gửi model ${j + 1}`} /></details> : null)}

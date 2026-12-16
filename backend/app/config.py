@@ -21,10 +21,14 @@ class Settings(BaseSettings):
     # Supabase PostgreSQL (Session Pooler)
     supabase_db_url: str = ""
 
-    # NVIDIA NIM / Assessment
+    # Gemini text and multimodal generation
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    gemini_model: str = "gemini-3.5-flash-lite"
+
+    # NVIDIA embeddings
     nvidia_api_key: str = ""
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
-    assessment_model: str = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
     # Qdrant Cloud; collections are separated by purpose.
     qdrant_url: str = ""

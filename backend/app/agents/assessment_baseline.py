@@ -8,10 +8,15 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.agents.gemini import GeminiResponseError, generate_json
+
 
 ASSESSMENT_READ_TIMEOUT_SECONDS = 600
 ANSWER_READER_MAX_TOKENS = 32768
 ASSESSMENT_MAX_TOKENS = 32768
+ANSWER_READER_THINKING_LEVEL = "LOW"
+ASSESSMENT_THINKING_LEVEL = "MEDIUM"
+ASSESSMENT_TIMEOUT = httpx.Timeout(connect=30, read=ASSESSMENT_READ_TIMEOUT_SECONDS, write=60, pool=30)
 
 
 class StrictModel(BaseModel):
@@ -208,36 +213,36 @@ async def read_answers(client, settings, questions, *, exam, answer, debug):
         *answer,
     ]
     schema = WorksheetOutput if extract_questions else ReaderOutput
-    payload = {"model": settings.assessment_model, "messages": [
-        {"role": "system", "content": READER_INSTRUCTION + "\n" + instruction},
-        {"role": "user", "content": content}],
-        "temperature": 0, "max_tokens": ANSWER_READER_MAX_TOKENS, "chat_template_kwargs": {"enable_thinking": True},
-        "response_format": {"type": "json_schema", "json_schema": {"name": "worksheet_reader" if extract_questions else "student_answer_reader", "strict": True, "schema": schema.model_json_schema()}}}
+    reader_debug = None
     if debug is not None:
-        debug["answer_reader"] = {"request": payload, "plan": plan, "mode": "questions_and_answers" if extract_questions else "answers_only"}
+        reader_debug = {"plan": plan, "mode": "questions_and_answers" if extract_questions else "answers_only"}
+        debug["answer_reader"] = reader_debug
     started = time.monotonic()
-    response = await client.post(f"{settings.nvidia_base_url.rstrip('/')}/chat/completions",
-        headers={"Authorization": f"Bearer {settings.nvidia_api_key}"}, json=payload,
-        timeout=httpx.Timeout(connect=30, read=ASSESSMENT_READ_TIMEOUT_SECONDS, write=60, pool=30))
-    response.raise_for_status()
-    body = response.json()
-    choice = body["choices"][0]
-    raw = choice["message"].get("content") or ""
-    if debug is not None:
-        debug["answer_reader"].update(raw_output=raw, usage=body.get("usage"),
-            finish_reason=choice.get("finish_reason"), max_tokens=ANSWER_READER_MAX_TOKENS,
-            latency_seconds=round(time.monotonic() - started, 3))
-    if choice.get("finish_reason") == "length":
-        raise AnswerReaderError(f"Agent đọc bài hết ngân sách thinking + JSON ({ANSWER_READER_MAX_TOKENS} token); chưa chạy assessment")
     try:
-        parsed = json.loads(raw)
+        reply = await generate_json(
+            client, settings, instruction=READER_INSTRUCTION + "\n" + instruction, parts=content,
+            schema=schema, max_tokens=ANSWER_READER_MAX_TOKENS, thinking_level=ANSWER_READER_THINKING_LEVEL,
+            timeout=ASSESSMENT_TIMEOUT, debug=reader_debug,
+        )
+    except GeminiResponseError as exc:
+        raise AnswerReaderError(f"Agent đọc bài: {exc}") from exc
+    if reader_debug is not None:
+        reader_debug.update(raw_output=reply.text, usage=reply.usage,
+            finish_reason=reply.finish_reason, max_tokens=ANSWER_READER_MAX_TOKENS,
+            latency_seconds=round(time.monotonic() - started, 3))
+    if reply.truncated:
+        raise AnswerReaderError(f"Agent đọc bài hết ngân sách thinking + JSON ({ANSWER_READER_MAX_TOKENS} token); chưa chạy assessment")
+    if reply.finish_reason not in (None, "STOP"):
+        raise AnswerReaderError(f"Gemini dừng đọc bài ({reply.finish_reason}).")
+    try:
+        parsed = json.loads(reply.text)
         if extract_questions:
             questions, readback = validate_worksheet(parsed, debug=debug)
         else:
             readback = validate_readback(parsed, plan, debug=debug)
     except (json.JSONDecodeError, ValidationError) as exc:
         raise AnswerReaderError("Agent đọc bài trả JSON sai cấu trúc; chưa chạy assessment") from exc
-    return questions, readback, body.get("usage")
+    return questions, readback, reply.usage
 
 
 ASSESSMENT_INSTRUCTION = """Bạn là Assessment baseline. Phân tích bài làm thực tế và đề xuất phân hóa bài tập.
@@ -358,27 +363,24 @@ hãy chấm đầy đủ từng ý rồi trả một mục question_id="q9" ch�
 Giữ question_id="q9" cả khi lẫn ý đúng, ý sai hay bỏ trống. Không xuất q9a, q9b,
 q9c, q9d như các câu riêng và chỉ dùng q9 khi recommendation nhắc tới câu đó.
 """
-    payload = {"model": settings.assessment_model, "messages": [
-        {"role": "system", "content": instruction},
-        {"role": "user", "content": [{"type": "text", "text": json.dumps(context, ensure_ascii=False, default=str)}, *materials, *exam]}],
-        "temperature": 0, "max_tokens": ASSESSMENT_MAX_TOKENS, "chat_template_kwargs": {"enable_thinking": True},
-        "response_format": {"type": "json_schema", "json_schema": {"name": "assessment_v06", "strict": True, "schema": Assessment.model_json_schema()}}}
-    if debug is not None:
-        debug["request"] = payload
-    response = await client.post(f"{settings.nvidia_base_url.rstrip('/')}/chat/completions",
-        headers={"Authorization": f"Bearer {settings.nvidia_api_key}"}, json=payload,
-        timeout=httpx.Timeout(connect=30, read=ASSESSMENT_READ_TIMEOUT_SECONDS, write=60, pool=30))
-    response.raise_for_status()
-    body = response.json()
-    choice = body["choices"][0]
-    raw = choice["message"].get("content") or ""
-    if debug is not None:
-        debug.update(raw_output=raw, finish_reason=choice.get("finish_reason"),
-                     assessment_usage=body.get("usage"), assessment_max_tokens=ASSESSMENT_MAX_TOKENS)
-    if choice.get("finish_reason") == "length":
-        raise AssessmentOutputError(f"Agent chấm hết ngân sách thinking + JSON ({ASSESSMENT_MAX_TOKENS} token). Bản đọc bài đã được lưu, chưa có kết quả chấm hoàn chỉnh.")
     try:
-        result = validate_assessment(json.loads(raw), test_id, student_id, [q["id"] for q in questions], readback=readback)
+        reply = await generate_json(
+            client, settings, instruction=instruction,
+            parts=[{"type": "text", "text": json.dumps(context, ensure_ascii=False, default=str)}, *materials, *exam],
+            schema=Assessment, max_tokens=ASSESSMENT_MAX_TOKENS, thinking_level=ASSESSMENT_THINKING_LEVEL,
+            timeout=ASSESSMENT_TIMEOUT, debug=debug,
+        )
+    except GeminiResponseError as exc:
+        raise AssessmentOutputError(f"Agent chấm: {exc}") from exc
+    if debug is not None:
+        debug.update(raw_output=reply.text, finish_reason=reply.finish_reason,
+                     assessment_usage=reply.usage, assessment_max_tokens=ASSESSMENT_MAX_TOKENS)
+    if reply.truncated:
+        raise AssessmentOutputError(f"Agent chấm hết ngân sách thinking + JSON ({ASSESSMENT_MAX_TOKENS} token). Bản đọc bài đã được lưu, chưa có kết quả chấm hoàn chỉnh.")
+    if reply.finish_reason not in (None, "STOP"):
+        raise AssessmentOutputError(f"Gemini dừng chấm bài ({reply.finish_reason}). Bản đọc bài đã được lưu.")
+    try:
+        result = validate_assessment(json.loads(reply.text), test_id, student_id, [q["id"] for q in questions], readback=readback)
     except (json.JSONDecodeError, ValidationError) as exc:
         raise AssessmentOutputError("Agent chấm trả JSON sai cấu trúc assessment v0.6. Bản đọc bài đã được lưu.") from exc
-    return result, body.get("usage")
+    return result, reply.usage

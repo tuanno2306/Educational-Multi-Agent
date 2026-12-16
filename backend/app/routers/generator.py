@@ -7,8 +7,9 @@ from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout
 
 from app.agents.exercise_generator import GeneratorOutputError, GeneratorRequest, generate_group
+from app.agents.gemini import gemini_error_detail
 from app.config import get_settings
-from app.routers.vectors import _nvidia_error_detail, retrieve_reference_exams
+from app.routers.vectors import retrieve_reference_exams
 
 
 router = APIRouter(prefix="/api/generator", tags=["generator"])
@@ -25,8 +26,8 @@ async def run_generator(payload: GeneratorRequest, request: Request):
         raise HTTPException(400, "Mã nhóm bài luyện bị trùng.")
 
     settings = get_settings()
-    if not settings.nvidia_api_key:
-        raise HTTPException(503, "Chưa cấu hình NVIDIA_API_KEY")
+    if not settings.gemini_api_key:
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
 
     task = asyncio.create_task(_generate_practice(targets, payload.grade_level, settings))
     try:
@@ -69,8 +70,8 @@ async def _generate_practice(targets, grade_level, settings):
                 warnings.append(f"Hết thời gian chờ sinh bài cho nhóm {group_id}.")
                 continue
             except httpx.HTTPStatusError as exc:
-                detail = _nvidia_error_detail(exc.response)
-                message = f"NVIDIA trả HTTP {exc.response.status_code} khi sinh bài cho nhóm {group_id}."
+                detail = gemini_error_detail(exc.response)
+                message = f"Gemini trả HTTP {exc.response.status_code} khi sinh bài cho nhóm {group_id}."
                 warnings.append(f"{message} {detail}" if detail else message)
                 continue
             except httpx.RequestError:

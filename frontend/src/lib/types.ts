@@ -130,6 +130,7 @@ export interface HealthStatus {
   services: {
     supabase_db: { ok: boolean; message: string };
     storage: { ok: boolean; message: string };
+    gemini: { ok: boolean; model: string; base_url: string; message: string };
     nvidia_nim: { ok: boolean; model: string; base_url: string; message: string };
   };
 }

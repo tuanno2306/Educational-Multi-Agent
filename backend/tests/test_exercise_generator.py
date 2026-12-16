@@ -7,6 +7,7 @@ import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from app.agents.exercise_generator import ExerciseGroup
 from app.main import app
 from app.routers import generator
 
@@ -32,9 +33,11 @@ class GeneratorTests(unittest.TestCase):
         calls = []
 
         def handle(request):
+            self.assertEqual(request.url.path, "/v1beta/models/gemini-3.5-flash-lite:generateContent")
+            self.assertEqual(request.headers["x-goog-api-key"], "test")
             payload = json.loads(request.content)
             calls.append(payload)
-            context = json.loads(payload["messages"][1]["content"][0]["text"])
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
             counts = context["requested_counts"]
             if response_limit is not None:
                 counts = {kind: min(count, response_limit) for kind, count in counts.items()}
@@ -47,10 +50,10 @@ class GeneratorTests(unittest.TestCase):
                 "multiple_choice": [multiple_choice] * counts["multiple_choice"],
                 "written": [written] * counts["written"],
             }
-            return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(output)}}]})
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(output)}]}}]})
 
         model_client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-        settings = SimpleNamespace(nvidia_api_key="test", nvidia_base_url="https://example.test/v1", assessment_model="assessment-model")
+        settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test/v1beta", gemini_model="gemini-3.5-flash-lite")
         with patch.object(generator, "get_settings", return_value=settings), \
              patch.object(generator, "retrieve_reference_exams") as lookup, \
              patch.object(generator.httpx, "AsyncClient", return_value=model_client):
@@ -68,27 +71,31 @@ class GeneratorTests(unittest.TestCase):
         queries = {group["group_id"]: group["query"] for group in body["groups"]}
         self.assertEqual(lookup.call_args_list, [call(query, grade_level=4, top_k=10) for query in queries.values()])
         self.assertEqual(len(calls), 4)
-        schema = calls[0]["response_format"]["json_schema"]["schema"]
+        schema = calls[0]["generationConfig"]["responseJsonSchema"]
         self.assertEqual(schema["required"], ["multiple_choice", "written"])
         self.assertEqual(set(schema["properties"]), {"multiple_choice", "written"})
+        local_schema = ExerciseGroup.model_json_schema()
         for kind, count in (("multiple_choice", 5), ("written", 3)):
-            self.assertEqual(schema["properties"][kind]["minItems"], count)
-            self.assertEqual(schema["properties"][kind]["maxItems"], count)
+            self.assertNotIn("minItems", schema["properties"][kind])
+            self.assertNotIn("maxItems", schema["properties"][kind])
+            self.assertEqual(local_schema["properties"][kind]["minItems"], count)
+            self.assertEqual(local_schema["properties"][kind]["maxItems"], count)
         self.assertEqual(schema["$defs"]["MultipleChoiceExercise"]["properties"]["answer"]["enum"], ["A", "B", "C", "D"])
         self.assertFalse(schema["additionalProperties"])
         for payload, expected_query in zip(calls, queries.values(), strict=True):
-            self.assertEqual(payload["model"], "assessment-model")
-            self.assertEqual(payload["max_tokens"], 32768)
-            self.assertTrue(payload["chat_template_kwargs"]["enable_thinking"])
-            [part] = payload["messages"][1]["content"]
-            self.assertEqual(part["type"], "text")
+            config = payload["generationConfig"]
+            self.assertEqual(config["maxOutputTokens"], 32768)
+            self.assertEqual(config["thinkingConfig"], {"thinkingLevel": "MEDIUM"})
+            self.assertEqual(config["responseMimeType"], "application/json")
+            [part] = payload["contents"][0]["parts"]
+            self.assertEqual(set(part), {"text"})
             context = json.loads(part["text"])
             self.assertEqual(set(context), {"grade_level", "query", "recommend_type", "reference_excerpts", "requested_counts"})
             self.assertEqual(context["grade_level"], 4)
             self.assertEqual(context["query"], expected_query)
             self.assertEqual(context["reference_excerpts"], ["Mẫu trong kho đề"])
             self.assertEqual(context["requested_counts"], {"multiple_choice": 5, "written": 3})
-            self.assertEqual(payload["response_format"]["json_schema"]["schema"], schema)
+            self.assertEqual(config["responseJsonSchema"], schema)
         groups = response.json()["groups"]
         self.assertEqual([group["group_id"] for group in groups], list(queries))
         self.assertEqual(groups[1]["source_question_ids"], ["q3", "q5"])
@@ -113,7 +120,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertEqual(lookup.call_count, 4)
         self.assertEqual(lookup.call_args, call(original_question, grade_level=4, top_k=10))
-        context = json.loads(calls[-1]["messages"][1]["content"][0]["text"])
+        context = json.loads(calls[-1]["contents"][0]["parts"][0]["text"])
         self.assertEqual(context["query"], original_question)
         self.assertIsNone(context["recommend_type"])
         result = response.json()
@@ -143,7 +150,7 @@ class GeneratorTests(unittest.TestCase):
         body["groups"] = body["groups"][:1]
         response, calls, _ = self.post_with_model(body, [], response_limit=2)
         self.assertEqual(response.status_code, 200)
-        context = json.loads(calls[0]["messages"][1]["content"][0]["text"])
+        context = json.loads(calls[0]["contents"][0]["parts"][0]["text"])
         self.assertEqual(context["requested_counts"], {"multiple_choice": 5, "written": 3})
         result = response.json()
         self.assertEqual(result["groups"], [])

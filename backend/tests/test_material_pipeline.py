@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import copy
 import json
 import threading
@@ -63,11 +64,11 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual(expanded[0]["for_questions"], ["q1", "q2"])
         self.assertEqual(query.call_count, 3)
 
-    def test_assessment_error_reports_nvidia_detail(self):
-        response = httpx.Response(422, json={"error": {"message": "input rejected by content safety screening"}})
+    def test_assessment_error_reports_gemini_detail(self):
+        response = httpx.Response(429, json={"error": {"message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED"}})
         message = assessment._model_error_message(response)
-        self.assertIn("HTTP 422", message)
-        self.assertIn("input rejected by content safety screening", message)
+        self.assertIn("Gemini trả HTTP 429", message)
+        self.assertIn("Quota exceeded", message)
         self.assertNotIn("Kiểm tra key", message)
 
     def test_material_is_published_after_embedding_and_storage(self):
@@ -341,7 +342,8 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             yield SimpleNamespace(cursor=Cursor)
 
         async def uploaded(form, key, label, pages):
-            return [{"type": "text", "text": key}, {"type": "image_url", "image_url": {"url": f"image:{key}"}}]
+            data = base64.b64encode(key.encode()).decode()
+            return [{"type": "text", "text": key}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}]
 
         def retrieve(questions, hint, doc_ids, documents, cache, cancelled):
             events.append(("rag", copy.deepcopy(questions)))
@@ -356,31 +358,32 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             payload = json.loads(request.content)
             calls.append(payload)
-            name = payload["response_format"]["json_schema"]["name"]
-            content = payload["messages"][1]["content"]
-            if name == "assessment_v06":
+            name = payload["generationConfig"]["responseJsonSchema"]["title"]
+            content = payload["contents"][0]["parts"]
+            if name == "Assessment":
                 context = json.loads(content[0]["text"])
                 events.append(("grade", context))
                 output = {"test_id": context["test_id"], "student_id": context["student_id"],
                           "questions": [{"question_id": "q1", "performance": {"correctness": "unknown", "completion": "incomplete"}, "errors": []}], "recommendations": []}
-                finish = "length" if failure == "grade" and context["student_id"] == profile_ids[0] else "stop"
+                finish = "MAX_TOKENS" if failure == "grade" and context["student_id"] == profile_ids[0] else "STOP"
             else:
                 key = next(part["text"] for part in content if part.get("text", "").startswith("answer_"))
                 index = profile_ids.index(key.removeprefix("answer_"))
                 exam_key = "shared_exam" if mode == "shared" else f"exam_{profile_ids[index]}"
-                self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"],
-                                 [f"image:{exam_key}", f"image:{key}"])
+                self.assertEqual([base64.b64decode(part["inlineData"]["data"]).decode() for part in content if "inlineData" in part],
+                                 [exam_key, key])
                 events.append(("read", index))
                 row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
                        "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
                        "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
                 output = {"readback": [] if failure == "parse" and index == 0 else [row]}
-                if name == "worksheet_reader":
+                if name == "WorksheetOutput":
                     output["questions"] = [{"id": "q1", "text": f"Bài 1: {exam_key}", "diagram_description": "", "references": []}]
-                finish = "stop"
-            return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
+                finish = "STOP"
+            return httpx.Response(200, json={"candidates": [{"finishReason": finish, "content": {"parts": [{"text": json.dumps(output)}]}}],
+                                            "usageMetadata": {"totalTokenCount": 10}})
 
-        settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test",
+        settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="test", gemini_model="test",
                                    qdrant_materials_collection="materials", nvidia_embedding_model="embed")
         client_type = httpx.AsyncClient
         with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
@@ -393,15 +396,15 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_shared_worksheet_questions_and_rag_are_reused_without_reusing_answers(self):
         result, calls, events, saved = await self.run_worksheets("shared")
         self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "read", "grade"])
-        self.assertEqual([call["response_format"]["json_schema"]["name"] for call in calls],
-                         ["worksheet_reader", "assessment_v06", "student_answer_reader", "assessment_v06"])
+        self.assertEqual([call["generationConfig"]["responseJsonSchema"]["title"] for call in calls],
+                         ["WorksheetOutput", "Assessment", "ReaderOutput", "Assessment"])
         self.assertEqual(len(result["results"]), 2)
         first, second = result["results"]
         self.assertEqual(first["parsed_questions"], second["parsed_questions"])
         self.assertNotEqual(first["readback"], second["readback"])
         for index in (1, 3):
-            content = calls[index]["messages"][1]["content"]
-            self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"], ["image:shared_exam"])
+            content = calls[index]["contents"][0]["parts"]
+            self.assertEqual([base64.b64decode(part["inlineData"]["data"]).decode() for part in content if "inlineData" in part], ["shared_exam"])
             self.assertIn("material:Bài 1: shared_exam", [part.get("text") for part in content])
         self.assertNotIn("student-answer", json.dumps(events[1][1]))
         self.assertNotIn("private-profile", json.dumps(calls[0]))
