@@ -40,12 +40,12 @@ export function AssessmentDebug({ data }: { data: AssessmentDebugData }) {
   return <details className="mt-4 rounded-lg border border-amber-200 p-3 text-sm">
     <summary className="cursor-pointer font-semibold">Debug: input, bản đọc bài làm và output</summary>
     <p className="my-2 text-amber-800">Bản đọc do model tự báo, có thể sai. Đối chiếu với ảnh input bên dưới. Đây không phải nhật ký suy nghĩ của model.</p>
-    {data.answer_reader && <details className="my-3 rounded border p-2" open><summary className="font-medium">{data.answer_reader.mode === "questions_and_answers" ? "Đọc cả đề và bài làm từ phiếu — trước RAG và chấm" : "Đọc bài làm theo đề đã tách — trước khi chấm"}</summary>
+    {data.answer_reader && <details className="my-3 rounded border p-2" open><summary className="font-medium">{data.answer_reader.mode === "questions_and_answers" ? "Tách câu hỏi và ghép bài làm trước RAG và chấm" : "Đọc bài làm theo đề đã tách — trước khi chấm"}</summary>
       <p>Thời gian: {data.answer_reader.latency_seconds ?? "—"} giây. Readback bên dưới lấy trực tiếp từ agent này; agent chấm không sinh lại readback.</p>
-      {data.answer_reader.mode === "questions_and_answers" && <p>Question được trích cùng answer trong một lượt. Xem danh sách câu hỏi tại phần đề đã tách; với đề chung, danh sách này lấy từ phiếu đầu tiên và dùng chung cho cả nhóm.</p>}
+      {data.answer_reader.mode === "questions_and_answers" && <p>Hệ thống tách câu hỏi từ PDF đề và ghép câu trả lời từ PDF bài làm trong cùng lượt đọc.</p>}
       <details><summary>Output đọc gốc và danh sách câu/ý</summary><pre className="whitespace-pre-wrap">{data.answer_reader.raw_output}{"\n"}{JSON.stringify(data.answer_reader.plan, null, 2)}</pre></details>
       <details><summary>Input thực tế của agent đọc</summary>{data.answer_reader.request?.messages.map((m, i) => <div key={i}>
-        <strong>{m.role}</strong>{typeof m.content === "string" ? <pre className="whitespace-pre-wrap">{m.content}</pre> : m.content.map((p, j) => p.type === "text" ? <pre key={j} className="whitespace-pre-wrap">{p.text}</pre> : p.image_url?.url.startsWith("data:image/") ? <details key={j}><summary>Ảnh bài làm #{j + 1}</summary><img loading="lazy" className="h-auto max-w-full" src={p.image_url.url} alt={`Ảnh bài làm ${j + 1}`} /></details> : null)}
+        <strong>{m.role}</strong>{typeof m.content === "string" ? <pre className="whitespace-pre-wrap">{m.content}</pre> : m.content.map((p, j) => p.type === "text" ? <pre key={j} className="whitespace-pre-wrap">{p.text}</pre> : p.image_url?.url.startsWith("data:image/") ? <details key={j}><summary>Ảnh đầu vào #{j + 1}</summary><img loading="lazy" className="h-auto max-w-full" src={p.image_url.url} alt={`Ảnh đầu vào ${j + 1}`} /></details> : null)}
       </div>)}</details>
     </details>}
     {data.mark_reader && <details className="my-3 rounded border p-2"><summary className="cursor-pointer font-medium">Lượt đọc dấu riêng trước assessment</summary>

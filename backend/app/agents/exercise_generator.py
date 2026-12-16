@@ -1,14 +1,12 @@
 """Generate practice from the incorrect questions in an Assessment result."""
 
 import json
-from collections import Counter
-from dataclasses import dataclass
 from typing import Annotated, Literal
 
 import httpx
 from pydantic import Field, StringConstraints, ValidationError
 
-from app.agents.assessment_baseline import Performance, Recommendation, StrictModel
+from app.agents.assessment_baseline import StrictModel
 
 
 QuestionId = Annotated[str, StringConstraints(pattern=r"^q[1-9][0-9]*$")]
@@ -18,23 +16,17 @@ MULTIPLE_CHOICE_COUNT = 5
 WRITTEN_COUNT = 3
 
 
-class ExamQuestion(StrictModel):
-    id: QuestionId
-    text: NonEmptyText
-    diagram_description: str = ""
-    references: list[QuestionId] = Field(default_factory=list)
-
-
-class QuestionAssessment(StrictModel):
-    question_id: QuestionId
-    performance: Performance
+class GeneratorGroupInput(StrictModel):
+    group_id: NonEmptyText
+    source_question_ids: list[QuestionId] = Field(min_length=1, max_length=100)
+    query: NonEmptyText = Field(max_length=4000)
+    recommend_type: str | None = None
+    recommendation: str = ""
 
 
 class GeneratorRequest(StrictModel):
     grade_level: int = Field(ge=1, le=12)
-    parsed_questions: list[ExamQuestion] = Field(min_length=1, max_length=100)
-    questions: list[QuestionAssessment] = Field(min_length=1, max_length=100)
-    recommendations: list[Recommendation]
+    groups: list[GeneratorGroupInput]
 
 
 class Exercise(StrictModel):
@@ -61,13 +53,6 @@ class ExerciseGroup(StrictModel):
     written: list[Exercise] = Field(min_length=WRITTEN_COUNT, max_length=WRITTEN_COUNT)
 
 
-@dataclass(frozen=True)
-class RecommendationGroup:
-    key: str
-    questions: list[ExamQuestion]
-    recommendation: Recommendation | None
-
-
 class GeneratorOutputError(ValueError):
     """A generation reply could not be used as an exercise set."""
 
@@ -89,64 +74,14 @@ học sinh tự làm, dùng answer cho kết quả và solution cho các bước
 Các đoạn kho đề chỉ để tham khảo dạng bài và bước giải. Ưu tiên đoạn khớp kỹ năng;
 có thể bỏ qua đoạn lạc chủ đề. Tạo dữ kiện và cách hỏi mới, tránh chép đề hoặc chỉ
 đổi tên nhân vật. Mỗi bài phải dùng được độc lập, đủ dữ kiện và có một đáp án xác định.
-Nếu câu gốc hoặc đoạn tham khảo phụ thuộc vào hình hoặc câu khác không được cung cấp,
-dùng mô tả bằng chữ với đủ dữ kiện, không nhắc đến hình hay câu ngoài bài mới.
+Nếu bài mới cần hình, mô tả hình và mọi dữ kiện cần thiết ngay trong đề bằng chữ
+để học sinh giải được mà không cần xem hình gốc hay câu hỏi khác.
 
 Tự giải và kiểm tra lại phép tính, đơn vị và đáp án trước khi xuất. Viết tiếng Việt.
 Mỗi bài có question, hints (mảng rỗng nếu không cần), answer và solution. Gợi ý chỉ
 hướng dẫn bước cần làm, không tiết lộ đáp án. Lời giải trình bày đủ các bước chính.
 Trả một object JSON theo schema với hai danh sách multiple_choice và written.
 """
-
-
-def recommendation_groups(payload: GeneratorRequest) -> list[RecommendationGroup]:
-    parsed_ids = {question.id for question in payload.parsed_questions}
-    decisions = {item.question_id: item.performance.correctness for item in payload.questions}
-    if len(parsed_ids) != len(payload.parsed_questions) or len(decisions) != len(payload.questions) or parsed_ids != decisions.keys():
-        raise ValueError("ID câu hỏi của đề đã tách không khớp với kết quả Assessment.")
-
-    incorrect = {q.id: q for q in payload.parsed_questions if decisions[q.id] == "incorrect"}
-    groups, covered = [], set()
-    used_keys = Counter()
-    for item in payload.recommendations:
-        recommendation_ids = set(item.target_question_ids)
-        question_ids = [question_id for question_id in incorrect if question_id in recommendation_ids]
-        if not question_ids:
-            continue
-        covered.update(question_ids)
-        base_key = "_".join(question_ids)
-        used_keys[base_key] += 1
-        key = base_key if used_keys[base_key] == 1 else f"{base_key}_r{used_keys[base_key]}"
-        groups.append(RecommendationGroup(key, [incorrect[q] for q in question_ids], item))
-    groups.extend(RecommendationGroup(q.id, [q], None) for q in incorrect.values() if q.id not in covered)
-    return groups
-
-
-def reference_query(group: RecommendationGroup) -> str:
-    sections = []
-    for question in group.questions:
-        text = question.text
-        if question.diagram_description.strip():
-            text += f"\nMô tả hình: {question.diagram_description.strip()}"
-        sections.append((f"đề bài câu sai {question.id}: ", text))
-    if group.recommendation is not None:
-        sections.extend([
-            ("loại lỗi cần chú ý: ", group.recommendation.reason.strip()),
-            ("recommendation: ", group.recommendation.recommendation.strip()),
-        ])
-    separator = " - "
-    query = separator.join(label + text for label, text in sections)
-    if len(query) <= 4000:
-        return query
-    # Keep part of every source and the recommendation when a group is long.
-    remaining = 4000 - sum(len(label) for label, _ in sections) - len(separator) * (len(sections) - 1)
-    chunks = []
-    for index, (label, text) in enumerate(sections):
-        budget = remaining // (len(sections) - index)
-        excerpt = text if len(text) <= budget else text[:max(0, budget - 1)].rstrip() + "…"
-        chunks.append(label + excerpt)
-        remaining -= len(excerpt)
-    return separator.join(chunks)
 
 
 async def generate_group(

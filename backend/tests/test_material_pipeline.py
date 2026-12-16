@@ -367,13 +367,16 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             else:
                 key = next(part["text"] for part in content if part.get("text", "").startswith("answer_"))
                 index = profile_ids.index(key.removeprefix("answer_"))
+                exam_key = "shared_exam" if mode == "shared" else f"exam_{profile_ids[index]}"
+                self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"],
+                                 [f"image:{exam_key}", f"image:{key}"])
                 events.append(("read", index))
                 row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
                        "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
                        "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
                 output = {"readback": [] if failure == "parse" and index == 0 else [row]}
                 if name == "worksheet_reader":
-                    output["questions"] = [{"id": "q1", "text": f"Bài 1: đề trên phiếu {index}", "diagram_description": "", "references": []}]
+                    output["questions"] = [{"id": "q1", "text": f"Bài 1: {exam_key}", "diagram_description": "", "references": []}]
                 finish = "stop"
             return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
 
@@ -399,7 +402,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         for index in (1, 3):
             content = calls[index]["messages"][1]["content"]
             self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"], ["image:shared_exam"])
-            self.assertIn("material:Bài 1: đề trên phiếu 0", [part.get("text") for part in content])
+            self.assertIn("material:Bài 1: shared_exam", [part.get("text") for part in content])
         self.assertNotIn("student-answer", json.dumps(events[1][1]))
         self.assertNotIn("private-profile", json.dumps(calls[0]))
         self.assertEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])

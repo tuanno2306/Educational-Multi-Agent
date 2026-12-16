@@ -210,7 +210,9 @@ async def _run_assessment(form, cancelled):
             debug = {} if config.get("debug") is True else None
             reader_log = debug if debug is not None else {}
             try:
-                parsed_questions, readback, reader_usage = await read_answers(client, settings, parsed_questions, answer, reader_log)
+                parsed_questions, readback, reader_usage = await read_answers(
+                    client, settings, parsed_questions, exam=exam, answer=answer, debug=reader_log,
+                )
                 if config["mode"] == "shared" and shared_questions is None:
                     shared_questions = parsed_questions
                 if doc_ids:

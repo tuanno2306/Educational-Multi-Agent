@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { API_BASE, api } from "@/lib/api";
+import { buildGeneratorGroups } from "@/lib/generator";
 import { AssessmentResult } from "@/components/AssessmentResult";
 import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
 import { ExerciseGenerator } from "@/components/ExerciseGenerator";
@@ -99,7 +100,7 @@ export default function AssessmentPage() {
     <section className={panel}><div className="mb-4 flex items-center gap-2"><FileUp className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">2. Đề kiểm tra và bài làm</h2></div><div className="mb-5 flex flex-wrap gap-4 text-sm"><label><input type="radio" checked={mode === "shared"} onChange={() => setMode("shared")} /> Một đề chung</label><label><input type="radio" checked={mode === "individual"} onChange={() => setMode("individual")} /> Đề riêng từng học sinh</label></div>{mode === "shared" && <FilePicker label="Tệp đề kiểm tra chung" file={shared} range={sharedPages} onFile={setShared} onRange={setSharedPages} />}<div className="mt-5 space-y-3">{students.filter((s) => selected[s.student_profile_id]).map((s) => { const id = s.student_profile_id; const item = selected[id]; return <div key={id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"><div className="flex items-center justify-between"><strong className="text-sm">{s.full_name}</strong><span className="text-xs text-slate-500">Năng lực: {s.current_total_score ?? "—"}/50</span></div>{mode === "individual" && <FilePicker label="Tệp đề riêng" file={item.exam} range={item.examPages} onFile={(v) => update(id, { exam: v })} onRange={(v) => update(id, { examPages: v })} />}<FilePicker label="Tệp bài làm" file={item.answer} range={item.answerPages} onFile={(v) => update(id, { answer: v })} onRange={(v) => update(id, { answerPages: v })} /><label className="block text-xs font-semibold text-slate-600">Điểm và nhận xét giáo viên (nếu có)<textarea className={input} value={item.teacherFeedback} onChange={(e) => update(id, { teacherFeedback: e.target.value })} /></label></div>; })}</div><p className="mt-3 text-xs text-slate-500">Chỉ nhận PDF · tối đa 50 MB/tệp. Đề và bài làm chỉ dùng trong lượt này.</p></section>
     <section className={panel}>
       <div className="mb-2 flex items-center gap-2"><BookOpen className="h-5 w-5 text-blue-600" /><h2 className="font-semibold">3. Chọn học liệu liên quan</h2><span className="text-xs text-slate-400">Không bắt buộc</span></div>
-      <p className="mb-4 text-xs text-slate-500">Hệ thống đọc cả đề và bài làm từ phiếu, dùng phần đề để tìm học liệu. Đề chung lấy câu hỏi từ phiếu đầu tiên và tìm học liệu một lần cho cả nhóm; đề riêng tìm theo từng học sinh. Giáo viên có thể bổ sung chủ đề nếu cần.</p>
+      <p className="mb-4 text-xs text-slate-500">Hệ thống đọc PDF đề và PDF bài làm trong cùng một lượt rồi ghép theo câu, ý. Với đề chung, danh sách câu đã tách và học liệu tìm được dùng lại cho cả nhóm. Với đề riêng, hệ thống tìm học liệu theo đề của từng học sinh.</p>
       <label htmlFor="retrieval-hint" className="mb-1.5 block text-xs font-semibold text-slate-600">Thông tin tìm kiếm bổ sung <span className="font-normal text-slate-400">· tùy chọn</span></label>
       <input id="retrieval-hint" className={input} value={retrievalQuery} onChange={(e) => setRetrievalQuery(e.target.value)} placeholder="Ví dụ: phép cộng phân số" />
       <div className="mt-3 space-y-2">{documents.map((d) => {
@@ -124,7 +125,7 @@ export default function AssessmentPage() {
           <h3 className="mb-3 font-semibold">{r.student_name}</h3>
           {r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}
           {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && (
-            <ExerciseGenerator assessment={r.assessment} questions={r.parsed_questions} gradeLevel={gradeLevel} />
+            <ExerciseGenerator input={{ grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions) }} />
           )}
           {r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}
           {r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}

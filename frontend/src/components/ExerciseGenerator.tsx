@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
-import type { AssessmentData, GeneratorResult, ParsedExamQuestion } from "@/lib/types";
+import type { GeneratorInput, GeneratorResult } from "@/lib/types";
 import { MathMarkdown } from "./MathMarkdown";
 
 const exerciseSections = [
@@ -13,16 +13,12 @@ const exerciseSections = [
 
 const optionLabels = ["A", "B", "C", "D"] as const;
 
-export function ExerciseGenerator({ assessment, questions, gradeLevel }: {
-  assessment: AssessmentData;
-  questions: ParsedExamQuestion[];
-  gradeLevel: number;
-}) {
+export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<GeneratorResult | null>(null);
   const request = useRef<AbortController | null>(null);
-  const incorrectCount = assessment.questions.filter((item) => item.performance.correctness === "incorrect").length;
+  const incorrectCount = new Set(input.groups.flatMap((group) => group.source_question_ids)).size;
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -33,12 +29,7 @@ export function ExerciseGenerator({ assessment, questions, gradeLevel }: {
     setBusy(true);
     setError("");
     try {
-      const response = await api.generateExercises({
-        grade_level: gradeLevel,
-        parsed_questions: questions,
-        questions: assessment.questions.map(({ question_id, performance }) => ({ question_id, performance })),
-        recommendations: assessment.recommendations,
-      }, controller.signal);
+      const response = await api.generateExercises(input, controller.signal);
       if (!controller.signal.aborted) setResult(response);
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không sinh được bài tập.");
@@ -53,7 +44,7 @@ export function ExerciseGenerator({ assessment, questions, gradeLevel }: {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="font-semibold text-slate-900">Bài luyện theo câu sai</h4>
-          <p className="mt-1 text-xs text-slate-500">{incorrectCount ? `${incorrectCount} câu được Assessment đánh dấu sai.` : "Không có câu nào được Assessment đánh dấu sai."}</p>
+          <p className="mt-1 text-xs text-slate-500">{incorrectCount ? `${incorrectCount} câu sai có thể dùng để sinh bài luyện.` : "Không có câu sai khớp với đề đã tách để sinh bài luyện."}</p>
         </div>
         {incorrectCount > 0 && (
           <button type="button" disabled={busy} onClick={generate}

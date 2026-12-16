@@ -90,9 +90,13 @@ export interface AssessmentData {
 
 export interface GeneratorInput {
   grade_level: number;
-  parsed_questions: ParsedExamQuestion[];
-  questions: Pick<AssessmentData["questions"][number], "question_id" | "performance">[];
-  recommendations: AssessmentRecommendation[];
+  groups: {
+    group_id: string;
+    source_question_ids: string[];
+    query: string;
+    recommend_type: string | null;
+    recommendation: string;
+  }[];
 }
 
 interface GeneratedExercise {

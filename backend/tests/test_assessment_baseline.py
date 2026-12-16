@@ -22,10 +22,15 @@ def worksheet():
 class ContractTests(unittest.TestCase):
     def test_assessment_ids_and_references(self):
         self.assertEqual(validate_assessment(sample(), "t1", "s1", ["q1"]), sample())
-        for change in (lambda p: p.update(student_id="other"), lambda p: p["questions"].clear(), lambda p: p["questions"].append(copy.deepcopy(p["questions"][0])), lambda p: p.update(score=10)):
+        for change in (lambda p: p.update(student_id="other"), lambda p: p.update(score=10)):
             with self.assertRaises(ValueError):
                 payload = sample(); change(payload)
                 validate_assessment(payload, "t1", "s1", ["q1"])
+        question = sample()["questions"][0]
+        for rows in ([], [question, question], [{**question, "question_id": "q3"}]):
+            with self.subTest(rows=rows):
+                payload = {**sample(), "questions": rows}
+                self.assertEqual(validate_assessment(payload, "t1", "s1", ["q1"]), payload)
 
     def test_recommendation_part_references_collapse_to_the_verified_parent(self):
         payload = sample()
@@ -39,9 +44,35 @@ class ContractTests(unittest.TestCase):
         )
         result = validate_assessment(payload, "t1", "s1", ["q1"], readback=readback)
         self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1"])
-        payload["recommendations"][0]["target_question_ids"] = ["q1c"]
-        with self.assertRaisesRegex(AssessmentOutputError, "mã câu hoặc ý"):
-            validate_assessment(payload, "t1", "s1", ["q1"], readback=readback)
+        payload["recommendations"][0]["target_question_ids"] = ["q1a", "q1c"]
+        result = validate_assessment(payload, "t1", "s1", ["q1"], readback=readback)
+        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1", "q1c"])
+
+    def test_assessment_combines_complete_part_results_into_the_parent_question(self):
+        payload = sample()
+        error = {"error_type": "Lỗi chuyển đổi đơn vị", "description": "Sai hệ số đổi.",
+                 "possible_cause": None, "evidence": "1 ha = 100 m²", "severity": "medium"}
+        payload["questions"] = [
+            {"question_id": "q1a", "performance": {"correctness": "correct", "completion": "complete"}, "errors": []},
+            {"question_id": "q1b", "performance": {"correctness": "incorrect", "completion": "complete"}, "errors": [error]},
+            {"question_id": "q1c", "performance": {"correctness": "unknown", "completion": "not_attempted"}, "errors": []},
+            {**sample()["questions"][0], "question_id": "q2"},
+        ]
+        readback = [written("a"), written("b"), written("c"), {**written(), "question_id": "q2"}]
+        result = validate_assessment(payload, "t1", "s1", ["q1", "q2"], readback=readback)
+        self.assertEqual(result["questions"], [
+            {"question_id": "q1", "performance": {"correctness": "partially_correct", "completion": "incomplete"}, "errors": [error]},
+            payload["questions"][3],
+        ])
+
+        extra = {**payload["questions"][2], "question_id": "q1d"}
+        with_extra = {**payload, "questions": [*payload["questions"], extra]}
+        self.assertEqual(validate_assessment(with_extra, "t1", "s1", ["q1", "q2"], readback=readback)["questions"],
+                         [*result["questions"], extra])
+        for replacement in ([], [extra], [sample()["questions"][0]], [payload["questions"][0], payload["questions"][2]]):
+            with self.subTest(replacement=replacement):
+                partial = {**payload, "questions": [*payload["questions"][:2], *replacement, payload["questions"][3]]}
+                self.assertEqual(validate_assessment(partial, "t1", "s1", ["q1", "q2"], readback=readback), partial)
 
     def test_plan_requires_all_subparts(self):
         plan = answer_plan([{"id": "q1", "text": "Bài 1: a) cộng b) trừ c) nhân d) chia"}])
@@ -115,15 +146,18 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
                 debug = {}
                 async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                     parsed_question = worksheet()["questions"][0]
-                    answer = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
-                    read_args = (client, settings, None if extract else [parsed_question], answer, debug)
+                    exam = [{"type": "text", "text": "original-exam"},
+                            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
+                    answer = [{"type": "text", "text": "1. 9,00"},
+                              {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,BBBB"}}]
+                    read_args = (client, settings, None if extract else [parsed_question])
                     if invalid:
                         with self.assertRaises(ValueError):
-                            await read_answers(*read_args)
+                            await read_answers(*read_args, exam=exam, answer=answer, debug=debug)
                         self.assertEqual(len(calls), 1)
                         self.assertIn("raw_output", debug["answer_reader"])
                         continue
-                    questions, readback, reader_usage = await read_answers(*read_args)
+                    questions, readback, reader_usage = await read_answers(*read_args, exam=exam, answer=answer, debug=debug)
                     result, usage = await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions,
                         profile={"teacher": "private-profile"}, teacher_feedback="5 điểm", materials=[],
                         exam=[{"type": "text", "text": "original-exam"}], readback=readback, debug=debug)
@@ -134,7 +168,10 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result, sample())
                 self.assertNotIn("private-profile", json.dumps(calls[0]))
                 reader_content = calls[0]["messages"][1]["content"]
-                self.assertEqual([p["type"] for p in reader_content], ["text", "image_url"])
+                self.assertEqual(reader_content[1:], [
+                    {"type": "text", "text": "Tệp PDF đề kiểm tra:"}, *exam,
+                    {"type": "text", "text": "Tệp PDF bài làm học sinh:"}, *answer,
+                ])
                 self.assertEqual(questions, [parsed_question])
                 if not extract:
                     self.assertEqual(json.loads(reader_content[0]["text"]), [{
@@ -162,7 +199,7 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
             debug = {}
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
                 with self.assertRaises(AnswerReaderError):
-                    await read_answers(client, settings, None, [], debug)
+                    await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
             self.assertEqual(len(calls), 1)
             self.assertEqual(debug["answer_reader"]["raw_output"], content)
 
@@ -175,7 +212,7 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
         settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test")
         debug = {}
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            questions, readback, _ = await read_answers(client, settings, None, [], debug)
+            questions, readback, _ = await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
             with self.assertRaisesRegex(AssessmentOutputError, "Agent chấm"):
                 await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions, profile={}, teacher_feedback=None, materials=[], exam=[], readback=readback, debug=debug)
         self.assertEqual(debug["readback"], [written()])

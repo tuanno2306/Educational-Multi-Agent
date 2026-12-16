@@ -3,7 +3,8 @@ import { MathMarkdown } from "./MathMarkdown";
 
 export function AssessmentResult({ data }: { data: AssessmentData }) {
   return <div className="space-y-4">
-    {data.questions.map((q) => <div key={q.question_id} className="rounded-lg border p-3">
+    {data.questions.length === 0 && <p className="text-sm">Agent chấm chưa trả kết quả theo câu.</p>}
+    {data.questions.map((q, index) => <div key={`${q.question_id}-${index}`} className="rounded-lg border p-3">
       <strong>{q.question_id}</strong><p className="text-xs text-slate-500">{q.performance.correctness} · {q.performance.completion}</p>
       {q.errors.length === 0 && <p className="mt-2 text-sm">Không ghi nhận lỗi có bằng chứng.</p>}
       {q.errors.map((e, i) => <div key={i} className="mt-3 border-l-2 border-amber-300 pl-3 text-sm">
