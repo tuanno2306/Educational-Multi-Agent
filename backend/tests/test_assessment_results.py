@@ -41,9 +41,16 @@ class ResultStorageTests(unittest.TestCase):
 
     def test_error_record_without_debug_is_saved(self):
         with tempfile.TemporaryDirectory() as temp:
-            folder = Path(save_result({"error": "invalid output", "debug": None}, {}, "def", 1, Path(temp)))
+            questions = [{"id": "q1", "text": "Bài 1: Tính", "diagram_description": "", "references": []}]
+            record = {"error": "grading failed", "debug": None, "parsed_questions": questions,
+                      "readback": [{"question_id": "q1", "student_answer": ["90,00"]}],
+                      "answer_reader": {"mode": "questions_and_answers", "raw_output": "worksheet-output"}}
+            folder = Path(save_result(record, {}, "def", 1, Path(temp)))
             self.assertTrue((folder / "result.json").exists())
             self.assertFalse((folder / "assessment.json").exists())
+            self.assertEqual(json.loads((folder / "parsed_questions.json").read_text(encoding="utf-8")), questions)
+            self.assertEqual(json.loads((folder / "readback.json").read_text(encoding="utf-8")), record["readback"])
+            self.assertEqual((folder / "reader_raw_output.txt").read_text(), "worksheet-output")
 
     def test_rejects_path_traversal(self):
         with self.assertRaises(ValueError):

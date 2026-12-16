@@ -40,6 +40,8 @@ def save_result(result, metadata, run_id, position, root=RESULTS_DIR):
     write_json("result.json", record)
     if record.get("assessment") is not None:
         write_json("assessment.json", record["assessment"])
+    if record.get("parsed_questions") is not None:
+        write_json("parsed_questions.json", record["parsed_questions"])
     if request:
         write_json("input.json", request)
     if debug.get("readback") is not None or record.get("readback") is not None:

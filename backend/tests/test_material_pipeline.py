@@ -1,4 +1,6 @@
 import asyncio
+import copy
+import json
 import threading
 import unittest
 import httpx
@@ -67,42 +69,6 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertIn("HTTP 422", message)
         self.assertIn("input rejected by content safety screening", message)
         self.assertNotIn("Kiểm tra key", message)
-
-    def test_question_normalization_keeps_schema_and_content(self):
-        result = assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "Bài 1: Tính 1 + 1", "diagram_description": "", "references": []}, {"id": "q2", "text": "Câu 2: Xem hình bài 1", "diagram_description": "Hình tam giác", "references": ["q1"]}]})
-        self.assertEqual(result[0], {"id": "q1", "text": "Bài 1: Tính 1 + 1", "diagram_description": "", "references": []})
-        self.assertEqual(result[1]["references"], ["q1"])
-        self.assertEqual(result[1]["diagram_description"], "Hình tam giác")
-
-    def test_question_normalization_merges_standalone_subpart(self):
-        result = assessment._normalize_exam_questions({"questions": [
-                {"id": "q1", "text": "Bài 1: Đặt tính rồi tính", "diagram_description": "", "references": []},
-                {"id": "q2", "text": "a) 1 + 2", "diagram_description": "", "references": []},
-                {"id": "q3", "text": "b) 3 - 1", "diagram_description": "Hình ý b", "references": ["q1"]},
-                {"id": "q4", "text": "Bài 2: Xem ý a bài trước", "diagram_description": "", "references": ["q2"]},
-            ]})
-        self.assertEqual(len(result), 2)
-        self.assertIn("a) 1 + 2\nb) 3 - 1", result[0]["text"])
-        self.assertEqual(result[0]["diagram_description"], "Hình ý b")
-        self.assertEqual(result[0]["references"], [])
-        self.assertEqual(result[1]["id"], "q2")
-        self.assertEqual(result[1]["references"], ["q1"])
-        text = "Bài 1: Đặt tính rồi tính: a) 1 + 2; b) 3 - 1"
-        result = assessment._normalize_exam_questions({"questions": [
-            {"id": "q1", "text": text, "diagram_description": "", "references": []}]})
-        self.assertEqual(result[0]["text"], text)
-
-    def test_question_normalization_rejects_missing_content_and_duplicate_ids(self):
-        with self.assertRaisesRegex(ValueError, "thiếu nội dung"):
-            assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "", "diagram_description": "", "references": []}]})
-        with self.assertRaisesRegex(ValueError, "bị trùng"):
-            assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "a", "diagram_description": "", "references": []}, {"id": "q1", "text": "b", "diagram_description": "", "references": []}]})
-
-    def test_question_references_must_resolve_to_machine_ids(self):
-        with self.assertRaisesRegex(ValueError, "không có trong danh sách"):
-            assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "Theo bài 3", "diagram_description": "", "references": ["q3"]}]})
-        with self.assertRaisesRegex(ValueError, "tham chiếu phải dùng"):
-            assessment._normalize_exam_questions({"questions": [{"id": "q1", "text": "Theo bài 1", "diagram_description": "", "references": ["Bài 1"]}]})
 
     def test_material_is_published_after_embedding_and_storage(self):
         job = {"id": str(uuid4()), "status": "pending", "message": "", "cancel": threading.Event(), "done": threading.Event()}
@@ -350,21 +316,141 @@ class MaterialPipelineTests(unittest.TestCase):
 
 
 class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
-    async def test_invalid_question_output_is_retried_once(self):
-        class Response:
-            def __init__(self, content): self.content = content
-            def raise_for_status(self): pass
-            def json(self): return {"choices": [{"message": {"content": self.content}}]}
-        class Client:
-            calls = 0
-            async def post(self, *args, **kwargs):
-                self.calls += 1
-                return Response('{"questions":[{"id":"q1","text":"","diagram_description":"","references":[]}]}' if self.calls == 1 else '{"questions":[{"id":"q1","text":"Tính 1+1","diagram_description":"","references":[]}]}')
-        client = Client()
-        settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="model")
-        result = await assessment._parse_exam_questions(client, [], settings)
-        self.assertEqual(client.calls, 2)
-        self.assertEqual(result[0]["text"], "Tính 1+1")
+    async def run_worksheets(self, mode, *, with_materials=True, failure=None):
+        profile_ids = [str(uuid4()), str(uuid4())]
+        doc_id = str(uuid4())
+        profiles = [{"student_profile_id": pid, "full_name": f"student-{i}", "plain_text_profile": "private-profile"} for i, pid in enumerate(profile_ids)]
+        config = {"test_id": "t1", "classroom_id": str(uuid4()), "mode": mode, "debug": True,
+                  "students": [{"profile_id": pid} for pid in profile_ids],
+                  "documents": [{"id": doc_id}] if with_materials else []}
+        calls, events, saved = [], [], []
+
+        class Cursor:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, sql, params): self.sql = sql
+            def fetchall(self):
+                if "v_student_assessment_context" in self.sql:
+                    return profiles
+                if "public.documents" in self.sql:
+                    return [{"id": doc_id, "title": "material", "doc_type": "textbook"}]
+                return [{"document_id": doc_id}]
+
+        @contextmanager
+        def connection():
+            yield SimpleNamespace(cursor=Cursor)
+
+        async def uploaded(form, key, label, pages):
+            return [{"type": "text", "text": key}, {"type": "image_url", "image_url": {"url": f"image:{key}"}}]
+
+        def retrieve(questions, hint, doc_ids, documents, cache, cancelled):
+            events.append(("rag", copy.deepcopy(questions)))
+            if failure == "rag":
+                raise HTTPException(400, "retrieval failed")
+            return [{"type": "text", "text": f"material:{questions[0]['text']}"}], []
+
+        def save(record, metadata, run_id, position):
+            saved.append((copy.deepcopy(record), metadata))
+            return f"saved/student-{position}"
+
+        def handler(request):
+            payload = json.loads(request.content)
+            calls.append(payload)
+            name = payload["response_format"]["json_schema"]["name"]
+            content = payload["messages"][1]["content"]
+            if name == "assessment_v06":
+                context = json.loads(content[0]["text"])
+                events.append(("grade", context))
+                output = {"test_id": context["test_id"], "student_id": context["student_id"],
+                          "questions": [{"question_id": "q1", "performance": {"correctness": "unknown", "completion": "incomplete"}, "errors": []}], "recommendations": []}
+                finish = "length" if failure == "grade" and context["student_id"] == profile_ids[0] else "stop"
+            else:
+                key = next(part["text"] for part in content if part.get("text", "").startswith("answer_"))
+                index = profile_ids.index(key.removeprefix("answer_"))
+                events.append(("read", index))
+                row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
+                       "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
+                       "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
+                output = {"readback": [] if failure == "parse" and index == 0 else [row]}
+                if name == "worksheet_reader":
+                    output["questions"] = [{"id": "q1", "text": f"Bài 1: đề trên phiếu {index}", "diagram_description": "", "references": []}]
+                finish = "stop"
+            return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
+
+        settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test",
+                                   qdrant_materials_collection="materials", nvidia_embedding_model="embed")
+        client_type = httpx.AsyncClient
+        with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
+             patch.object(assessment, "_uploaded_parts", side_effect=uploaded), patch.object(assessment, "_retrieved_material_parts", side_effect=retrieve), \
+             patch.object(assessment, "save_result", side_effect=save), \
+             patch.object(assessment.httpx, "AsyncClient", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
+            result = await assessment._run_assessment({"config": json.dumps(config)}, threading.Event())
+        return result, calls, events, saved
+
+    async def test_shared_worksheet_questions_and_rag_are_reused_without_reusing_answers(self):
+        result, calls, events, saved = await self.run_worksheets("shared")
+        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "read", "grade"])
+        self.assertEqual([call["response_format"]["json_schema"]["name"] for call in calls],
+                         ["worksheet_reader", "assessment_v06", "student_answer_reader", "assessment_v06"])
+        self.assertEqual(len(result["results"]), 2)
+        first, second = result["results"]
+        self.assertEqual(first["parsed_questions"], second["parsed_questions"])
+        self.assertNotEqual(first["readback"], second["readback"])
+        for index in (1, 3):
+            content = calls[index]["messages"][1]["content"]
+            self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"], ["image:shared_exam"])
+            self.assertIn("material:Bài 1: đề trên phiếu 0", [part.get("text") for part in content])
+        self.assertNotIn("student-answer", json.dumps(events[1][1]))
+        self.assertNotIn("private-profile", json.dumps(calls[0]))
+        self.assertEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])
+        self.assertTrue(all(record["error"] is None for record in result["results"]))
+
+    async def test_individual_worksheets_retrieve_their_own_questions(self):
+        result, calls, events, saved = await self.run_worksheets("individual")
+        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "read", "rag", "grade"])
+        self.assertEqual(len(calls), 4)
+        first, second = result["results"]
+        self.assertNotEqual(first["parsed_questions"], second["parsed_questions"])
+        self.assertNotEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])
+
+    async def test_worksheets_without_materials_skip_rag(self):
+        for mode in ("shared", "individual"):
+            result, calls, events, saved = await self.run_worksheets(mode, with_materials=False)
+            self.assertEqual([event[0] for event in events], ["read", "grade", "read", "grade"])
+            self.assertEqual(len(calls), 4)
+            self.assertTrue(all(record["error"] is None for record in result["results"]))
+
+    async def test_invalid_first_shared_worksheet_stops_without_retry_or_replacement(self):
+        result, calls, events, saved = await self.run_worksheets("shared", failure="parse")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual([event[0] for event in events], ["read"])
+        self.assertEqual(len(result["results"]), 1)
+        self.assertEqual(result["results"][0]["error_type"], "AnswerReaderError")
+        self.assertIn("raw_output", saved[0][0]["answer_reader"])
+        self.assertTrue(result["warnings"])
+
+    async def test_individual_parse_error_does_not_block_next_worksheet(self):
+        result, calls, events, saved = await self.run_worksheets("individual", failure="parse")
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([event[0] for event in events], ["read", "read", "rag", "grade"])
+        self.assertEqual(len(result["results"]), 2)
+        self.assertIsNone(result["results"][1]["error"])
+
+    async def test_later_failures_preserve_parse_and_do_not_grade_without_selected_materials(self):
+        for failure in ("rag", "grade"):
+            result, calls, events, saved = await self.run_worksheets("shared", failure=failure)
+            first = result["results"][0]
+            self.assertTrue(first["error"])
+            self.assertTrue(saved[0][0]["parsed_questions"])
+            self.assertTrue(saved[0][0]["readback"])
+            if failure == "rag":
+                self.assertEqual(len(calls), 1)
+                self.assertEqual([event[0] for event in events], ["read", "rag"])
+                self.assertTrue(result["warnings"])
+            else:
+                self.assertEqual(len(calls), 4)
+                self.assertEqual(sum(event[0] == "rag" for event in events), 1)
+                self.assertIsNone(result["results"][1]["error"])
 
     async def test_disconnect_cancels_the_assessment_task(self):
         event = asyncio.Event()

@@ -3,7 +3,7 @@ import json
 import unittest
 from types import SimpleNamespace
 import httpx
-from app.agents.assessment_baseline import ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AssessmentOutputError, answer_plan, run_baseline, validate_assessment, validate_readback
+from app.agents.assessment_baseline import ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AnswerReaderError, AssessmentOutputError, answer_plan, read_answers, run_baseline, validate_assessment, validate_readback, validate_worksheet
 
 
 def sample():
@@ -13,6 +13,10 @@ def sample():
 def written(part=""):
     return {"question_id": "q1", "part_id": part, "part_label": part or "Bài 1", "question_type": "written_solution", "question_text": "Đặt tính", "options": [], "selection_mark": None, "student_selection": None,
             "student_answer": ["3,75", "× 2,4", "1500", "7500", "90,00"], "answer_completion": "complete", "reading_status": "readable"}
+
+
+def worksheet():
+    return {"questions": [{"id": "q1", "text": "Bài 1: Quan sát hình và đặt tính", "diagram_description": "Hai cột phép tính", "references": []}], "readback": [written()]}
 
 
 class ContractTests(unittest.TestCase):
@@ -60,28 +64,69 @@ class ContractTests(unittest.TestCase):
         }
         self.assertEqual(validate_readback({"readback": [item]}, plan), [item])
 
+    def test_worksheet_keeps_all_options_blank_answers_and_partial_work(self):
+        options = ["A. 2", "B. 4", "C. 6", "D. 8"]
+        payload = worksheet()
+        payload["questions"][0]["text"] = "Câu 1: Chọn đáp án\n" + "\n".join(options)
+        payload["readback"][0].update(question_type="multiple_choice", question_text="Chọn đáp án", options=options,
+                                      selection_mark="khoanh B", student_selection="B. 4", student_answer=["B. 4"])
+        payload["questions"].append({"id": "q2", "text": "Bài 2: a) Tính b) Thử lại", "diagram_description": "", "references": ["q1"]})
+        payload["readback"].extend([
+            {**written("a"), "question_id": "q2", "student_answer": ["3,75", "× 2,4"], "answer_completion": "incomplete"},
+            {**written("b"), "question_id": "q2", "student_answer": [], "reading_status": "blank", "answer_completion": "not_attempted"},
+        ])
+        questions, readback = validate_worksheet(payload)
+        self.assertEqual(questions, payload["questions"])
+        self.assertEqual(readback, payload["readback"])
+        unclear = copy.deepcopy(payload)
+        unclear["readback"][0].update(selection_mark=None, student_selection=None, student_answer=[], reading_status="unclear", answer_completion="unknown")
+        self.assertEqual(validate_worksheet(unclear)[1], unclear["readback"])
+
+    def test_worksheet_rejects_invalid_ids_references_and_missing_parts(self):
+        changes = (
+            lambda p: p["questions"][0].update(id="q2"),
+            lambda p: p["questions"].append(copy.deepcopy(p["questions"][0])),
+            lambda p: p["questions"][0].update(references=["q3"]),
+            lambda p: p["questions"][0].update(text="a) Tính"),
+            lambda p: p["questions"][0].update(text=" "),
+            lambda p: p["questions"][0].update(text="Bài 1: a) Tính b) Thử lại"),
+            lambda p: p["readback"].append(copy.deepcopy(p["readback"][0])),
+            lambda p: p.update(extra="invalid"),
+        )
+        for change in changes:
+            payload = worksheet()
+            change(payload)
+            with self.subTest(payload=payload), self.assertRaises(ValueError):
+                validate_worksheet(payload)
+
 
 class ModelCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_reader_precedes_grader_and_owns_readback(self):
-        for invalid in (False, True):
-            with self.subTest(invalid=invalid):
+        for extract, invalid in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(extract=extract, invalid=invalid):
                 calls = []
                 def handler(request):
                     payload = json.loads(request.content); calls.append(payload)
                     output = {"readback": [written(part="b" if invalid else "")]} if len(calls) == 1 else sample()
+                    if len(calls) == 1 and extract:
+                        output["questions"] = worksheet()["questions"]
                     return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
                 settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="secret-test-key", assessment_model="test")
-                debug, sink = {}, {}
+                debug = {}
                 async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-                    parsed_question = {"id": "q1", "text": "Bài 1: Quan sát hình và đặt tính", "diagram_description": "Hai cột phép tính", "references": []}
-                    args = dict(test_id="t1", student_id="s1", questions=[parsed_question], profile={"teacher": "private-profile"}, teacher_feedback="5 điểm", materials=[], exam=[], answer=[{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}], debug=debug, readback_sink=sink)
+                    parsed_question = worksheet()["questions"][0]
+                    answer = [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
+                    read_args = (client, settings, None if extract else [parsed_question], answer, debug)
                     if invalid:
                         with self.assertRaises(ValueError):
-                            await run_baseline(client, settings, **args)
+                            await read_answers(*read_args)
                         self.assertEqual(len(calls), 1)
-                        self.assertIn("raw_output", sink["answer_reader"])
+                        self.assertIn("raw_output", debug["answer_reader"])
                         continue
-                    result, usage = await run_baseline(client, settings, **args)
+                    questions, readback, reader_usage = await read_answers(*read_args)
+                    result, usage = await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions,
+                        profile={"teacher": "private-profile"}, teacher_feedback="5 điểm", materials=[],
+                        exam=[{"type": "text", "text": "original-exam"}], readback=readback, debug=debug)
                 self.assertEqual(len(calls), 2)
                 self.assertTrue(all(call["chat_template_kwargs"]["enable_thinking"] for call in calls))
                 self.assertEqual(calls[0]["max_tokens"], ANSWER_READER_MAX_TOKENS)
@@ -90,32 +135,50 @@ class ModelCallTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("private-profile", json.dumps(calls[0]))
                 reader_content = calls[0]["messages"][1]["content"]
                 self.assertEqual([p["type"] for p in reader_content], ["text", "image_url"])
-                self.assertEqual(json.loads(reader_content[0]["text"]), [{
-                    "question_id": "q1", "text": parsed_question["text"],
-                    "diagram_description": "Hai cột phép tính", "references": [], "expected_part_ids": [""],
-                }])
+                self.assertEqual(questions, [parsed_question])
+                if not extract:
+                    self.assertEqual(json.loads(reader_content[0]["text"]), [{
+                        "question_id": "q1", "text": parsed_question["text"],
+                        "diagram_description": "Hai cột phép tính", "references": [], "expected_part_ids": [""],
+                    }])
                 schema = calls[0]["response_format"]["json_schema"]["schema"]
                 self.assertNotIn("final_answer", schema["$defs"]["ReadbackItem"]["properties"])
                 content = calls[1]["messages"][1]["content"]
-                self.assertEqual([p["type"] for p in content], ["text"])
+                self.assertEqual([p["type"] for p in content], ["text", "text"])
+                self.assertEqual(content[-1]["text"], "original-exam")
                 self.assertEqual(json.loads(content[0]["text"])["student_readback"], [written()])
-                self.assertEqual(sink["readback"], [written()])
                 self.assertEqual(debug["readback"], [written()])
                 self.assertNotIn("secret-test-key", json.dumps(debug))
-                self.assertEqual(usage["answer_reader"]["total_tokens"], 10)
+                self.assertEqual(reader_usage["total_tokens"], 10)
+                self.assertEqual(usage["total_tokens"], 10)
+
+    async def test_truncated_or_invalid_worksheet_is_not_retried(self):
+        for finish, content in (("length", ""), ("stop", "not JSON"), ("stop", '{"readback": []}')):
+            calls = []
+            def handler(request):
+                calls.append(request)
+                return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": content}}]})
+            settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test")
+            debug = {}
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                with self.assertRaises(AnswerReaderError):
+                    await read_answers(client, settings, None, [], debug)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(debug["answer_reader"]["raw_output"], content)
 
     async def test_truncated_grading_preserves_successful_readback_and_reports_stage(self):
         calls = []
         def handler(request):
             calls.append(json.loads(request.content))
             return httpx.Response(200, json={"choices": [{"finish_reason": "stop" if len(calls) == 1 else "length", "message": {
-                "content": json.dumps({"readback": [written()]}) if len(calls) == 1 else ""}}], "usage": {"completion_tokens": 8192}})
+                "content": json.dumps(worksheet()) if len(calls) == 1 else ""}}], "usage": {"completion_tokens": 8192}})
         settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test")
-        debug, sink = {}, {}
+        debug = {}
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            questions, readback, _ = await read_answers(client, settings, None, [], debug)
             with self.assertRaisesRegex(AssessmentOutputError, "Agent chấm"):
-                await run_baseline(client, settings, test_id="t1", student_id="s1", questions=[{"id": "q1", "text": "Bài 1"}], profile={}, teacher_feedback=None, materials=[], exam=[], answer=[], debug=debug, readback_sink=sink)
-        self.assertEqual(sink["readback"], [written()])
+                await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions, profile={}, teacher_feedback=None, materials=[], exam=[], readback=readback, debug=debug)
+        self.assertEqual(debug["readback"], [written()])
         self.assertEqual(debug["finish_reason"], "length")
         self.assertEqual(debug["assessment_usage"]["completion_tokens"], 8192)
 
