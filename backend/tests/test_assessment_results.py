@@ -9,6 +9,23 @@ from app.assessment_results import save_result
 
 
 class ResultStorageTests(unittest.TestCase):
+    def test_question_batch_debug_extracts_images_and_preserves_original(self):
+        record = {"debug": {
+            "question_assessments": [{"question_id": "q1", "raw_output": "grade-output", "request": {
+                "messages": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,dGVzdA=="}}]}]}}],
+            "recommendation_agent": {"raw_output": "recommendation-output", "request": {
+                "messages": [{"content": [{"type": "text", "text": "summary-context"}]}]}},
+        }}
+        original = copy.deepcopy(record)
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(save_result(record, {}, "abc", 1, Path(temp)))
+            grades = json.loads((folder / "question_assessments.json").read_text(encoding="utf-8"))
+            self.assertEqual(grades[0]["request"]["messages"][0]["content"][0]["image_url"]["url"], "input-image-001.jpg")
+            self.assertEqual((folder / "input-image-001.jpg").read_bytes(), b"test")
+            self.assertEqual(json.loads((folder / "recommendation_agent.json").read_text())["raw_output"], "recommendation-output")
+            self.assertNotIn("data:image/", (folder / "result.json").read_text())
+        self.assertEqual(record, original)
+
     def test_reader_input_images_and_raw_output_saved_separately(self):
         record = {"readback": [{"student_answer": ["90,00"]}], "debug": {"answer_reader": {
             "request": {"messages": [{"content": [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,dGVzdA=="}}]}]},
@@ -51,6 +68,13 @@ class ResultStorageTests(unittest.TestCase):
             self.assertEqual(json.loads((folder / "parsed_questions.json").read_text(encoding="utf-8")), questions)
             self.assertEqual(json.loads((folder / "readback.json").read_text(encoding="utf-8")), record["readback"])
             self.assertEqual((folder / "reader_raw_output.txt").read_text(), "worksheet-output")
+
+    def test_plan_and_learning_profile_saved_without_debug(self):
+        record = {"generation_plan": {"multiple_choice": []}, "learning_profile": {"abilities": [{"score": 2}]}}
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(save_result(record, {}, "abc", 1, Path(temp)))
+            self.assertEqual(json.loads((folder / "generation_plan.json").read_text()), record["generation_plan"])
+            self.assertEqual(json.loads((folder / "learning_profile.json").read_text()), record["learning_profile"])
 
     def test_rejects_path_traversal(self):
         with self.assertRaises(ValueError):

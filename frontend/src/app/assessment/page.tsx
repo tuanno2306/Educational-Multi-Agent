@@ -3,22 +3,22 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { API_BASE, api } from "@/lib/api";
-import { buildGeneratorGroups } from "@/lib/generator";
+import { buildGeneratorGroups, defaultPracticeConfig, questionFormats } from "@/lib/generator";
 import { AssessmentResult } from "@/components/AssessmentResult";
 import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
 import { ExerciseGenerator } from "@/components/ExerciseGenerator";
 import { MathMarkdown } from "@/components/MathMarkdown";
-import type { AssessmentData, Classroom, DocumentItem, ParsedExamQuestion, StudentProfile } from "@/lib/types";
+import type { AssessmentData, Classroom, DocumentItem, GenerationPlan, ParsedExamQuestion, PracticeConfig, StudentProfile } from "@/lib/types";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const accept = ".pdf,application/pdf";
 type PageRange = { start: string; end: string };
-type Selection = { teacherFeedback: string; answer: File | null; exam: File | null; answerPages: PageRange; examPages: PageRange };
-type Result = { saved_path?: string; save_error?: string; debug?: AssessmentDebugData | null; assessment?: AssessmentData; profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedExamQuestion[] | null };
+type Selection = { teacherFeedback: string; answer: File | null; exam: File | null; answerPages: PageRange; examPages: PageRange; practiceConfig: PracticeConfig };
+type Result = { run_id?: string; saved_path?: string; save_error?: string; debug?: AssessmentDebugData | null; assessment?: AssessmentData; profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedExamQuestion[] | null; generation_plan?: GenerationPlan | null; learning_profile: Record<string, unknown>; practice_config: PracticeConfig };
 const emptyRange = (): PageRange => ({ start: "", end: "" });
-const emptySelection = (): Selection => ({ teacherFeedback: "", answer: null, exam: null, answerPages: emptyRange(), examPages: emptyRange() });
+const emptySelection = (): Selection => ({ teacherFeedback: "", answer: null, exam: null, answerPages: emptyRange(), examPages: emptyRange(), practiceConfig: defaultPracticeConfig() });
 const rangePayload = (range: PageRange) => ({ start: range.start ? Number(range.start) : null, end: range.end ? Number(range.end) : null });
 
 function FilePicker({ label, file, range, onFile, onRange }: { label: string; file: File | null; range: PageRange; onFile: (file: File | null) => void; onRange: (range: PageRange) => void }) {
@@ -78,12 +78,13 @@ export default function AssessmentPage() {
   async function run() {
     const ids = Object.keys(selected);
     if (!ids.length || (mode === "shared" && !shared) || ids.some((id) => !selected[id].answer || (mode === "individual" && !selected[id].exam))) { setError("Chọn học sinh, đề kiểm tra và bài làm cho từng học sinh."); return; }
+    if (ids.some((id) => Object.values(selected[id].practiceConfig).some((n) => !Number.isInteger(n) || n < 0) || Object.values(selected[id].practiceConfig).reduce((sum, n) => sum + n, 0) > 100)) { setError("Số câu mỗi dạng phải là số nguyên không âm; tổng số câu mỗi đề tối đa 100."); return; }
     setError(""); setResults([]); setWarnings([]); setBusy(true);
     const controller = new AbortController();
     assessmentRequest.current = controller;
     try {
       const form = new FormData();
-      const config = { debug, classroom_id: classId, mode, retrieval_query: retrievalQuery, shared_exam_pages: rangePayload(sharedPages), students: ids.map((id) => ({ profile_id: id, teacher_feedback: selected[id].teacherFeedback, exam_pages: rangePayload(selected[id].examPages), answer_pages: rangePayload(selected[id].answerPages) })), documents: Object.entries(docPages).map(([id, pages]) => ({ id, ...rangePayload(pages) })) };
+      const config = { debug, classroom_id: classId, mode, retrieval_query: retrievalQuery, shared_exam_pages: rangePayload(sharedPages), students: ids.map((id) => ({ profile_id: id, teacher_feedback: selected[id].teacherFeedback, practice_config: selected[id].practiceConfig, exam_pages: rangePayload(selected[id].examPages), answer_pages: rangePayload(selected[id].answerPages) })), documents: Object.entries(docPages).map(([id, pages]) => ({ id, ...rangePayload(pages) })) };
       form.append("config", JSON.stringify(config));
       if (mode === "shared" && shared) form.append("shared_exam", shared);
       ids.forEach((id) => { form.append(`answer_${id}`, selected[id].answer!); if (mode === "individual") form.append(`exam_${id}`, selected[id].exam!); });
@@ -114,18 +115,31 @@ export default function AssessmentPage() {
         </div>;
       })}</div>
     </section>
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={debug} disabled={busy} onChange={(e) => setDebug(e.target.checked)} />Debug: xem input/output của agent đọc bài và agent chấm (hai lượt riêng, kể cả khi tắt Debug)</label>
+    {students.some((student) => selected[student.student_profile_id]) && <section className={panel}>
+      <h2 className="font-semibold">4. Cấu trúc đề luyện cho từng học sinh</h2>
+      <p className="mt-2 text-xs text-slate-500">Chọn số câu cho toàn bộ đề trước khi đánh giá. Đặt 0 để bỏ một dạng; tất cả bằng 0 để chỉ đánh giá bài làm. Kế hoạch được lập cùng các đề xuất sau khi chấm.</p>
+      <div className="mt-4 space-y-4">{students.filter((student) => selected[student.student_profile_id]).map((student) => {
+        const id = student.student_profile_id;
+        const config = selected[id].practiceConfig;
+        return <fieldset key={id} disabled={busy} className="rounded-xl border border-slate-200 p-4">
+          <legend className="px-1 text-sm font-semibold">{student.full_name}</legend>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{questionFormats.map(({ key, title }) => <label key={key} className="space-y-1 text-xs font-medium text-slate-600">{title}<input className={input} aria-label={`${title} cho ${student.full_name}`} type="number" min="0" max="100" step="1" value={config[key]} onChange={(event) => update(id, { practiceConfig: { ...config, [key]: Number(event.target.value) } })} /></label>)}</div>
+          <p className="mt-3 text-xs text-slate-500">Tổng: {Object.values(config).reduce((sum, count) => sum + count, 0)} câu · tối đa 100 câu/đề.</p>
+        </fieldset>;
+      })}</div>
+    </section>}
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={debug} disabled={busy} onChange={(e) => setDebug(e.target.checked)} />Debug: xem lượt đọc bài, các lượt chấm từng câu và lượt tổng hợp đề xuất</label>
     <div className="flex flex-wrap items-center gap-4"><button disabled={busy} onClick={run} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}{busy ? "Đang đánh giá…" : "Chạy đánh giá demo"}</button><span className="text-xs text-slate-500">Kết quả tự lưu vào output/assessment; cần giáo viên kiểm tra.</span></div>
-    {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cần kiểm tra đề gốc:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
+    {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cảnh báo xử lý:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
     {results.length > 0 && <section className="space-y-3">
       <h2 className="text-xl font-semibold">Kết quả tham khảo</h2>
       {results.map((r) => {
-        const gradeLevel = students.find((student) => student.student_profile_id === r.profile_id)?.grade_level;
+        const gradeLevel = typeof r.learning_profile?.grade_level === "number" ? r.learning_profile.grade_level : students.find((student) => student.student_profile_id === r.profile_id)?.grade_level;
         return <article key={r.profile_id} className={panel}>
           <h3 className="mb-3 font-semibold">{r.student_name}</h3>
           {r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}
-          {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && (
-            <ExerciseGenerator input={{ grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions) }} />
+          {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && r.generation_plan && (
+            <ExerciseGenerator input={{ assessment_run_id: r.run_id, student_profile_id: r.profile_id, grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions), learning_profile: r.learning_profile, practice_config: r.practice_config, generation_plan: r.generation_plan }} />
           )}
           {r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}
           {r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}

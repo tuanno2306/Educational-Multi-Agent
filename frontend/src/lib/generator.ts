@@ -1,4 +1,13 @@
-import type { AssessmentData, GeneratorInput, ParsedExamQuestion } from "./types";
+import type { AssessmentData, GeneratorInput, ParsedExamQuestion, PracticeConfig, QuestionType } from "./types";
+
+export const questionFormats: { key: QuestionType; title: string }[] = [
+  { key: "multiple_choice", title: "Trắc nghiệm" },
+  { key: "fill_blank", title: "Điền khuyết" },
+  { key: "short_answer", title: "Trả lời ngắn" },
+  { key: "written", title: "Tự luận" },
+];
+export const defaultPracticeConfig = (): PracticeConfig => ({ multiple_choice: 5, fill_blank: 0, short_answer: 0, written: 3 });
+export const difficultyLabels = { foundation: "Nền tảng", standard: "Cơ bản", application: "Vận dụng", advanced: "Nâng cao" };
 
 const MAX_QUERY_LENGTH = 4000;
 const separator = " - ";
@@ -43,7 +52,7 @@ export function buildGeneratorGroups(assessment: AssessmentData, questions: Pars
   }
   const incorrect = questions.filter(({ id }) => {
     const matches = assessmentsById.get(id);
-    return matches?.length === 1 && matches[0].performance.correctness === "incorrect";
+    return matches?.some((item) => item.performance.correctness === "incorrect");
   });
   const groups: GeneratorInput["groups"] = [];
   const covered = new Set<string>();

@@ -1,9 +1,18 @@
 import copy
+import asyncio
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 import httpx
+from app.agents.practice import PracticeConfig
 from app.agents.assessment_baseline import ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, AnswerReaderError, AssessmentOutputError, WorksheetOutput, answer_plan, read_answers, run_baseline, validate_assessment, validate_readback, validate_worksheet
+
+
+def wire_parts(parts):
+    return [{"text": part["text"]} if part["type"] == "text" else {
+        "inlineData": {"mimeType": "image/jpeg", "data": part["image_url"]["url"].split(",", 1)[1]}
+    } for part in parts]
 
 
 def sample():
@@ -16,7 +25,245 @@ def written(part=""):
 
 
 def worksheet():
-    return {"questions": [{"id": "q1", "text": "Bài 1: Quan sát hình và đặt tính", "diagram_description": "Hai cột phép tính", "references": []}], "readback": [written()]}
+    return {"questions": [{"id": "q1", "text": "Bài 1: Quan sát hình và đặt tính", "diagram_description": "Hai cột phép tính", "references": [], "source_pages": []}], "readback": [written()]}
+
+
+class ModelCallTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        limiter = patch("app.agents.gemini._reserve_request", new_callable=AsyncMock)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+
+    async def test_split_parts_reach_independent_grading_and_summary_unchanged(self):
+        from app.agents.exercise_generator import GeneratorGroupInput
+        split = {"questions": [
+            {"id": qid, "text": label, "diagram_description": "", "references": [], "source_pages": []}
+            for qid, label in (("q11a", "a) Tính tổng"), ("q11b", "b) Đổi đơn vị"))],
+            "readback": [{**written(label), "question_id": qid}
+                         for qid, label in (("q11a", "a"), ("q11b", "b"))]}
+        recommendation = {"target_question_ids": ["q11b"], "recommend_type": "knowledge_focus",
+                          "reason": "Đổi đơn vị sai", "recommendation": "Ôn đổi đơn vị"}
+        contexts = []
+        def handler(request):
+            payload = json.loads(request.content)
+            schema = payload["generationConfig"]["responseJsonSchema"]["title"]
+            if schema == "WorksheetOutput":
+                return self.response(split)
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
+            contexts.append(context)
+            if schema == "QuestionResult":
+                self.assertEqual(len(context["student_readback"]), 1)
+                qid = context["question"]["id"]
+                self.assertEqual(context["student_readback"][0]["question_id"], qid)
+                return self.response({"performance": {"correctness": "incorrect" if qid == "q11b" else "correct",
+                                                       "completion": "complete"}, "errors": []})
+            return self.response({"recommendations": [recommendation]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            questions, readback, _ = await read_answers(client, self.settings(), None, exam=[], answer=[], debug={})
+            result, _, _ = await run_baseline(client, self.settings(), test_id="t1", student_id="s1",
+                questions=questions, readback=readback, profile={}, teacher_feedback=None, materials={}, exam=[])
+        self.assertEqual(questions, split["questions"])
+        self.assertEqual(readback, split["readback"])
+        self.assertEqual([row["question_id"] for row in result["questions"]], ["q11a", "q11b"])
+        self.assertEqual(contexts[-1]["assessments"], result["questions"])
+        self.assertEqual(result["recommendations"], [recommendation])
+        group = GeneratorGroupInput(group_id="q11b", source_question_ids=["q11b"], query="Đổi đơn vị")
+        self.assertEqual(group.source_question_ids, ["q11b"])
+
+    async def test_summary_plans_whole_paper_in_same_low_thinking_call(self):
+        profile = {"grade_level": 5, "plain_text_profile": "private-learner-profile", "abilities": [{"score": 2}]}
+        quota = PracticeConfig(multiple_choice=2, fill_blank=1, short_answer=1, written=0)
+        slot = {"target_question_ids": ["q1"], "learning_objective": "Cộng số thập phân",
+                "difficulty": "foundation", "difficulty_reason": "Cần củng cố từng bước", "support": "Gợi ý đặt tính"}
+        plan = {kind: [slot] * count for kind, count in quota.model_dump().items()}
+        recommendation = {"target_question_ids": ["q1"], "recommend_type": "scaffolding", "reason": "Tính sai", "recommendation": "Luyện đặt tính"}
+        calls = []
+        def handler(request):
+            payload = json.loads(request.content)
+            calls.append(payload)
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
+            if payload["generationConfig"]["responseJsonSchema"]["title"] == "QuestionResult":
+                self.assertNotIn("profile", context)
+                self.assertNotIn("learning_profile", context)
+                self.assertNotIn("private-learner-profile", json.dumps(payload))
+                self.assertEqual(context["grade_level"], 5)
+                return self.response({"performance": {"correctness": "incorrect", "completion": "complete"}, "errors": []})
+            self.assertEqual(context["learning_profile"], profile)
+            self.assertEqual(context["practice_config"], quota.model_dump())
+            self.assertEqual(payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "LOW")
+            schema = payload["generationConfig"]["responseJsonSchema"]
+            schema = schema["$defs"]["GenerationPlan"]
+            self.assertTrue(all("minItems" not in schema["properties"][kind] for kind in quota.model_dump()))
+            return self.response({"recommendations": [recommendation], "generation_plan": plan})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result, _, actual_plan = await run_baseline(client, self.settings(), test_id="t1", student_id="s1",
+                questions=worksheet()["questions"], profile=profile, teacher_feedback=None, materials={}, exam=[],
+                readback=[written()], practice_config=quota)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(actual_plan, plan)
+        self.assertEqual(result["recommendations"], [recommendation])
+
+    async def test_invalid_plan_keeps_grades_and_valid_recommendations(self):
+        recommendation = {"target_question_ids": ["q1"], "recommend_type": "scaffolding", "reason": "Tính sai", "recommendation": "Luyện đặt tính"}
+        def handler(request):
+            name = json.loads(request.content)["generationConfig"]["responseJsonSchema"]["title"]
+            output = {"performance": {"correctness": "incorrect", "completion": "complete"}, "errors": []} if name == "QuestionResult" else {"recommendations": [recommendation], "generation_plan": {}}
+            return self.response(output)
+        warnings = []
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result, _, plan = await run_baseline(client, self.settings(), test_id="t1", student_id="s1",
+                questions=worksheet()["questions"], profile={}, teacher_feedback=None, materials={}, exam=[],
+                readback=[written()], practice_config=PracticeConfig(), warnings=warnings)
+        self.assertEqual(result["recommendations"], [recommendation])
+        self.assertEqual(len(result["questions"]), 1)
+        self.assertIsNone(plan)
+        self.assertEqual(len(warnings), 1)
+
+    def settings(self, concurrency=3):
+        return SimpleNamespace(gemini_base_url="https://example.test/v1", gemini_api_key="secret-test-key",
+                               assessment_model="gemini-3.5-flash-lite", assessment_concurrency=concurrency)
+
+    def response(self, output, finish="stop"):
+        return httpx.Response(200, json={"candidates": [{"finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}.get(finish, finish), "content": {"parts": [{"text": json.dumps(output)}]}}],
+                                        "usageMetadata": {"totalTokenCount": 10}})
+
+    async def test_reader_precedes_grades_and_recommendations(self):
+        for extract in (False, True):
+            calls = []
+            def handler(request):
+                self.assertEqual(request.url.path, "/v1/models/gemini-3.5-flash-lite:generateContent")
+                self.assertEqual(request.headers["x-goog-api-key"], "secret-test-key")
+                payload = json.loads(request.content)
+                calls.append(payload)
+                name = payload["generationConfig"]["responseJsonSchema"]["title"]
+                output = {
+                    "WorksheetOutput": worksheet(), "ReaderOutput": {"readback": [written()]},
+                    "QuestionResult": {"performance": sample()["questions"][0]["performance"], "errors": []},
+                    "RecommendationOutput": {"recommendations": []},
+                }[name]
+                return self.response(output)
+
+            debug = {}
+            exam = [{"type": "text", "text": "original-exam"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
+            answer = [{"type": "text", "text": "1. 9,00"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,BBBB"}}]
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                questions, readback, reader_usage = await read_answers(
+                    client, self.settings(), None if extract else worksheet()["questions"],
+                    exam=exam, answer=answer, debug=debug)
+                result, usage, plan = await run_baseline(client, self.settings(), test_id="t1", student_id="s1", questions=questions,
+                    profile={"teacher": "private-profile"}, teacher_feedback="5", materials={"q1": []},
+                    exam=exam, readback=readback, debug=debug)
+            self.assertEqual(result, sample())
+            self.assertEqual([call["generationConfig"]["thinkingConfig"]["thinkingLevel"] for call in calls], ["LOW", "MEDIUM", "LOW"])
+            self.assertEqual([call["generationConfig"]["maxOutputTokens"] for call in calls], [ANSWER_READER_MAX_TOKENS, ASSESSMENT_MAX_TOKENS, ASSESSMENT_MAX_TOKENS])
+            self.assertEqual(calls[0]["contents"][0]["parts"][1:], wire_parts([
+                {"type": "text", "text": "Tệp PDF đề kiểm tra:"}, *exam,
+                {"type": "text", "text": "Tệp PDF bài làm học sinh:"}, *answer]))
+            self.assertNotIn("private-profile", json.dumps(calls[0]))
+            self.assertNotIn("private-profile", json.dumps(calls[1]))
+            self.assertEqual(json.loads(calls[2]["contents"][0]["parts"][0]["text"])["learning_profile"], {"teacher": "private-profile"})
+            self.assertNotIn("secret-test-key", json.dumps(debug))
+            context = json.loads(calls[1]["contents"][0]["parts"][0]["text"])
+            self.assertEqual(context["student_readback"], [written()])
+            self.assertEqual(calls[1]["contents"][0]["parts"][1:], wire_parts(exam))
+            self.assertEqual(len(debug["question_assessments"]), 1)
+            self.assertEqual(reader_usage["total_tokens"], 10)
+            self.assertEqual(usage["questions"][0]["usage"]["total_tokens"], 10)
+            self.assertEqual(usage["recommendations"]["total_tokens"], 10)
+
+    async def test_reader_invalid_or_truncated_output_does_not_start_grading(self):
+        for finish, content in (("length", ""), ("stop", "invalid JSON"), ("content_filter", "")):
+            calls = []
+            def handler(request):
+                calls.append(request)
+                return httpx.Response(200, json={"candidates": [{"finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}.get(finish, finish), "content": {"parts": [{"text": content}]}}]})
+            debug = {}
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                with self.assertRaises(AnswerReaderError):
+                    await read_answers(client, self.settings(), None, exam=[], answer=[], debug=debug)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(debug["answer_reader"]["raw_output"], content)
+
+    async def test_question_concurrency_context_isolation_order_and_grouping(self):
+        active = peak = completed = 0
+        calls = []
+        questions = [{"id": f"q{i}", "text": f"Bài {i}", "diagram_description": "", "references": [], "source_pages": [i]} for i in range(1, 6)]
+        readback = [{**written(), "question_id": question["id"]} for question in questions]
+        materials = {q["id"]: [{"type": "text", "text": "material-" + q["id"]}] for q in questions}
+        exam = [part for i in range(1, 6) for part in (
+            {"type": "text", "text": f"Đề — trang {i}:"}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,aW1hZ2U{i}"}})]
+
+        async def handler(request):
+            nonlocal active, peak, completed
+            payload = json.loads(request.content)
+            calls.append(payload)
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
+            if payload["generationConfig"]["responseJsonSchema"]["title"] == "RecommendationOutput":
+                self.assertEqual(completed, 5)
+                self.assertEqual([q["question_id"] for q in context["assessments"]], [q["id"] for q in questions])
+                return self.response({"recommendations": [{"target_question_ids": ["q1", "q3"], "recommend_type": "knowledge_focus",
+                    "reason": "Cùng lỗi", "recommendation": "Luyện cùng dạng"}]})
+            q = context["question"]
+            index = int(q["id"][1:])
+            self.assertEqual([r["question_id"] for r in context["student_readback"]], [q["id"]])
+            self.assertEqual(payload["contents"][0]["parts"][1:], wire_parts([*materials[q["id"]], *exam[(index - 1) * 2:index * 2]]))
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(.004 * (6 - index))
+            active -= 1
+            completed += 1
+            return self.response({"performance": {"correctness": "incorrect", "completion": "complete"}, "errors": []})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result, _, _ = await run_baseline(client, self.settings(concurrency=5), test_id="t1", student_id="s1",
+                questions=questions, readback=readback, profile={}, teacher_feedback=None, materials=materials, exam=exam)
+        self.assertEqual(peak, 5)
+        self.assertEqual([q["question_id"] for q in result["questions"]], [q["id"] for q in questions])
+        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1", "q3"])
+        self.assertEqual(len(calls), 6)
+
+    async def test_partial_grading_and_summary_failure_preserve_completed_questions(self):
+        def handler(request):
+            payload = json.loads(request.content)
+            if payload["generationConfig"]["responseJsonSchema"]["title"] == "RecommendationOutput":
+                return self.response({}, "length")
+            question = json.loads(payload["contents"][0]["parts"][0]["text"])["question"]
+            if question["id"] == "q2":
+                return self.response({}, "length")
+            return self.response({"performance": {"correctness": "incorrect", "completion": "complete"}, "errors": []})
+        warnings = []
+        debug = {}
+        questions = [*worksheet()["questions"], {**worksheet()["questions"][0], "id": "q2"}]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            result, _, _ = await run_baseline(client, self.settings(), test_id="t1", student_id="s1",
+                questions=questions, readback=[written(), {**written(), "question_id": "q2"}], profile={},
+                teacher_feedback=None, materials={}, exam=[], warnings=warnings, debug=debug)
+        self.assertEqual([q["question_id"] for q in result["questions"]], ["q1"])
+        self.assertEqual(result["recommendations"], [])
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(debug["question_assessments"][1]["error"])
+        self.assertTrue(debug["recommendation_agent"]["error"])
+
+    async def test_cancellation_cancels_every_active_question_request(self):
+        active = 0
+        entered = asyncio.Event()
+        async def handler(request):
+            nonlocal active
+            active += 1
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                active -= 1
+        questions = [{**worksheet()["questions"][0], "id": f"q{i}"} for i in range(1, 7)]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            task = asyncio.create_task(run_baseline(client, self.settings(), test_id="t1", student_id="s1",
+                questions=questions, readback=[], profile={}, teacher_feedback=None, materials={}, exam=[]))
+            await entered.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(active, 0)
 
 
 class ContractTests(unittest.TestCase):
@@ -32,7 +279,7 @@ class ContractTests(unittest.TestCase):
                 payload = {**sample(), "questions": rows}
                 self.assertEqual(validate_assessment(payload, "t1", "s1", ["q1"]), payload)
 
-    def test_recommendation_part_references_collapse_to_the_verified_parent(self):
+    def test_recommendation_part_references_are_preserved(self):
         payload = sample()
         payload["recommendations"] = [{
             "target_question_ids": ["q1a", "q1b"], "recommend_type": "knowledge_focus",
@@ -43,43 +290,26 @@ class ContractTests(unittest.TestCase):
             answer_plan([{"id": "q1", "text": "Bài 1: a) chia b) thử lại"}]),
         )
         result = validate_assessment(payload, "t1", "s1", ["q1"], readback=readback)
-        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1"])
+        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1a", "q1b"])
         payload["recommendations"][0]["target_question_ids"] = ["q1a", "q1c"]
         result = validate_assessment(payload, "t1", "s1", ["q1"], readback=readback)
-        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1", "q1c"])
+        self.assertEqual(result["recommendations"][0]["target_question_ids"], ["q1a", "q1c"])
 
-    def test_assessment_combines_complete_part_results_into_the_parent_question(self):
+    def test_assessment_does_not_combine_or_rewrite_split_part_results(self):
         payload = sample()
-        error = {"error_type": "Lỗi chuyển đổi đơn vị", "description": "Sai hệ số đổi.",
-                 "possible_cause": None, "evidence": "1 ha = 100 m²", "severity": "medium"}
         payload["questions"] = [
-            {"question_id": "q1a", "performance": {"correctness": "correct", "completion": "complete"}, "errors": []},
-            {"question_id": "q1b", "performance": {"correctness": "incorrect", "completion": "complete"}, "errors": [error]},
-            {"question_id": "q1c", "performance": {"correctness": "unknown", "completion": "not_attempted"}, "errors": []},
-            {**sample()["questions"][0], "question_id": "q2"},
-        ]
-        readback = [written("a"), written("b"), written("c"), {**written(), "question_id": "q2"}]
-        result = validate_assessment(payload, "t1", "s1", ["q1", "q2"], readback=readback)
-        self.assertEqual(result["questions"], [
-            {"question_id": "q1", "performance": {"correctness": "partially_correct", "completion": "incomplete"}, "errors": [error]},
-            payload["questions"][3],
-        ])
+            {**sample()["questions"][0], "question_id": qid}
+            for qid in ("q1a", "q1b", "q1b", "q2")]
+        readback = [written("a"), written("b")]
+        self.assertEqual(validate_assessment(payload, "t1", "s1", ["q1", "q2"], readback=readback), payload)
 
-        extra = {**payload["questions"][2], "question_id": "q1d"}
-        with_extra = {**payload, "questions": [*payload["questions"], extra]}
-        self.assertEqual(validate_assessment(with_extra, "t1", "s1", ["q1", "q2"], readback=readback)["questions"],
-                         [*result["questions"], extra])
-        for replacement in ([], [extra], [sample()["questions"][0]], [payload["questions"][0], payload["questions"][2]]):
-            with self.subTest(replacement=replacement):
-                partial = {**payload, "questions": [*payload["questions"][:2], *replacement, payload["questions"][3]]}
-                self.assertEqual(validate_assessment(partial, "t1", "s1", ["q1", "q2"], readback=readback), partial)
-
-    def test_plan_requires_all_subparts(self):
+    def test_readback_is_not_compared_with_regex_inferred_subparts(self):
         plan = answer_plan([{"id": "q1", "text": "Bài 1: a) cộng b) trừ c) nhân d) chia"}])
-        self.assertEqual(plan[0]["expected_part_ids"], ["a", "b", "c", "d"])
-        with self.assertRaises(ValueError):
-            validate_readback({"readback": [written("d")]}, plan)
-        self.assertEqual(len(validate_readback({"readback": [written(x) for x in "abcd"]}, plan)), 4)
+        self.assertNotIn("expected_part_ids", plan[0])
+        for rows in ([], [written("d")], [written("a"), written("a")],
+                     [{**written("b"), "question_id": "q9b"}]):
+            with self.subTest(rows=rows):
+                self.assertEqual(validate_readback({"readback": rows}, plan), rows)
 
     def test_written_transcript_is_preserved_without_a_separate_final_answer(self):
         plan = answer_plan([{"id": "q1", "text": "Bài 1"}])
@@ -101,7 +331,7 @@ class ContractTests(unittest.TestCase):
         payload["questions"][0]["text"] = "Câu 1: Chọn đáp án\n" + "\n".join(options)
         payload["readback"][0].update(question_type="multiple_choice", question_text="Chọn đáp án", options=options,
                                       selection_mark="khoanh B", student_selection="B. 4", student_answer=["B. 4"])
-        payload["questions"].append({"id": "q2", "text": "Bài 2: a) Tính b) Thử lại", "diagram_description": "", "references": ["q1"]})
+        payload["questions"].append({"id": "q2", "text": "Bài 2: a) Tính b) Thử lại", "diagram_description": "", "references": ["q1"], "source_pages": []})
         payload["readback"].extend([
             {**written("a"), "question_id": "q2", "student_answer": ["3,75", "× 2,4"], "answer_completion": "incomplete"},
             {**written("b"), "question_id": "q2", "student_answer": [], "reading_status": "blank", "answer_completion": "not_attempted"},
@@ -113,134 +343,28 @@ class ContractTests(unittest.TestCase):
         unclear["readback"][0].update(selection_mark=None, student_selection=None, student_answer=[], reading_status="unclear", answer_completion="unknown")
         self.assertEqual(validate_worksheet(unclear)[1], unclear["readback"])
 
-    def test_worksheet_rejects_invalid_ids_references_and_missing_parts(self):
+    def test_worksheet_keeps_split_missing_duplicate_and_out_of_order_parts(self):
         changes = (
             lambda p: p["questions"][0].update(id="q2"),
             lambda p: p["questions"].append(copy.deepcopy(p["questions"][0])),
             lambda p: p["questions"][0].update(references=["q3"]),
             lambda p: p["questions"][0].update(text="a) Tính"),
-            lambda p: p["questions"][0].update(text=" "),
             lambda p: p["questions"][0].update(text="Bài 1: a) Tính b) Thử lại"),
             lambda p: p["readback"].append(copy.deepcopy(p["readback"][0])),
-            lambda p: p.update(extra="invalid"),
+            lambda p: p["questions"][0].update(id="q11a"),
         )
         for change in changes:
             payload = worksheet()
             change(payload)
-            with self.subTest(payload=payload), self.assertRaises(ValueError):
-                validate_worksheet(payload)
+            with self.subTest(payload=payload):
+                questions, readback = validate_worksheet(payload)
+                self.assertEqual(questions, payload["questions"])
+                self.assertEqual(readback, payload["readback"])
+        with self.assertRaises(ValueError):
+            validate_worksheet({**worksheet(), "extra": "invalid"})
 
 
-class ModelCallTests(unittest.IsolatedAsyncioTestCase):
-    async def test_reader_precedes_grader_and_owns_readback(self):
-        for extract, invalid in ((False, False), (True, False), (False, True), (True, True)):
-            with self.subTest(extract=extract, invalid=invalid):
-                calls = []
-                def handler(request):
-                    self.assertEqual(request.url.path, "/v1beta/models/gemini-3.5-flash-lite:generateContent")
-                    self.assertEqual(request.headers["x-goog-api-key"], "secret-test-key")
-                    self.assertNotIn("Authorization", request.headers)
-                    payload = json.loads(request.content); calls.append(payload)
-                    output = {"readback": [written(part="b" if invalid else "")]} if len(calls) == 1 else sample()
-                    if len(calls) == 1 and extract:
-                        output["questions"] = worksheet()["questions"]
-                    return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [
-                        {"text": "internal reasoning", "thought": True}, {"text": json.dumps(output)},
-                    ]}}], "usageMetadata": {"totalTokenCount": 10, "thoughtsTokenCount": 3}})
-                settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="secret-test-key", gemini_model="gemini-3.5-flash-lite")
-                debug = {}
-                async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-                    parsed_question = worksheet()["questions"][0]
-                    exam = [{"type": "text", "text": "original-exam"},
-                            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]
-                    answer = [{"type": "text", "text": "1. 9,00"},
-                              {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,BBBB"}}]
-                    read_args = (client, settings, None if extract else [parsed_question])
-                    if invalid:
-                        with self.assertRaises(ValueError):
-                            await read_answers(*read_args, exam=exam, answer=answer, debug=debug)
-                        self.assertEqual(len(calls), 1)
-                        self.assertIn("raw_output", debug["answer_reader"])
-                        continue
-                    questions, readback, reader_usage = await read_answers(*read_args, exam=exam, answer=answer, debug=debug)
-                    result, usage = await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions,
-                        profile={"teacher": "private-profile"}, teacher_feedback="5 điểm", materials=[],
-                        exam=[{"type": "text", "text": "original-exam"}], readback=readback, debug=debug)
-                self.assertEqual(len(calls), 2)
-                reader_config, grade_config = [call["generationConfig"] for call in calls]
-                self.assertEqual(reader_config["thinkingConfig"], {"thinkingLevel": "LOW"})
-                self.assertEqual(grade_config["thinkingConfig"], {"thinkingLevel": "MEDIUM"})
-                self.assertEqual(reader_config["maxOutputTokens"], ANSWER_READER_MAX_TOKENS)
-                self.assertEqual(grade_config["maxOutputTokens"], ASSESSMENT_MAX_TOKENS)
-                self.assertNotIn("temperature", reader_config)
-                self.assertEqual(reader_config["responseMimeType"], "application/json")
-                self.assertEqual(result, sample())
-                self.assertNotIn("private-profile", json.dumps(calls[0]))
-                reader_content = calls[0]["contents"][0]["parts"]
-                self.assertEqual(reader_content[1:], [
-                    {"text": "Tệp PDF đề kiểm tra:"}, {"text": "original-exam"},
-                    {"inlineData": {"mimeType": "image/jpeg", "data": "AAAA"}},
-                    {"text": "Tệp PDF bài làm học sinh:"}, {"text": "1. 9,00"},
-                    {"inlineData": {"mimeType": "image/jpeg", "data": "BBBB"}},
-                ])
-                self.assertEqual(questions, [parsed_question])
-                if not extract:
-                    self.assertEqual(json.loads(reader_content[0]["text"]), [{
-                        "question_id": "q1", "text": parsed_question["text"],
-                        "diagram_description": "Hai cột phép tính", "references": [], "expected_part_ids": [""],
-                    }])
-                schema = reader_config["responseJsonSchema"]
-                self.assertNotIn("final_answer", schema["$defs"]["ReadbackItem"]["properties"])
-                if extract:
-                    question_schema = schema["properties"]["questions"]
-                    self.assertEqual(question_schema["items"], {"$ref": "#/$defs/ParsedQuestion"})
-                    self.assertNotIn("minItems", question_schema)
-                    self.assertNotIn("maxItems", question_schema)
-                    self.assertEqual(WorksheetOutput.model_json_schema()["properties"]["questions"]["maxItems"], 100)
-                content = calls[1]["contents"][0]["parts"]
-                self.assertTrue(all(set(part) == {"text"} for part in content))
-                self.assertEqual(content[-1]["text"], "original-exam")
-                self.assertEqual(json.loads(content[0]["text"])["student_readback"], [written()])
-                self.assertEqual(debug["readback"], [written()])
-                self.assertNotIn("secret-test-key", json.dumps(debug))
-                self.assertEqual(reader_usage["total_tokens"], 10)
-                self.assertEqual(reader_usage["reasoning_tokens"], 3)
-                self.assertEqual(usage["total_tokens"], 10)
 
-    async def test_truncated_or_invalid_worksheet_is_not_retried(self):
-        for finish, content in (("MAX_TOKENS", ""), ("STOP", "not JSON"), ("STOP", '{"readback": []}'), ("SAFETY", "")):
-            calls = []
-            def handler(request):
-                calls.append(request)
-                result = {"promptFeedback": {"blockReason": finish}} if finish == "SAFETY" else {
-                    "candidates": [{"finishReason": finish, "content": {"parts": [{"text": content}]}}],
-                }
-                return httpx.Response(200, json=result)
-            settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="test", gemini_model="test")
-            debug = {}
-            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-                with self.assertRaises(AnswerReaderError):
-                    await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
-            self.assertEqual(len(calls), 1)
-            self.assertEqual(debug["answer_reader"]["raw_output"], content)
-            self.assertEqual(debug["answer_reader"]["finish_reason"], finish)
-
-    async def test_truncated_grading_preserves_successful_readback_and_reports_stage(self):
-        calls = []
-        def handler(request):
-            calls.append(json.loads(request.content))
-            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP" if len(calls) == 1 else "MAX_TOKENS",
-                "content": {"parts": [{"text": json.dumps(worksheet()) if len(calls) == 1 else ""}]}}],
-                "usageMetadata": {"candidatesTokenCount": 8192}})
-        settings = SimpleNamespace(gemini_base_url="https://example.test/v1beta", gemini_api_key="test", gemini_model="test")
-        debug = {}
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            questions, readback, _ = await read_answers(client, settings, None, exam=[], answer=[], debug=debug)
-            with self.assertRaisesRegex(AssessmentOutputError, "Agent chấm"):
-                await run_baseline(client, settings, test_id="t1", student_id="s1", questions=questions, profile={}, teacher_feedback=None, materials=[], exam=[], readback=readback, debug=debug)
-        self.assertEqual(debug["readback"], [written()])
-        self.assertEqual(debug["finish_reason"], "MAX_TOKENS")
-        self.assertEqual(debug["assessment_usage"]["completion_tokens"], 8192)
 
 
 if __name__ == "__main__":

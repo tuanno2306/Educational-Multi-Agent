@@ -5,22 +5,27 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import close_pool, init_pool
+from app.observability import RequestTimingMiddleware, configure_logging, event, log_step
 from app.routers import assessment, classrooms, generator, health, materials, vectors
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
-        init_pool()
-    except Exception:
+        with log_step("database.initialize"):
+            init_pool()
+    except Exception as exc:
         # Cho phép app khởi động để /api/health báo rõ trạng thái DB
-        pass
+        event("database.unavailable", error_type=type(exc).__name__)
     yield
     close_pool()
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    configure_logging(settings.log_level)
+    event("app.config", provider="gemini", model=settings.assessment_model, assessment_concurrency=settings.assessment_concurrency,
+          generator_concurrency=settings.generator_concurrency, embedding_model=settings.embedding_model)
     app = FastAPI(
         title="Educational Multi-Agent API (Assessment demo)",
         version="1.0.0",
@@ -34,6 +39,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(RequestTimingMiddleware)
 
     app.include_router(health.router)
     app.include_router(classrooms.router)

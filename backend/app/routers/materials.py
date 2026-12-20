@@ -17,7 +17,7 @@ from app import material_jobs
 
 router = APIRouter(prefix="/api", tags=["materials"])
 _material_queue = ThreadPoolExecutor(max_workers=2, thread_name_prefix="materials")
-logger = logging.getLogger("uvicorn.error")
+logger = logging.getLogger("eduagent")
 
 
 @router.post("/material-jobs", status_code=202)
@@ -117,7 +117,7 @@ def list_documents(grade_level: int | None = None, library: DocumentLibrary = "m
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             f"""
-            SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count, i.collection_name
+            SELECT d.*, i.status AS index_status, i.error_message AS index_error, i.chunk_count, i.collection_name, i.embedding_model
             FROM public.documents d LEFT JOIN public.document_indexes i ON i.document_id = d.id
             WHERE {' AND '.join(filters)}
             ORDER BY d.created_at DESC
@@ -125,11 +125,11 @@ def list_documents(grade_level: int | None = None, library: DocumentLibrary = "m
             params,
         )
         items = cur.fetchall()
-    if library == "reference_exams":
-        expected_collection = document_collection(get_settings(), library)
-        for item in items:
-            if item["index_status"] == "ready" and item["collection_name"] != expected_collection:
-                item.update(index_status="needs_reindex", index_error="Lập chỉ mục lại để chuyển bộ đề sang kho riêng.")
+    settings = get_settings()
+    expected_collection = document_collection(settings, library)
+    for item in items:
+        if item["index_status"] == "ready" and (item["collection_name"] != expected_collection or item.get("embedding_model") != settings.embedding_model):
+            item.update(index_status="needs_reindex", index_error="Lập chỉ mục lại bằng model embedding hiện tại.")
     return {"items": items}
 
 
@@ -176,7 +176,7 @@ def create_document(payload: DocumentCreate, background_tasks: BackgroundTasks):
             ),
         )
         row = cur.fetchone()
-        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model) VALUES (%s, 'pending', %s, %s)", (row["id"], collection, settings.nvidia_embedding_model))
+        cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model) VALUES (%s, 'pending', %s, %s)", (row["id"], collection, settings.embedding_model))
         conn.commit()
     background_tasks.add_task(_enqueue_document, row["id"])
     return {**row, "index_status": "pending", "index_error": None, "chunk_count": 0}
@@ -194,10 +194,10 @@ def retry_index(document_id: UUID, background_tasks: BackgroundTasks):
         cur.execute(
             """
             UPDATE public.document_indexes SET status='pending', error_message=NULL, updated_at=now()
-            WHERE document_id=%s AND (status='failed' OR (%s AND status='ready' AND collection_name<>%s))
+            WHERE document_id=%s AND (status='failed' OR (status='ready' AND (collection_name<>%s OR embedding_model<>%s)))
             RETURNING document_id
             """,
-            (document_id, library == "reference_exams", collection),
+            (document_id, collection, get_settings().embedding_model),
         )
         if not cur.fetchone():
             raise HTTPException(409, "Học liệu không tồn tại hoặc không ở trạng thái cần thử lại")
@@ -218,7 +218,8 @@ def delete_document(document_id: UUID):
         collection = document_collection(get_settings(), (document["metadata"] or {}).get("library"))
         try:
             names = {item["name"] for item in qdrant_request("GET", "/collections")["result"]["collections"]}
-            for name in dict.fromkeys((collection, document["collection_name"])):
+            archived = (document["metadata"] or {}).get("previous_vector_collections", [])
+            for name in dict.fromkeys((collection, document["collection_name"], *archived)):
                 if name in names:
                     delete_document_points(name, str(document_id))
             cur.execute("SELECT COUNT(*) AS count FROM public.documents WHERE storage_path=%s AND id<>%s", (document["storage_path"], document_id))

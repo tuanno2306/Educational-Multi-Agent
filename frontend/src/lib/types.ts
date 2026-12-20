@@ -89,7 +89,12 @@ export interface AssessmentData {
 }
 
 export interface GeneratorInput {
+  assessment_run_id?: string;
+  student_profile_id?: string;
   grade_level: number;
+  learning_profile: Record<string, unknown>;
+  practice_config: PracticeConfig;
+  generation_plan: GenerationPlan;
   groups: {
     group_id: string;
     source_question_ids: string[];
@@ -99,30 +104,37 @@ export interface GeneratorInput {
   }[];
 }
 
-interface GeneratedExercise {
+export type QuestionType = "multiple_choice" | "fill_blank" | "short_answer" | "written";
+export type PracticeConfig = Record<QuestionType, number>;
+export interface PlannedExercise {
+  target_question_ids: string[];
+  learning_objective: string;
+  difficulty: "foundation" | "standard" | "application" | "advanced";
+  difficulty_reason: string;
+  support: string;
+}
+export type GenerationPlan = Record<QuestionType, PlannedExercise[]>;
+
+interface GeneratedExercise extends Omit<PlannedExercise, "target_question_ids"> {
   question: string;
   hints: string[];
   answer: string;
   solution: string;
+  source_question_ids: string[];
+  options?: Record<OptionLabel, string>;
 }
 
 type OptionLabel = "A" | "B" | "C" | "D";
 
-interface GeneratedMultipleChoice extends GeneratedExercise {
-  options: Record<OptionLabel, string>;
-  answer: OptionLabel;
-}
-
 export interface GeneratorResult {
-  groups: {
-    group_id: string;
-    source_question_ids: string[];
-    recommendation: string;
+  sections: {
+    question_type: QuestionType;
     reference_count: number;
-    multiple_choice: GeneratedMultipleChoice[];
-    written: GeneratedExercise[];
+    exercises: GeneratedExercise[];
   }[];
   warnings: string[];
+  complete: boolean;
+  counts?: PracticeConfig;
 }
 
 export interface HealthStatus {
@@ -131,6 +143,6 @@ export interface HealthStatus {
     supabase_db: { ok: boolean; message: string };
     storage: { ok: boolean; message: string };
     gemini: { ok: boolean; model: string; base_url: string; message: string };
-    nvidia_nim: { ok: boolean; model: string; base_url: string; message: string };
+    embeddings: { ok: boolean; provider: string; model: string; dimensions: number; base_url: string; message: string };
   };
 }

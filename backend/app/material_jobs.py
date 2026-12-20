@@ -1,25 +1,25 @@
 """Temporary, process-local ingestion jobs for the materials page."""
-import io
 import logging
 import threading
 import uuid
+import time
+from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from PIL import Image
 from psycopg.types.json import Jsonb
 
+from app.observability import bind_log_context, event, log_step
 from app.config import get_settings
 from app.db import get_conn
-from app.document_layout import parse_pdf
-from app.multimodal import _image_part
+from app.document_layout import LAYOUT_VERSION, parse_pdf
 from app.storage import storage_service
 from app.routers.vectors import (
-    _docling_worker, _embedding_lock, _embedding_batches, _embedding_with_retry,
+    _parser_worker, _embedding_lock, _embedding_batches, _embed_passages, _build_node_points,
     delete_document_points, document_collection, ensure_materials_collection, qdrant_request,
 )
 
-logger = logging.getLogger("uvicorn.error")
+logger = logging.getLogger("eduagent")
 _jobs = {}
 _lock = threading.RLock()
 _workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="material-staging")
@@ -31,7 +31,7 @@ class Cancelled(Exception):
 
 def start(data, payload, file_info):
     job_id = uuid.uuid4()
-    job = {"id": str(job_id), "status": "pending", "message": "Đang chờ xử lý", "cancel": threading.Event(), "done": threading.Event()}
+    job = {"id": str(job_id), "status": "pending", "message": "Đang chờ xử lý", "cancel": threading.Event(), "done": threading.Event(), "queued_at": time.monotonic()}
     with _lock:
         _jobs[str(job_id)] = job
     future = _workers.submit(_run, job, data, payload, file_info)
@@ -110,6 +110,14 @@ def _retry_cleanup(job):
 
 
 def _run(job, data, payload, file_info):
+    with bind_log_context(job_id=job["id"]), log_step("ingestion.total", bytes=len(data),
+            queue_seconds=round(time.monotonic() - job.get("queued_at", time.monotonic()), 3)) as metrics:
+        _run_impl(job, data, payload, file_info)
+        metrics.update(job_status=job["status"], collection=job.get("collection_name"))
+        metrics["status"] = "ok" if job["status"] == "ready" else job["status"]
+
+
+def _run_impl(job, data, payload, file_info):
     document_id = uuid.UUID(job["id"])
     key = f"documents/{document_id}.pdf"
     settings = get_settings()
@@ -117,53 +125,51 @@ def _run(job, data, payload, file_info):
         _check(job)
         collection = document_collection(settings, payload.metadata.get("library"))
         job["collection_name"] = collection
-        nodes, page_count, warning = _docling_worker.submit(parse_pdf, data, document_id, lambda msg: _progress(job, msg)).result()
+        queued_at = time.monotonic()
+        context = copy_context()
+        def parse():
+            event("ingestion.parser.dequeued", queue_seconds=round(time.monotonic() - queued_at, 3))
+            return parse_pdf(data, document_id, lambda msg: _progress(job, msg))
+        with log_step("ingestion.parser.queue_and_parse"):
+            nodes, page_count, warning = _parser_worker.submit(context.run, parse).result()
+        event("ingestion.parsed", pages=page_count, nodes=len(nodes), warning=bool(warning))
         _progress(job, "Đang chờ tạo embedding")
         note = (payload.extracted_text or "").strip()
         if note:
             nodes += [{"node_id": str(uuid.uuid5(document_id, f"note:{n}")), "modality": "manual_text", "page": None, "text": note[start:start + 1200]} for n, start in enumerate(range(0, len(note), 1200))]
         now = datetime.now(timezone.utc)
-        base = {"document_id": str(document_id), "title": payload.title, "doc_type": payload.doc_type, "grade_level": payload.grade_level, "topic_name": payload.topic_name, "storage_path": key, "document_created_at": now.isoformat(), "filename": file_info.get("filename"), "file_kind": "pdf", "page_count": page_count, "embedding_model": settings.nvidia_embedding_model, "layout_version": "layout-v1"}
-        points = []
+        base = {"document_id": str(document_id), "title": payload.title, "doc_type": payload.doc_type, "grade_level": payload.grade_level, "topic_name": payload.topic_name, "storage_path": key, "document_created_at": now.isoformat(), "filename": file_info.get("filename"), "file_kind": "pdf", "page_count": page_count, "embedding_model": settings.embedding_model, "layout_version": LAYOUT_VERSION}
+        vectors_by_id = {}
+        embedding_queued = time.monotonic()
         with _embedding_lock:
+            event("ingestion.embedding.dequeued", queue_seconds=round(time.monotonic() - embedding_queued, 3))
             for kind, offset, total, batch in _embedding_batches(nodes):
                 _progress(job, f"Đang tạo embedding {kind} {offset + 1}–{offset + len(batch)}/{total}")
-                inputs = []
-                for node in batch:
-                    if "image_bytes" in node:
-                        with Image.open(io.BytesIO(node["image_bytes"])) as image:
-                            inputs.append(_image_part(image)["image_url"]["url"])
-                    else:
-                        inputs.append(node["text"])
-                vectors = _embedding_with_retry(inputs)
+                vectors = _embed_passages([node["text"] for node in batch])
                 _check(job)
-                for node, vector in zip(batch, vectors):
-                    metadata = {**base, **{k: v for k, v in node.items() if k not in ("node_id", "image_bytes")}}
-                    if "image_bytes" in node:
-                        metadata["image_path"] = f"materials/{document_id}/regions/{node['node_id']}.png"
-                    points.append({"id": node["node_id"], "vector": vector, "payload": metadata})
+                vectors_by_id.update((node["node_id"], vector) for node, vector in zip(batch, vectors, strict=True))
+        points = _build_node_points(nodes, base, vectors_by_id)
 
         _progress(job, "Đang lưu học liệu đã xử lý")
         ensure_materials_collection(collection)
         _check(job)
         job["stored"] = True  # cleanup is needed even if an upload fails partway through
-        storage_service.put_object_bytes(key, data, "application/pdf")
-        for node in nodes:
-            if "image_bytes" in node:
+        with log_step("ingestion.storage", objects=1):
+            storage_service.put_object_bytes(key, data, "application/pdf")
+        with log_step("ingestion.qdrant.upsert", points=len(points), collection=collection):
+            for offset in range(0, len(points), 64):
                 _check(job)
-                storage_service.put_object_bytes(f"materials/{document_id}/regions/{node['node_id']}.png", node["image_bytes"], "image/png")
-        for offset in range(0, len(points), 64):
-            _check(job)
-            job["vectors_written"] = True
-            qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
+                job["vectors_written"] = True
+                qdrant_request("PUT", f"/collections/{collection}/points?wait=true", json={"points": points[offset:offset + 64]})
         # Coordinate the final publish with cancellation: never publish after a confirmed cancel.
         with _lock:
             _check(job)
-            with get_conn() as conn, conn.cursor() as cur:
-                metadata = {**payload.metadata, "file_info": file_info}
-                cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb(metadata), now))
-                cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, collection, settings.nvidia_embedding_model, len(points), warning))
-                conn.commit()
+            with log_step("ingestion.database.publish"):
+                with get_conn() as conn, conn.cursor() as cur:
+                    metadata = {**payload.metadata, "file_info": file_info}
+                    cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb(metadata), now))
+                    cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, collection, settings.embedding_model, len(points), warning))
+                    conn.commit()
             job.update(status="ready", message="Đã xử lý xong")
     except Exception as exc:
         failures = _cleanup(job)

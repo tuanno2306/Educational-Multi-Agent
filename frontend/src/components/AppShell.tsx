@@ -32,16 +32,16 @@ const NAV_MAIN = [
     icon: BookOpen,
   },
   {
-    href: "/assessment",
-    label: "Đánh giá bài làm",
-    desc: "Đề, bài làm và hồ sơ năng lực",
-    icon: Cpu,
-  },
-  {
     href: "/reference-exams",
     label: "Kho đề tham khảo",
     desc: "Nguồn gợi ý cho bài tập mới",
     icon: Files,
+  },
+  {
+    href: "/assessment",
+    label: "Đánh giá bài làm",
+    desc: "Đề, bài làm và hồ sơ năng lực",
+    icon: Cpu,
   },
 ];
 

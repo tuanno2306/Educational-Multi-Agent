@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="EduAgent Studio: demo Assessment, Generator và hai kho RAG cho bài luyện Toán phân hóa.">
+<title>EduAgent Studio · Dạy học phân hóa</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf5;
+  --desk: #e9e8e2;
+  --ink: #171c35;
+  --muted: #525a70;
+  --line: #d8dae4;
+  --blue: #3041c6;
+  --blue-soft: #edf0ff;
+  --green: #d9f486;
+  --green-soft: #eef5d9;
+  --future: #f5e8da;
+  --future-ink: #7e4824;
+  --dark: #171c35;
+  --dark-line: #3b4363;
+  --width: 1440px;
+  --height: 810px;
+  --scale: 1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 20px/1.45 "Segoe UI", Arial, sans-serif; }
+h1, h2, h3, p, figure, dl, dd { margin: 0; }
+h1, h2, h3 { line-height: 1.14; font-weight: 720; }
+h1 { max-width: 770px; font-size: 82px; letter-spacing: -.065em; }
+h2 { font-size: 55px; letter-spacing: -.045em; text-wrap: balance; }
+h3 { font-size: 29px; letter-spacing: -.025em; }
+p, li, dd { overflow-wrap: anywhere; }
+a { color: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+:focus-visible { outline: 3px solid #6576ff; outline-offset: 5px; }
+code, pre, .mono { font-family: Consolas, "Liberation Mono", monospace; }
+code { font-size: .86em; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 19px/1.5 Consolas, "Liberation Mono", monospace; }
+
+.stage { padding: 18px 0 72px; }
+.deck { width: var(--width); margin-inline: auto; }
+.slide {
+  display: flex; flex-direction: column; min-height: var(--height); padding: 40px 66px 47px;
+  background: var(--paper); margin-bottom: 18px; color: var(--ink);
+}
+.js .stage { position: fixed; inset: 0 0 65px; display: grid; place-items: center; padding: 0; }
+.js .deck { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%) scale(var(--scale)); }
+.js .slide { height: var(--height); margin: 0; border-radius: 18px; box-shadow: 0 16px 56px #2429411a; }
+.slide[hidden] { display: none; }
+.slide-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 36px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+.kicker, .chapter, .subhead { font-size: 14px; font-weight: 700; letter-spacing: .095em; text-transform: uppercase; }
+.kicker, .subhead { color: var(--blue); }
+.chapter { color: var(--muted); }
+.title-block { display: grid; gap: 12px; }
+.lead { max-width: 1030px; color: var(--muted); font-size: 23px; line-height: 1.45; }
+.body { margin-top: 28px; display: grid; gap: 17px; align-content: start; min-width: 0; }
+.grid2, .grid3, .grid4 { display: grid; gap: 16px; }
+.grid2 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.grid3 { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.grid4 { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.split { display: grid; grid-template-columns: .86fr 1.14fr; gap: 28px; }
+.card {
+  border: 1px solid var(--line); border-radius: 17px; padding: 20px 23px;
+  background: #fffefa; min-width: 0;
+}
+.card h3 { margin: 5px 0 8px; }
+.card p, .card dd { color: var(--muted); }
+.card p + p { margin-top: 11px; }
+.blue { background: var(--blue-soft); border-color: #d7dcff; }
+.green { background: var(--green-soft); border-color: #d9e5bb; }
+.future { background: var(--future); border: 1px dashed #ba8c6c; }
+.future .subhead { color: var(--future-ink); }
+.dark-card { background: var(--dark); border-color: var(--dark); color: white; }
+.dark-card .subhead { color: var(--green); }
+.dark-card p { color: #d9ddf0; }
+.note { font-size: 18px; color: var(--muted); }
+.callout { padding: 13px 19px; border-left: 4px solid var(--blue); background: var(--blue-soft); border-radius: 0 11px 11px 0; font-size: 19px; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { border-top: 1px solid var(--line); padding: 9px 0; }
+.lines li:first-child { border: 0; padding-top: 0; }
+.lines li:last-child { padding-bottom: 0; }
+.rows { border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #fffefa; }
+.row { display: grid; grid-template-columns: .83fr 1.15fr 1.05fr; gap: 24px; align-items: baseline; padding: 13px 21px; border-top: 1px solid var(--line); }
+.row:first-child { border: 0; }
+.row-head { background: var(--blue-soft); font-size: 15px; font-weight: 700; }
+.row-name { font-weight: 700; }
+.row div:nth-child(n+2) { color: var(--muted); }
+.row-head div:nth-child(n+2) { color: var(--ink); }
+
+.cover { background: var(--dark); color: white; }
+.cover .slide-head { border-color: var(--dark-line); }
+.cover .kicker, .cover .chapter { color: #c8cef1; }
+.hero { display: grid; grid-template-columns: 1.35fr .85fr; gap: 58px; align-items: center; flex: 1; }
+.hero-copy { display: grid; gap: 26px; }
+.hero-copy strong { color: var(--green); font-weight: inherit; }
+.hero-copy .lead { color: #dce0f5; max-width: 710px; font-size: 25px; }
+.hero-scope { font-size: 19px; color: #c8cef1; }
+.hero-map {
+  border: 1px solid #555d82; padding: 26px; border-radius: 24px;
+  background: linear-gradient(90deg,#dce4ff09 1px,transparent 1px),
+              linear-gradient(#dce4ff09 1px,transparent 1px), #202744;
+  background-size: 23px 23px;
+}
+.hero-stage { padding: 16px 19px; border: 1px solid #697197; border-radius: 12px; background: #273052; }
+.hero-stage + .hero-stage { margin-top: 10px; }
+.hero-stage h3 { font-size: 26px; }
+.hero-stage p { margin-top: 4px; font-size: 17px; color: #dce0f5; }
+.hero-stage.future { border: 1px dashed #e4b18b; background: #342d40; }
+.hero-stage.future h3 { color: #ffd1ae; }
+.focus-number { color: var(--blue); font-size: 65px; line-height: 1; font-weight: 720; letter-spacing: -.09em; }
+.focus-number span { font-size: 20px; letter-spacing: 0; }
+.statement { padding: 24px 26px; border-radius: 18px; background: var(--dark); color: white; font-size: 32px; line-height: 1.3; letter-spacing: -.025em; display: grid; align-content: center; gap: 15px; }
+.statement .subhead { color: var(--green); }
+.flow { display: grid; grid-template-columns: minmax(0,1fr) 37px minmax(0,1fr) 37px minmax(0,1fr); align-items: stretch; gap: 8px; }
+.arrow { align-self: center; text-align: center; color: var(--blue); font-size: 29px; }
+.mini-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); }
+.mini-flow b { display: inline-block; padding: 5px 9px; background: #fffefa; border: 1px solid var(--line); border-radius: 7px; font: 600 15px/1.35 Consolas, monospace; color: var(--ink); }
+.mini-flow .arr { color: var(--blue); font-weight: 700; }
+.agent-map { display: grid; grid-template-columns: 1.12fr 46px .92fr 46px .77fr; gap: 10px; align-items: stretch; }
+.map-card { display: grid; align-content: start; gap: 8px; }
+.map-card h3 { margin-bottom: 0; }
+.map-card .mini-flow { margin-top: 6px; }
+.wire { display: grid; place-items: center; text-align: center; font-size: 34px; color: var(--blue); }
+.wire.future-wire { color: #946040; }
+.map-footer { padding: 11px 0 0; border-top: 1px solid var(--line); }
+.agent-nav { display: flex; align-items: stretch; gap: 7px; margin: 0 0 19px; flex-wrap: wrap; }
+.agent-nav:empty { display: none; }
+.agent-nav a { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: white; font-size: 15px; text-decoration: none; font-weight: 700; }
+.agent-nav a[aria-current="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.agent-nav a small { font-size: 11px; font-weight: 650; }
+.agent-slide .slide-head { margin-bottom: 22px; }
+.agent-slide h2 { font-size: 51px; }
+.agent-slide .body { margin-top: 22px; }
+.codebox { display: grid; gap: 11px; background: #1a2240; color: #f5f6ff; border-radius: 15px; padding: 16px 21px; }
+.codebox .subhead { color: var(--green); }
+.codebox .dim { color: #bfc8ed; }
+.stack { display: grid; gap: 12px; }
+.schema-list { display: grid; gap: 3px; margin-top: 3px; }
+.schema-list div { padding: 7px 0; border-bottom: 1px solid var(--line); }
+.schema-list div:last-child { border: 0; padding-bottom: 0; }
+.schema-list dt { font: 700 17px/1.35 Consolas, monospace; color: var(--blue); }
+.schema-list dd { font-size: 18px; margin-top: 1px; }
+.small-title { font-size: 23px; font-weight: 700; color: var(--ink); }
+.muted { color: var(--muted); }
+.status { display: inline-flex; align-items: center; align-self: start; border-radius: 99px; padding: 3px 9px; background: var(--green-soft); color: #37551e; font-size: 14px; font-weight: 700; }
+.status.pending { color: var(--future-ink); background: #fff6ee; }
+
+.controls { display: none; }
+.js .controls { display: flex; position: fixed; z-index: 5; bottom: 14px; left: 20px; right: 20px; gap: 10px; align-items: center; justify-content: space-between; }
+.actions { display: flex; align-items: center; gap: 7px; }
+.control { display: inline-grid; min-height: 38px; place-items: center; padding: 4px 13px; background: var(--paper); border: 1px solid #bfc3d4; border-radius: 8px; font-size: 15px; font-weight: 700; }
+.control.arrow-btn { font-size: 21px; min-width: 40px; }
+.counter { min-width: 61px; text-align: center; color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.keys { color: var(--muted); font-size: 13px; }
+.progress { position: fixed; z-index: 6; bottom: 0; height: 4px; background: var(--blue); transition: width .16s linear; }
+dialog { padding: 23px; width: min(920px,calc(100% - 32px)); max-height: 84vh; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--ink); }
+dialog::backdrop { background: #171c357a; }
+.menu-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 19px; gap: 14px; }
+.menu-head h2 { font-size: 30px; }
+.menu-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.menu-group { border: 1px solid var(--line); padding: 11px 13px; border-radius: 10px; }
+.menu-group h3 { font-size: 17px; padding: 1px 4px 7px; }
+.menu-group a { display: block; padding: 5px 6px; font-size: 15px; border-radius: 5px; text-decoration: none; }
+.menu-group a:hover, .menu-group a[aria-current="page"] { background: var(--blue-soft); color: var(--blue); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media screen and (max-width: 820px) {
+  body { font-size: 17px; }
+  .stage, .js .stage { position: static; display: block; padding: 12px 12px 68px; }
+  .deck, .js .deck { position: static; width: auto; transform: none; }
+  .slide, .js .slide { height: auto; min-height: calc(100svh - 95px); padding: 25px 21px; border-radius: 12px; }
+  .slide-head, .agent-slide .slide-head { margin-bottom: 23px; }
+  h1 { font-size: clamp(43px,8vw,68px); } h2, .agent-slide h2 { font-size: clamp(33px,6vw,48px); } h3 { font-size: 24px; }
+  .lead, .hero-copy .lead { font-size: 19px; } .body { margin-top: 21px; }
+  .hero, .split, .grid2, .grid3, .grid4, .flow, .agent-map { grid-template-columns: 1fr; gap: 12px; }
+  .hero { gap: 23px; } .hero-copy { gap: 15px; } .hero-map { padding: 15px; }
+  .arrow, .wire { transform: rotate(90deg); line-height: 1; padding: 0; }
+  .row { grid-template-columns: 1fr; gap: 5px; }
+  .row-head { display: none; }
+  .card { padding: 16px 17px; } .statement { font-size: 26px; }
+  .control.wide, .keys { display: none; }
+  .js .controls { left: 12px; right: 12px; bottom: 12px; }
+  pre { font-size: 15px; }
+}
+@media screen and (max-width: 480px) { .menu-columns { grid-template-columns: 1fr; } .chapter, .kicker { font-size: 11px; } }
+@media (prefers-reduced-motion: reduce) { .progress { transition: none; } }
+@page { size: 15in 8.4375in; margin: 0; }
+@media print {
+  body { background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .js .stage, .stage { position: static; display: block; padding: 0; }
+  .js .deck, .deck { position: static; width: 1440px; transform: none; }
+  .js .slide, .slide, .slide[hidden] { display: flex !important; height: 810px; min-height: 810px; margin: 0; border-radius: 0; box-shadow: none; break-after: page; }
+  .slide:last-child { break-after: auto; }
+  .controls, .progress, dialog, .agent-nav, .sr-only { display: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+<main class="deck" id="deck" aria-label="Bài trình bày EduAgent Studio">
+
+<section class="slide cover" id="slide-1" data-part="01" data-title="Multi-agent cho dạy học phân hóa">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">01 · Tổng quan hệ thống</span></header>
+  <div class="hero">
+    <div class="hero-copy">
+      <h1>Multi-agent cho <strong>dạy học phân hóa</strong></h1>
+      <p class="lead">Ứng dụng multi-agent hỗ trợ giáo viên thiết kế hoạt động giảng dạy bám sát đề cương, giáo trình và trình độ phân hóa của lớp học.</p>
+      <p class="hero-scope">Phạm vi demo · Đánh giá bài làm Toán và sinh bài luyện theo câu sai.</p>
+    </div>
+    <div class="hero-map" aria-label="Các agent và phạm vi demo">
+      <div class="hero-stage"><h3>Assessment</h3><p>Đọc bài làm, chấm theo câu và đề xuất hướng luyện.</p></div>
+      <div class="hero-stage"><h3>Generator</h3><p>Tạo bài luyện từ câu sai và đề xuất.</p></div>
+      <div class="hero-stage future"><h3>Evaluator</h3><p>Dự kiến kiểm định bài đã sinh · Chưa triển khai</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="slide-2" data-part="01" data-title="Bài toán và động lực">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">01 · Tổng quan hệ thống</span></header>
+  <div class="title-block"><h2>Từ lỗi trong bài làm đến bài luyện tiếp theo</h2><p class="lead">Hai học sinh cùng học một chủ đề có thể cần luyện những kỹ năng khác nhau. Đề tài khảo sát cách dùng bài làm và học liệu để chuẩn bị bài luyện phù hợp với từng trường hợp.</p></div>
+  <div class="body split">
+    <div class="statement"><span class="subhead">Câu hỏi của đề tài</span><span>Dùng dữ liệu nào để chọn nội dung cần luyện cho từng học sinh?</span></div>
+    <div class="stack">
+      <article class="card"><h3>Bài làm</h3><p>Cho biết học sinh đã trả lời gì và model nhận định sai ở đâu.</p></article>
+      <article class="card blue"><h3>Đề cương và giáo trình</h3><p>Cung cấp đoạn tham chiếu về nội dung đang dạy khi giáo viên chọn học liệu.</p></article>
+      <article class="card green"><h3>Hồ sơ năng lực</h3><p>Bổ sung điểm theo năm năng lực Toán, nhóm trình độ và nhận xét cho bước đánh giá.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="slide-3" data-part="01" data-title="Luồng tổng quát và trạng thái">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">01 · Tổng quan hệ thống</span></header>
+  <div class="title-block"><h2>Luồng demo từ PDF đến bài luyện</h2><p class="lead">Giáo viên chạy đánh giá trước. Nút “Sinh bài luyện” nằm trong kết quả của từng học sinh.</p></div>
+  <div class="body">
+    <div class="flow" aria-label="Đánh giá, sinh bài và bước kiểm định dự kiến">
+      <article class="card blue"><span class="status">Đã triển khai</span><h3>Assessment</h3><p>Đọc PDF đề và PDF bài làm, tìm học liệu nếu có chọn, chấm và đề xuất hướng luyện tập.</p></article>
+      <span class="arrow" aria-hidden="true">→</span>
+      <article class="card green"><span class="status">Đã triển khai</span><h3>Generator</h3><p>Dùng câu sai và đề xuất để tìm dạng bài tham khảo rồi tạo bài luyện mới.</p></article>
+      <span class="arrow" aria-hidden="true">⇢</span>
+      <article class="card future"><span class="status pending">Chưa triển khai</span><h3>Evaluator</h3><p>Vị trí dự kiến sau Generator để đánh giá chất lượng bài luyện.</p></article>
+    </div>
+    <p class="callout">Demo đã có quản lý lớp và hồ sơ, kho học liệu và kho đề tham khảo. Đầu ra hiện tại của luồng là bài luyện Toán theo nhóm câu sai.</p>
+  </div>
+</section>
+
+<section class="slide" id="slide-4" data-part="02" data-title="Những gì người dùng đưa vào">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">02 · Giao diện</span></header>
+  <div class="title-block"><h2>Hệ thống nhận gì trên giao diện?</h2></div>
+  <div class="body">
+    <div class="rows" role="table" aria-label="Dữ liệu nhập trên giao diện">
+      <div class="row row-head" role="row"><div role="columnheader">Khu vực</div><div role="columnheader">Thao tác của giáo viên</div><div role="columnheader">Dữ liệu được đưa vào hệ thống</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Lớp học &amp; Hồ sơ HS</div><div role="cell">Tạo lớp, thêm học sinh, cập nhật hồ sơ.</div><div role="cell">Thông tin lớp, học sinh, điểm năng lực và nhận xét.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Học liệu</div><div role="cell">Tải PDF đề cương, giáo trình hoặc tài liệu giảng dạy.</div><div role="cell">PDF và thông tin mô tả dùng để lập chỉ mục.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Kho đề tham khảo</div><div role="cell">Tải PDF bộ đề hoặc tài liệu bài tập.</div><div role="cell">PDF và khối lớp để Generator tìm nguồn tham khảo.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Đánh giá bài làm</div><div role="cell">Chọn lớp, học sinh và chế độ đề chung hoặc đề riêng.</div><div role="cell">PDF đề, PDF bài làm từng học sinh. Học liệu, gợi ý tìm kiếm và nhận xét là tùy chọn.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="slide-5" data-part="02" data-title="Những gì người dùng nhận được">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">02 · Giao diện</span></header>
+  <div class="title-block"><h2>Hệ thống trả gì trên giao diện?</h2></div>
+  <div class="body grid2">
+    <article class="card blue">
+      <span class="subhead">Đánh giá bài làm</span><h3>Kết quả theo học sinh</h3>
+      <ul class="lines"><li>Độ đúng và mức hoàn thành của từng câu.</li><li>Nhận định lỗi, bằng chứng và giả thuyết nguyên nhân nếu có.</li><li>Đề xuất luyện tập cho câu hoặc nhóm câu.</li><li>Có thể mở đề đã tách và xem input, bản đọc, output khi bật Debug.</li></ul>
+    </article>
+    <article class="card green">
+      <span class="subhead">Bài luyện theo câu sai</span><h3>Kết quả sau khi nhấn sinh bài</h3>
+      <ul class="lines"><li>Trắc nghiệm trước, tự luận sau.</li><li>Mỗi nhóm có 5 câu trắc nghiệm và 3 câu tự luận.</li><li>Mỗi bài kèm gợi ý, đáp án, lời giải và mã câu nguồn được hiển thị.</li><li>Có thể yêu cầu sinh lại bài luyện.</li></ul>
+    </article>
+  </div>
+</section>
+
+<section class="slide" id="slide-6" data-part="03" data-title="Sơ đồ tương tác multi-agent">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">03 · Tương tác multi-agent</span></header>
+  <div class="title-block"><h2>Agent chuyển cho nhau dữ liệu gì?</h2><p class="lead">Assessment trả kết quả về giao diện. Khi giáo viên nhấn sinh bài, giao diện chuẩn bị từng nhóm và gọi Generator.</p></div>
+  <figure class="body" aria-label="Assessment chứa subagent đọc bài, tiếp đến Generator và Evaluator dự kiến">
+    <div class="agent-map">
+      <article class="card blue map-card">
+        <span class="subhead">Assessment</span><h3>Đọc rồi chấm</h3>
+        <div class="mini-flow"><b>PDF đề + bài làm</b><span class="arr">→</span><b>Subagent đọc</b><span class="arr">→</span><b>questions + readback</b></div>
+        <p>RAG học liệu dùng câu đã tách. Lượt chấm dùng đề, bản đọc bài, hồ sơ và học liệu lấy được.</p>
+        <p>Trả kết quả từng câu và <code>recommendations</code>.</p>
+      </article>
+      <div class="wire" aria-hidden="true">→</div>
+      <article class="card green map-card">
+        <span class="subhead">Generator</span><h3>Tìm rồi sinh</h3>
+        <div class="mini-flow"><b>Chuỗi theo nhóm</b><span class="arr">→</span><b>RAG kho đề</b><span class="arr">→</span><b>Gemini</b></div>
+        <p>Model nhận chính chuỗi dùng để truy vấn và nội dung các node lấy được.</p>
+        <p>Trả bài luyện theo nhóm.</p>
+      </article>
+      <div class="wire future-wire" aria-hidden="true">⇢</div>
+      <article class="card future map-card"><span class="subhead">Evaluator</span><h3>Kiểm định bài sinh</h3><p>Đầu vào dự kiến là bài luyện từ Generator.</p><span class="status pending">Chưa triển khai</span></article>
+    </div>
+    <figcaption class="map-footer note">Dữ liệu chuyển sang Generator gồm đề bài của câu sai và đề xuất liên quan được ghép thành văn bản.</figcaption>
+  </figure>
+</section>
+
+<section class="slide agent-slide" id="slide-7" data-part="04" data-title="Assessment · Subagent đọc đề và bài làm">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">04 · Chi tiết từng agent</span></header>
+  <nav class="agent-nav" data-agent="assessment" aria-label="Đi đến từng agent"></nav>
+  <div class="title-block"><h2>Assessment · Subagent đọc hai PDF</h2><p class="lead">Gemini Flash-Lite với thinking <code>LOW</code> nhận ảnh trang render bằng pypdfium2 và lớp chữ trích bằng pypdf. Mỗi học sinh có một lượt đọc.</p></div>
+  <div class="body grid3">
+    <article class="card"><span class="subhead">Nhận</span><h3>Hai nguồn riêng</h3><p>PDF đề để lấy câu hỏi, hình và phương án. PDF bài làm để chép phần học sinh viết hoặc chọn.</p></article>
+    <article class="card blue"><span class="subhead">Xử lý</span><h3>Ghép theo câu, ý</h3><p>Mỗi câu có một mã <code>q1</code>, <code>q2</code>, … Các ý nằm trong nội dung câu, còn bản chép có một mục cho từng ý.</p></article>
+    <article class="card green"><span class="subhead">Trả</span><h3>Đề và bản đọc</h3><dl class="schema-list"><div><dt>questions</dt><dd>Đề bài, mô tả hình và mã câu được tham chiếu.</dd></div><div><dt>readback</dt><dd>Phần học sinh viết hoặc chọn, kèm trạng thái đọc.</dd></div></dl></article>
+    <p class="callout" style="grid-column:1/-1">Với đề chung, lượt đọc đầu tạo danh sách câu hỏi. Các lượt sau dùng lại danh sách đó để ghép bài làm riêng cho từng học sinh.</p>
+  </div>
+</section>
+
+<section class="slide agent-slide" id="slide-8" data-part="04" data-title="Assessment · Truy xuất học liệu và chấm">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">04 · Chi tiết từng agent</span></header>
+  <nav class="agent-nav" data-agent="assessment" aria-label="Đi đến từng agent"></nav>
+  <div class="title-block"><h2>Assessment · Truy xuất rồi chấm</h2></div>
+  <div class="body grid3">
+    <article class="card"><span class="subhead">Truy xuất theo câu</span><h3>Top 5 học liệu</h3><p>Khi có học liệu được chọn, mỗi câu truy vấn bằng đề bài, mô tả hình, câu tham chiếu và gợi ý nếu có. Gộp kết quả rồi mở rộng node chữ cùng trang.</p></article>
+    <article class="card blue"><span class="subhead">Lượt chấm · Thinking MEDIUM</span><h3>Gemini</h3><p>Nhận câu đã tách, <code>readback</code>, ảnh và chữ của đề gốc, hồ sơ, nhận xét và các trích đoạn tìm được.</p></article>
+    <article class="card green"><span class="subhead">Đầu ra Pydantic</span><h3><code>Assessment</code></h3><dl class="schema-list"><div><dt>questions[]</dt><dd>Độ đúng, mức hoàn thành, lỗi và bằng chứng.</dd></div><div><dt>recommendations[]</dt><dd>Câu đích, loại đề xuất, lý do và nội dung luyện tập.</dd></div></dl></article>
+    <p class="note" style="grid-column:1/-1">Đề chung tái sử dụng kết quả tìm học liệu. Mã ý chấm riêng có thể được gộp về câu cha khi có đủ các ý đã đọc.</p>
+  </div>
+</section>
+
+<section class="slide agent-slide" id="slide-9" data-part="04" data-title="Generator · Chuẩn bị mỗi nhóm">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">04 · Chi tiết từng agent</span></header>
+  <nav class="agent-nav" data-agent="generator" aria-label="Đi đến từng agent"></nav>
+  <div class="title-block"><h2>Generator · Một chuỗi cho mỗi nhóm</h2><p class="lead">Trang đánh giá chọn các câu <code>incorrect</code> khớp mã đề, rồi ghép theo <code>target_question_ids</code> của từng recommendation.</p></div>
+  <div class="body split">
+    <article class="card"><h3>Đầu vào API</h3><ul class="lines"><li>Khối lớp và danh sách nhóm đã chuẩn bị.</li><li>Mỗi nhóm có mã câu nguồn, chuỗi <code>query</code> và thông tin đề xuất nếu có.</li><li>Mỗi câu sai chưa có đề xuất được tạo thành một nhóm riêng từ đề bài và mô tả hình nếu có.</li></ul></article>
+    <div class="codebox"><span class="subhead">Cấu trúc query</span><pre>đề bài câu sai q3: {đề bài, mô tả hình}
+- đề bài câu sai q5: {đề bài, mô tả hình}
+- loại lỗi cần chú ý: {reason}
+- recommendation: {recommendation}</pre><p class="dim">Đề bài của các câu trong cùng nhóm nằm trong một chuỗi.</p></div>
+  </div>
+</section>
+
+<section class="slide agent-slide" id="slide-10" data-part="04" data-title="Generator · Truy vấn và sinh bài">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">04 · Chi tiết từng agent</span></header>
+  <nav class="agent-nav" data-agent="generator" aria-label="Đi đến từng agent"></nav>
+  <div class="title-block"><h2>Generator · Một lượt Gemini mỗi nhóm</h2></div>
+  <div class="body">
+    <div class="flow" aria-label="Embed truy vấn, gọi Gemini, trả bài luyện">
+      <article class="card"><span class="subhead">Truy vấn</span><h3>Top 10 kho đề</h3><p>NVIDIA embed <code>query</code>. Qdrant lấy node chữ từ tài liệu cùng khối lớp đã lập chỉ mục.</p></article>
+      <span class="arrow" aria-hidden="true">→</span>
+      <article class="card blue"><span class="subhead">Đầu vào model · Thinking MEDIUM</span><h3>Chuỗi + văn bản RAG</h3><p>Gemini nhận lại đúng <code>query</code>, các trích đoạn tham khảo, khối lớp và số lượng bài yêu cầu.</p></article>
+      <span class="arrow" aria-hidden="true">→</span>
+      <article class="card green"><span class="subhead">Đầu ra</span><h3>5 trắc nghiệm · 3 tự luận</h3><p>Mỗi bài có câu hỏi, gợi ý, đáp án và lời giải. Trắc nghiệm có bốn phương án A–D.</p></article>
+    </div>
+    <p class="callout">Backend gọi các nhóm lần lượt. Pydantic kiểm tra định dạng và số lượng bài của mỗi nhóm.</p>
+  </div>
+</section>
+
+<section class="slide agent-slide" id="slide-11" data-part="04" data-title="Evaluator · Chưa triển khai">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">04 · Chi tiết từng agent</span></header>
+  <nav class="agent-nav" data-agent="evaluator" aria-label="Đi đến từng agent"></nav>
+  <div class="title-block"><h2>Evaluator · Kiểm định sau khi sinh</h2><p class="lead">Vị trí dự kiến là sau Generator. Bài luyện đã sinh là đối tượng được đánh giá.</p></div>
+  <div class="body split">
+    <article class="card future"><span class="status pending">Chưa triển khai</span><h3>Phạm vi dự kiến</h3><p>Đánh giá chất lượng bài luyện do Generator tạo.</p></article>
+    <article class="card"><h3>Bản demo hiện tại</h3><p>Luồng kết thúc ở bài luyện được hiển thị từ Generator. Schema, tiêu chí và cách trả kết quả của Evaluator chưa được chốt trong bản demo.</p></article>
+  </div>
+</section>
+
+<section class="slide" id="slide-12" data-part="05" data-title="Hai kho RAG và hai kiểu truy vấn">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">05 · RAG và lập chỉ mục</span></header>
+  <div class="title-block"><h2>Hai collection Qdrant, hai cách truy vấn</h2></div>
+  <div class="body grid2">
+    <article class="card blue">
+      <span class="subhead">Assessment · <code>learning_materials</code></span>
+      <div class="focus-number">5 <span>node ban đầu mỗi câu</span></div>
+      <ul class="lines">
+        <li><strong>Đơn vị truy vấn</strong> · Một câu hỏi đã tách.</li>
+        <li><strong>Phạm vi</strong> · Học liệu đã lập chỉ mục mà giáo viên chọn.</li>
+        <li><strong>Sau khi tìm</strong> · Gộp node trùng. Lấy thêm node chữ cùng tài liệu và trang. Hai câu có thể trúng cùng một trang.</li>
+      </ul>
+    </article>
+    <article class="card green">
+      <span class="subhead">Generator · <code>reference_exams</code></span>
+      <div class="focus-number">10 <span>node tối đa mỗi nhóm</span></div>
+      <ul class="lines">
+        <li><strong>Đơn vị truy vấn</strong> · Một chuỗi ghép đề bài câu sai và đề xuất.</li>
+        <li><strong>Phạm vi</strong> · Bộ đề cùng khối lớp đã lập chỉ mục.</li>
+        <li><strong>Sau khi tìm</strong> · Đưa văn bản của các node trực tiếp vào prompt sinh bài cùng chuỗi truy vấn.</li>
+      </ul>
+    </article>
+    <p class="note" style="grid-column:1/-1">Cả hai nhánh dùng văn bản để truy vấn và lấy các node <code>text</code>, <code>table_text</code>, <code>manual_text</code>.</p>
+  </div>
+</section>
+
+<section class="slide" id="slide-13" data-part="05" data-title="Luồng lập chỉ mục PDF">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">05 · RAG và lập chỉ mục</span></header>
+  <div class="title-block"><h2>Từ PDF đến collection tìm kiếm</h2><p class="lead">Hai kho dùng chung luồng xử lý tài liệu. Collection đích phụ thuộc kho mà tài liệu được tải lên.</p></div>
+  <div class="body">
+    <div class="grid4">
+      <article class="card"><span class="subhead">Phân tích</span><h3>Docling</h3><p>Phân tích bố cục PDF và OCR tiếng Việt bằng RapidOCR.</p></article>
+      <article class="card"><span class="subhead">Chia node</span><h3>Chữ và ảnh</h3><p>Đoạn chữ tối đa khoảng 512 token, chồng 64 token. Bảng dạng chữ và vùng ảnh được tạo thành node riêng.</p></article>
+      <article class="card blue"><span class="subhead">Embedding</span><h3>NVIDIA</h3><p>Chờ đến lượt embedding rồi gửi node chữ và ảnh theo lô để tạo vector.</p></article>
+      <article class="card green"><span class="subhead">Lưu và công bố</span><h3>Supabase + Qdrant</h3><p>Lưu PDF, ảnh và các vector. Chỉ mục được đánh dấu sẵn sàng sau khi lưu thành công.</p></article>
+    </div>
+    <p class="callout">Trong pipeline có một worker Docling và một lượt embedding tại một thời điểm. Giới hạn hai tài liệu đang xử lý để tránh tích nhiều ảnh trong bộ nhớ.</p>
+  </div>
+</section>
+
+<section class="slide" id="slide-14" data-part="05" data-title="Công cụ và nơi lưu dữ liệu">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">05 · RAG và lập chỉ mục</span></header>
+  <div class="title-block"><h2>Công cụ nào xử lý, dữ liệu nằm ở đâu?</h2></div>
+  <div class="body">
+    <div class="rows" role="table" aria-label="Công cụ và nhiệm vụ">
+      <div class="row row-head" role="row"><div role="columnheader">Thành phần</div><div role="columnheader">Công cụ</div><div role="columnheader">Dữ liệu hoặc nhiệm vụ</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Ứng dụng</div><div role="cell">Next.js · FastAPI</div><div role="cell">Giao diện, điều phối đọc, chấm, truy xuất và sinh bài.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">LLM</div><div role="cell"><code>gemini-3.5-flash-lite</code> · Pydantic</div><div role="cell">Đọc PDF, chấm và sinh bài. JSON Schema hướng dẫn định dạng, Pydantic kiểm tra đầu ra.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Embedding và tìm kiếm</div><div role="cell"><code>nvidia/nemotron-3.5-embed-1b</code> · Qdrant</div><div role="cell">Vector 2.048 chiều, node chữ và metadata như tài liệu, trang, loại node.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Cơ sở dữ liệu</div><div role="cell">Supabase PostgreSQL</div><div role="cell">Lớp, hồ sơ, thông tin tài liệu và trạng thái lập chỉ mục.</div></div>
+      <div class="row" role="row"><div class="row-name" role="cell">Tệp</div><div role="cell">Supabase Storage</div><div role="cell">PDF gốc trong hai thư viện và ảnh crop trích từ tài liệu.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" id="slide-15" data-part="06" data-title="Minh họa một nhóm bài luyện">
+  <header class="slide-head"><span class="kicker">EduAgent Studio</span><span class="chapter">06 · Minh họa</span></header>
+  <div class="title-block"><h2>Một lỗi đổi đơn vị đi qua hệ thống thế nào?</h2><p class="lead">Ví dụ giả định để minh họa dữ liệu chuyển qua hai agent.</p></div>
+  <div class="body">
+    <div class="flow">
+      <article class="card blue"><span class="subhead">Assessment</span><h3>Đọc và chấm q3</h3><p>Đề hỏi đổi 2,5 m sang cm. Bản đọc ghi học sinh trả lời 25 cm. Đề xuất củng cố quan hệ mét và xăng-ti-mét.</p></article>
+      <span class="arrow" aria-hidden="true">→</span>
+      <article class="card"><span class="subhead">RAG kho đề</span><h3>Tìm mẫu liên quan</h3><p>Ghép đề bài, lý do và đề xuất thành một query để tìm đoạn cùng dạng trong kho đề.</p></article>
+      <span class="arrow" aria-hidden="true">→</span>
+      <article class="card green"><span class="subhead">Generator</span><h3>Bài luyện mới</h3><p>“Dải ruy băng dài 1,8 m. Hỏi dài bao nhiêu xăng-ti-mét?”</p><p><strong>Đáp án minh họa</strong> · 180 cm.</p></article>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+<nav class="controls" aria-label="Điều khiển trình chiếu">
+  <div class="actions">
+    <button type="button" class="control" id="open-menu" aria-haspopup="dialog">Mục lục</button>
+    <span class="keys">← → chuyển slide · M mục lục</span>
+  </div>
+  <div class="actions">
+    <button type="button" class="control wide" id="print-deck">In / PDF</button>
+    <button type="button" class="control wide" id="fullscreen">Toàn màn hình</button>
+    <button type="button" class="control arrow-btn" id="previous" aria-label="Slide trước">‹</button>
+    <span class="counter" id="counter"></span>
+    <button type="button" class="control arrow-btn" id="next" aria-label="Slide tiếp">›</button>
+  </div>
+</nav>
+<div class="progress" id="progress" aria-hidden="true"></div>
+<div class="sr-only" id="announce" role="status" aria-live="polite"></div>
+<dialog id="menu" aria-labelledby="menu-title">
+  <div class="menu-head"><h2 id="menu-title">Mục lục trình bày</h2><form method="dialog"><button type="submit" class="control">Đóng</button></form></div>
+  <div class="menu-columns" id="menu-columns"></div>
+</dialog>
+<script>
+(() => {
+  "use strict";
+
+  const slides = [...document.querySelectorAll(".slide")];
+  const partTitles = {
+    "01": "Tổng quan hệ thống",
+    "02": "Giao diện",
+    "03": "Tương tác multi-agent",
+    "04": "Chi tiết từng agent",
+    "05": "RAG và lập chỉ mục",
+    "06": "Minh họa",
+  };
+  const agentLinks = [
+    { name: "Assessment", key: "assessment", href: "#slide-7" },
+    { name: "Generator", key: "generator", href: "#slide-9" },
+    { name: "Evaluator", key: "evaluator", href: "#slide-11", status: "Chưa triển khai" },
+  ];
+  const previous = document.getElementById("previous");
+  const next = document.getElementById("next");
+  const counter = document.getElementById("counter");
+  const progress = document.getElementById("progress");
+  const announce = document.getElementById("announce");
+  const menu = document.getElementById("menu");
+  const menuColumns = document.getElementById("menu-columns");
+  const menuLinks = [];
+  let current = 0;
+
+  document.documentElement.classList.add("js");
+  document.querySelectorAll(".agent-nav").forEach(nav => {
+    for (const agent of agentLinks) {
+      const link = document.createElement("a");
+      link.href = agent.href;
+      link.textContent = agent.name;
+      if (agent.key === nav.dataset.agent) link.setAttribute("aria-current", "true");
+      if (agent.status) {
+        const status = document.createElement("small");
+        status.textContent = agent.status;
+        link.append(status);
+      }
+      nav.append(link);
+    }
+  });
+
+  for (const [part, title] of Object.entries(partTitles)) {
+    const group = document.createElement("section");
+    const heading = document.createElement("h3");
+    group.className = "menu-group";
+    heading.textContent = part + " · " + title;
+    group.append(heading);
+    for (const slide of slides.filter(item => item.dataset.part === part)) {
+      const link = document.createElement("a");
+      link.href = "#" + slide.id;
+      link.textContent = slide.dataset.title;
+      link.addEventListener("click", () => menu.close());
+      group.append(link);
+      menuLinks.push(link);
+    }
+    menuColumns.append(group);
+  }
+
+  function fit() {
+    const scale = Math.min((window.innerWidth - 28) / 1440, (window.innerHeight - 89) / 810);
+    document.documentElement.style.setProperty("--scale", String(Math.max(0.1, scale)));
+  }
+
+  function go(index, writeHash = true) {
+    current = Math.min(slides.length - 1, Math.max(0, index));
+    slides.forEach((slide, i) => { slide.hidden = i !== current; });
+    menuLinks.forEach((link, i) => {
+      if (i === current) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+    const title = slides[current].dataset.title;
+    counter.textContent = String(current + 1).padStart(2, "0") + " / " + slides.length;
+    announce.textContent = "Slide " + (current + 1) + ": " + title;
+    progress.style.width = ((current + 1) / slides.length * 100) + "%";
+    previous.disabled = current === 0;
+    next.disabled = current === slides.length - 1;
+    document.title = "EduAgent Studio · " + title;
+    if (writeHash) history.replaceState(null, "", "#" + slides[current].id);
+    window.scrollTo(0, 0);
+  }
+
+  function readHash() {
+    const index = slides.findIndex(slide => "#" + slide.id === location.hash);
+    go(index < 0 ? 0 : index, false);
+  }
+
+  async function fullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen();
+    } catch {
+      announce.textContent = "Toàn màn hình không khả dụng trong cửa sổ này.";
+    }
+  }
+
+  previous.addEventListener("click", () => go(current - 1));
+  next.addEventListener("click", () => go(current + 1));
+  document.getElementById("open-menu").addEventListener("click", () => menu.showModal());
+  document.getElementById("print-deck").addEventListener("click", () => window.print());
+  document.getElementById("fullscreen").addEventListener("click", fullscreen);
+  window.addEventListener("resize", fit);
+  window.addEventListener("hashchange", readHash);
+  document.addEventListener("keydown", event => {
+    if (menu.open || event.altKey || event.ctrlKey || event.metaKey || event.target?.matches("input, textarea, select")) return;
+    const key = event.key.toLowerCase();
+    if (["arrowright", "pagedown"].includes(key) || (key === " " && !event.target?.closest("button, a"))) {
+      event.preventDefault(); go(current + 1);
+    } else if (["arrowleft", "pageup"].includes(key)) {
+      event.preventDefault(); go(current - 1);
+    } else if (key === "home") {
+      event.preventDefault(); go(0);
+    } else if (key === "end") {
+      event.preventDefault(); go(slides.length - 1);
+    } else if (key === "m") {
+      event.preventDefault(); menu.showModal();
+    } else if (key === "p") {
+      event.preventDefault(); window.print();
+    } else if (key === "f") {
+      event.preventDefault(); fullscreen();
+    }
+  });
+
+  fit();
+  readHash();
+})();
+</script>
+</body>
+</html>

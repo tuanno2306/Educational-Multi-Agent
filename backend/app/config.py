@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,23 +22,29 @@ class Settings(BaseSettings):
     # Supabase PostgreSQL (Session Pooler)
     supabase_db_url: str = ""
 
-    # Gemini text and multimodal generation
+    # Gemini online generation; concurrency is controlled by the agent callers.
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    gemini_model: str = "gemini-3.5-flash-lite"
+    assessment_model: str = "gemini-3.5-flash-lite"
+    # Shared generation budget: at most this many attempts per rolling 70 s.
+    gemini_requests_per_window: int = Field(default=15, ge=1, le=15)
+    assessment_concurrency: int = Field(default=5, ge=1, le=16)
+    generator_concurrency: int = Field(default=5, ge=1, le=16)
 
-    # NVIDIA embeddings
-    nvidia_api_key: str = ""
-    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    # Online batch embeddings; revision identifies the model/format of an index.
+    embedding_model: str = "gemini-embedding-2"
+    embedding_revision: str = "gemini-embedding-2/search-result-v1"
+    embedding_dimensions: int = 1024
+    embedding_batch_size: int = Field(default=40, ge=1, le=40)
+    embedding_items_per_minute: int = Field(default=100, ge=1, le=100)
+    embedding_timeout_seconds: int = Field(default=120, ge=1, le=600)
 
     # Qdrant Cloud; collections are separated by purpose.
     qdrant_url: str = ""
     qdrant_api_key: str = ""
-    qdrant_materials_collection: str = "learning_materials"
-    qdrant_reference_exams_collection: str = "reference_exams"
-    qdrant_questions_collection: str = "question_dataset"
-    nvidia_embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
-    nvidia_embedding_dimensions: int = 2048
+    qdrant_materials_collection: str = "learning_materials_gemini"
+    qdrant_reference_exams_collection: str = "reference_exams_gemini"
+    qdrant_questions_collection: str = "question_dataset_gemini"
 
     # Supabase Storage
     supabase_url: str = ""

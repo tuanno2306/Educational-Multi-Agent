@@ -301,7 +301,7 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
                   </p>
                 )}
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600" role="status">
-                  {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} ${isReference ? "mục đã xử lý" : "mục tìm kiếm"}` : doc.index_status === "needs_reindex" ? "Cần chuyển sang kho riêng" : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" ? "Đang chờ xử lý…" : doc.index_status === "indexing" ? `Đang xử lý ${documentLabel}…` : "Chưa được xử lý"}
+                  {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} ${isReference ? "mục đã xử lý" : "mục tìm kiếm"}` : doc.index_status === "needs_reindex" ? "Cần lập chỉ mục lại" : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" ? "Đang chờ xử lý…" : doc.index_status === "indexing" ? `Đang xử lý ${documentLabel}…` : "Chưa được xử lý"}
                   {doc.index_error && <p className={`mt-1 whitespace-pre-line ${doc.index_status === "failed" ? "text-amber-700" : "text-slate-600"}`}>{doc.index_error}</p>}
                   {(doc.index_status === "failed" || doc.index_status === "needs_reindex") && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">{doc.index_status === "needs_reindex" ? "Lập chỉ mục lại" : "Thử xử lý lại"}</button>}
                 </div>
