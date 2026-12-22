@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    image: eduagent:local
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:8080"
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+    volumes:
+      - ./output:/app/output
+      - ./.cache/huggingface:/app/.cache/huggingface
+    stop_grace_period: 35s
+    restart: unless-stopped
+

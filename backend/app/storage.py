@@ -1,4 +1,3 @@
-import base64
 import mimetypes
 import uuid
 from pathlib import Path
@@ -6,6 +5,7 @@ from urllib.parse import quote
 
 import httpx
 
+from app.observability import log_step
 from app.config import get_settings
 
 
@@ -18,7 +18,7 @@ def _storage_error_code(response: httpx.Response) -> str | None:
 
 
 class SupabaseStorageService:
-    """Lưu học liệu và ảnh đề bài trong Supabase Storage."""
+    """Lưu PDF học liệu trong Supabase Storage."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -39,7 +39,11 @@ class SupabaseStorageService:
         if not key.startswith("sb_secret_"):
             headers["Authorization"] = f"Bearer {key}"
         try:
-            return httpx.request(method, f"{url}/storage/v1{path}", headers=headers, timeout=120, **kwargs)
+            with log_step("storage.request", method=method, path=path.split("?", 1)[0],
+                          upload_bytes=len(kwargs.get("content") or b"")) as metrics:
+                response = httpx.request(method, f"{url}/storage/v1{path}", headers=headers, timeout=120, **kwargs)
+                metrics.update(http_status=response.status_code, response_bytes=len(response.content))
+                return response
         except httpx.RequestError as exc:
             raise RuntimeError("Không thể kết nối Supabase Storage") from exc
 
@@ -107,7 +111,7 @@ class SupabaseStorageService:
         return response.content, mime
 
     def put_object_bytes(self, object_key: str, data: bytes, content_type: str) -> None:
-        """Store a derived object at a stable key so retries replace the same crop."""
+        """Store an object at a stable key for idempotent PDF uploads."""
         self._ensure_bucket()
         bucket = quote(self.settings.supabase_storage_bucket, safe="")
         response = self._request(
@@ -115,7 +119,7 @@ class SupabaseStorageService:
             content=data, headers={"Content-Type": content_type, "x-upsert": "true"},
         )
         if response.is_error:
-            raise RuntimeError(f"Không thể lưu hình học liệu (HTTP {response.status_code})")
+            raise RuntimeError(f"Không thể lưu tệp học liệu (HTTP {response.status_code})")
 
     def delete_material_objects(self, document_id: str, original_key: str | None) -> None:
         """Delete this document's original PDF and all generated region images."""
@@ -135,15 +139,14 @@ class SupabaseStorageService:
             if len(items) < 1000:
                 break
             offset += len(items)
+        self.delete_objects(keys)
+
+    def delete_objects(self, keys: list[str]) -> None:
+        """Delete exact object keys, never a bucket or a directory prefix."""
+        bucket = quote(self.settings.supabase_storage_bucket, safe="")
         for start in range(0, len(keys), 1000):
             response = self._request("DELETE", f"/object/{bucket}", json={"prefixes": keys[start:start + 1000]})
             if response.is_error:
                 raise RuntimeError(f"Không thể xóa file học liệu trong Storage (HTTP {response.status_code})")
-
-    def get_image_data_url(self, object_key: str) -> str:
-        data, content_type = self.get_object_bytes(object_key)
-        encoded = base64.b64encode(data).decode("ascii")
-        return f"data:{content_type};base64,{encoded}"
-
 
 storage_service = SupabaseStorageService()

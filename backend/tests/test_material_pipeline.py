@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import copy
 import json
 import threading
@@ -20,21 +21,6 @@ from app.storage import SupabaseStorageService
 
 
 class MaterialPipelineTests(unittest.TestCase):
-    def test_image_limit_ranks_all_candidates_by_best_question_score(self):
-        images = [{"node_id": f"img-{i}", "modality": "image", "page": i + 1} for i in range(12)]
-        text = {"node_id": "text-1", "modality": "text"}
-        stored = {f"img-{i}": [float(i + 1), float(12 - i)] for i in range(12)}
-        def fetch(method, path, json):
-            return {"result": [{"id": node_id, "vector": stored[node_id]} for node_id in json["ids"]]}
-        with patch.object(vectors, "get_settings", return_value=SimpleNamespace(qdrant_materials_collection="materials")), patch.object(vectors, "qdrant_request", side_effect=fetch):
-            selected = vectors.select_top_material_images([text, *images], [("q1", [1.0, 0.0]), ("q2", [0.0, 1.0])], limit=10)
-        ids = {hit["node_id"] for hit in selected}
-        self.assertEqual(len(ids), 11)
-        self.assertIn("text-1", ids)
-        self.assertIn("img-0", ids)
-        self.assertIn("img-11", ids)
-        self.assertNotIn("img-5", ids)
-        self.assertNotIn("img-6", ids)
 
     def test_rag_returns_text_only(self):
         settings = SimpleNamespace(qdrant_materials_collection="materials")
@@ -45,6 +31,59 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual([h["similarity_score"] for h in hits], [.9, .7])
         self.assertEqual(query.call_count, 1)
         self.assertEqual(query.call_args.kwargs["json"]["filter"]["must"][1]["match"]["any"], ["text", "table_text", "manual_text"])
+
+    def test_batch_rag_preserves_independent_queries_and_filters_images(self):
+        settings = SimpleNamespace(qdrant_materials_collection="materials")
+        queries = [f"query-{i}" for i in range(13)]
+        embeddings = [[float(i)] for i in range(13)]
+        result = [{"points": [
+            {"id": f"node-{i}", "score": .8, "payload": {"modality": "text", "document_id": "doc"}},
+            {"id": f"image-{i}", "payload": {"modality": "image"}},
+        ]} for i in range(13)]
+        with patch.object(vectors, "get_settings", return_value=settings), \
+             patch.object(vectors, "embed", return_value=embeddings) as embed, \
+             patch.object(vectors, "qdrant_request", return_value={"result": result}) as query:
+            batches = vectors.retrieve_materials_batch(queries, ["doc"], limit=5)
+        embed.assert_called_once_with(queries, "query")
+        self.assertEqual([[hit["node_id"] for hit in batch] for batch in batches], [[f"node-{i}"] for i in range(13)])
+        query.assert_called_once()
+        self.assertEqual(query.call_args.args, ("POST", "/collections/materials/points/query/batch"))
+        searches = query.call_args.kwargs["json"]["searches"]
+        self.assertEqual([search["query"] for search in searches], embeddings)
+        self.assertTrue(all(search["limit"] == 5 for search in searches))
+        self.assertTrue(all(search["filter"]["must"][0]["match"]["any"] == ["doc"] for search in searches))
+
+    def test_batch_rag_splits_at_embedding_limit_and_preserves_order(self):
+        queries = [f"query-{i}" for i in range(53)]
+        def embed(batch, input_type):
+            return [[float(text.split("-")[1])] for text in batch]
+        def search(method, path, json):
+            return {"result": [{"points": [{"id": str(int(search["query"][0])), "payload": {"modality": "text"}}]}
+                               for search in json["searches"]]}
+        with patch.object(vectors, "get_settings", return_value=SimpleNamespace(qdrant_materials_collection="materials")), \
+             patch.object(vectors, "embed", side_effect=embed) as embedding, \
+             patch.object(vectors, "qdrant_request", side_effect=search) as query:
+            batches = vectors.retrieve_materials_batch(queries, ["doc"])
+        self.assertEqual([len(call.args[0]) for call in embedding.call_args_list], [50, 3])
+        self.assertEqual(query.call_count, 2)
+        self.assertEqual([batch[0]["node_id"] for batch in batches], [str(i) for i in range(53)])
+
+    def test_batch_expansion_keeps_page_question_mapping(self):
+        hits = [
+            {"node_id": "a", "document_id": "doc", "page": 1, "for_questions": ["q1"]},
+            {"node_id": "b", "document_id": "doc", "page": 1, "for_questions": ["q2"]},
+            {"node_id": "c", "document_id": "doc", "page": 7, "for_questions": ["q3"]},
+        ]
+        points = [{"id": node, "payload": {"document_id": "doc", "page": page, "modality": "text"}}
+                  for node, page in (("a", 1), ("new-1", 1), ("new-7", 7), ("foreign-page", 8))]
+        with patch.object(vectors, "get_settings", return_value=SimpleNamespace(qdrant_materials_collection="materials")), \
+             patch.object(vectors, "ensure_materials_collection"), \
+             patch.object(vectors, "qdrant_request", return_value={"result": {"points": points}}) as query:
+            expanded = vectors.expand_materials(hits, ["doc"])
+        query.assert_called_once()
+        self.assertEqual(query.call_args.kwargs["json"]["filter"]["must"][1]["match"]["any"], [1, 7])
+        self.assertEqual([(hit["node_id"], hit["for_questions"]) for hit in expanded], [("new-1", ["q1", "q2"]), ("new-7", ["q3"])])
+        self.assertEqual([hit["for_questions"] for hit in hits], [["q1", "q2"], ["q1", "q2"], ["q3"]])
 
     def test_rag_expands_each_document_page_once_and_handles_pagination(self):
         settings = SimpleNamespace(qdrant_materials_collection="materials")
@@ -63,18 +102,19 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual(expanded[0]["for_questions"], ["q1", "q2"])
         self.assertEqual(query.call_count, 3)
 
-    def test_assessment_error_reports_nvidia_detail(self):
-        response = httpx.Response(422, json={"error": {"message": "input rejected by content safety screening"}})
+    def test_assessment_error_reports_gemini_detail(self):
+        response = httpx.Response(429, json={"error": {"message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED"}})
         message = assessment._model_error_message(response)
-        self.assertIn("HTTP 422", message)
-        self.assertIn("input rejected by content safety screening", message)
+        self.assertIn("Gemini trả HTTP 429", message)
+        self.assertIn("Quota exceeded", message)
         self.assertNotIn("Kiểm tra key", message)
 
     def test_material_is_published_after_embedding_and_storage(self):
         job = {"id": str(uuid4()), "status": "pending", "message": "", "cancel": threading.Event(), "done": threading.Event()}
         payload = SimpleNamespace(extracted_text=None, title="Reference exam", doc_type="reference", grade_level=5, topic_name=None, metadata={"library": "reference_exams"})
-        settings = SimpleNamespace(nvidia_embedding_model="test", qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions")
-        parsed = SimpleNamespace(result=lambda: ([{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "test"}], 1, None))
+        settings = SimpleNamespace(embedding_model="test", qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions")
+        parsed = SimpleNamespace(result=lambda: ([{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "test"},
+                                                  {"node_id": str(uuid4()), "modality": "image", "page": 1, "image_bytes": b"discard"}], 1, None))
         steps = []
         published = []
         indexed_in = []
@@ -94,10 +134,10 @@ class MaterialPipelineTests(unittest.TestCase):
         def conn(): yield Connection()
         def embed(inputs): steps.append("embedding"); return [[1.0]]
         with patch.object(material_jobs, "get_settings", return_value=settings), \
-             patch.object(material_jobs._docling_worker, "submit", return_value=parsed), \
-             patch.object(material_jobs, "_embedding_with_retry", side_effect=embed), \
+             patch.object(material_jobs._parser_worker, "submit", return_value=parsed), \
+             patch.object(material_jobs, "_embed_passages", side_effect=embed) as embedding, \
              patch.object(material_jobs, "ensure_materials_collection") as ensure, \
-             patch.object(material_jobs.storage_service, "put_object_bytes", side_effect=lambda *args: steps.append("storage")), \
+             patch.object(material_jobs.storage_service, "put_object_bytes", side_effect=lambda *args: steps.append("storage")) as upload, \
              patch.object(material_jobs, "qdrant_request", side_effect=lambda *args, **kwargs: steps.append("qdrant")) as qdrant, \
              patch.object(material_jobs, "get_conn", conn):
             material_jobs._run(job, b"pdf", payload, {"filename": "test.pdf"})
@@ -107,6 +147,9 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual(indexed_in, ["reference_exams"])
         ensure.assert_called_once_with("reference_exams")
         self.assertEqual(qdrant.call_args.args, ("PUT", "/collections/reference_exams/points?wait=true"))
+        embedding.assert_called_once_with(["test"])
+        upload.assert_called_once_with(f"documents/{job['id']}.pdf", b"pdf", "application/pdf")
+        self.assertEqual(len(qdrant.call_args.kwargs["json"]["points"]), 1)
 
     def test_material_upload_creates_only_a_temporary_job(self):
         with patch("app.routers.materials.inspect_upload", return_value={"filename": "test.pdf", "kind": "pdf", "page_count": 1}), \
@@ -117,7 +160,7 @@ class MaterialPipelineTests(unittest.TestCase):
         start.assert_called_once()
         self.assertEqual(start.call_args.args[1].metadata["library"], "reference_exams")
 
-    def test_reference_exam_search_limits_top_k_to_ready_text_in_the_selected_grade(self):
+    def test_reference_exam_batch_reads_documents_once_and_preserves_each_query_top_k(self):
         exam_id, other_id = uuid4(), uuid4()
         sql_calls = []
 
@@ -134,30 +177,36 @@ class MaterialPipelineTests(unittest.TestCase):
         @contextmanager
         def conn(): yield Connection()
 
-        settings = SimpleNamespace(qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions", nvidia_embedding_model="test")
+        settings = SimpleNamespace(qdrant_materials_collection="materials", qdrant_reference_exams_collection="reference_exams", qdrant_questions_collection="questions", embedding_model="test")
         points = [
             {"id": "a", "score": .9, "payload": {"document_id": str(exam_id), "modality": "text", "text": "Cộng hai phân số", "page": 2}},
             {"id": "image", "score": .8, "payload": {"document_id": str(exam_id), "modality": "image"}},
             {"id": "b", "score": .7, "payload": {"document_id": str(other_id), "modality": "text", "text": "Ngoài kho"}},
         ]
+        queries = ["phân số", "đổi đơn vị", "hình học", "số thập phân"]
+        batches = [{"points": [{**point, "id": point["id"] + str(i), "payload": {
+            **point["payload"], "text": f"Nội dung {i}",
+        }} for point in points]} for i in range(len(queries))]
         with patch.object(vectors, "get_settings", return_value=settings), \
              patch.object(vectors, "get_conn", conn), \
-             patch.object(vectors, "embed", return_value=[[1.0]]) as embed, \
-             patch.object(vectors, "qdrant_request", return_value={"result": {"points": points}}) as query:
-            items = vectors.retrieve_reference_exams("phân số", grade_level=4, top_k=10)
-        self.assertEqual(items, [{
-            "node_id": "a", "document_id": str(exam_id), "title": "Đề ôn", "storage_path": "documents/exam.pdf",
-            "grade_level": 4, "page": 2, "text": "Cộng hai phân số", "similarity_score": .9,
-        }])
+             patch.object(vectors, "embed", return_value=[[float(i)] for i in range(len(queries))]) as embed, \
+             patch.object(vectors, "qdrant_request", return_value={"result": batches}) as query:
+            items = vectors.retrieve_reference_exams_batch(queries, grade_level=4, top_k=10)
+        self.assertEqual(items, [[{
+            "node_id": f"a{i}", "document_id": str(exam_id), "title": "Đề ôn", "storage_path": "documents/exam.pdf",
+            "grade_level": 4, "page": 2, "text": f"Nội dung {i}", "similarity_score": .9,
+        }] for i in range(len(queries))])
+        self.assertEqual(len(sql_calls), 1)
         self.assertIn("d.metadata->>'library' = 'reference_exams' AND i.status = 'ready'", sql_calls[0][0])
         self.assertIn("AND d.grade_level = %s", sql_calls[0][0])
         self.assertEqual(sql_calls[0][1], ["reference_exams", "test", 4])
-        embed.assert_called_once_with(["phân số"], "query")
-        body = query.call_args.kwargs["json"]
-        self.assertEqual(body["limit"], 10)
-        self.assertEqual(body["filter"]["must"][0]["match"]["any"], [str(exam_id)])
+        embed.assert_called_once_with(queries, "query")
+        searches = query.call_args.kwargs["json"]["searches"]
+        self.assertEqual(len(searches), 4)
+        self.assertTrue(all(search["limit"] == 10 for search in searches))
+        self.assertTrue(all(search["filter"]["must"][0]["match"]["any"] == [str(exam_id)] for search in searches))
         self.assertEqual(query.call_count, 1)
-        self.assertEqual(query.call_args.args, ("POST", "/collections/reference_exams/points/query"))
+        self.assertEqual(query.call_args.args, ("POST", "/collections/reference_exams/points/query/batch"))
 
     def test_reindex_moves_only_the_reference_exam_out_of_the_legacy_collection(self):
         document_id = uuid4()
@@ -183,9 +232,9 @@ class MaterialPipelineTests(unittest.TestCase):
             steps.append((method, path, kwargs["json"]))
 
         with patch.object(vectors, "get_conn", conn), patch.object(vectors, "_index_progress"), \
-             patch.object(vectors, "_embedding_with_retry", return_value=[[1.0]]), \
+             patch.object(vectors, "_embed_passages", return_value=[[1.0]]), \
              patch.object(vectors, "qdrant_request", side_effect=qdrant):
-            vectors._finish_index(document_id, doc, {}, nodes, 1, None, SimpleNamespace(nvidia_embedding_model="test"), "reference_exams", "materials")
+            vectors._finish_index(document_id, doc, {}, nodes, 1, None, SimpleNamespace(embedding_model="test"), "reference_exams", "materials")
 
         self.assertEqual([(op, path) for op, path, *_ in steps], [
             ("POST", "/collections/reference_exams/points/delete?wait=true"),
@@ -199,12 +248,12 @@ class MaterialPipelineTests(unittest.TestCase):
         event = threading.Event()
         job = {"id": str(uuid4()), "status": "pending", "message": "", "cancel": event, "done": threading.Event()}
         payload = SimpleNamespace(extracted_text=None, title="Book", doc_type="textbook", grade_level=5, topic_name=None, metadata={})
-        settings = SimpleNamespace(nvidia_embedding_model="test", qdrant_materials_collection="materials")
+        settings = SimpleNamespace(embedding_model="test", qdrant_materials_collection="materials")
         parsed = SimpleNamespace(result=lambda: ([{"node_id": str(uuid4()), "modality": "text", "page": 1, "text": "test"}], 1, None))
         def upload(*args): event.set()
         with patch.object(material_jobs, "get_settings", return_value=settings), \
-             patch.object(material_jobs._docling_worker, "submit", return_value=parsed), \
-             patch.object(material_jobs, "_embedding_with_retry", return_value=[[1.0]]), \
+             patch.object(material_jobs._parser_worker, "submit", return_value=parsed), \
+             patch.object(material_jobs, "_embed_passages", return_value=[[1.0]]), \
              patch.object(material_jobs, "ensure_materials_collection"), \
              patch.object(material_jobs.storage_service, "put_object_bytes", side_effect=upload), \
              patch.object(material_jobs.storage_service, "delete_material_objects") as cleanup, \
@@ -216,30 +265,29 @@ class MaterialPipelineTests(unittest.TestCase):
         qdrant.assert_not_called()
         db.assert_not_called()
 
-    def test_embedding_batch_limits_image_count_and_preserves_all_nodes(self):
-        nodes = ([{"text": "x"}] * 16) + ([{"image_bytes": b"x"}] * 34) + ([{"text": "y"}] * 40)
+    def test_embedding_batches_only_text_and_keeps_search_batch_size_forty(self):
+        nodes = ([{"modality": "text", "text": "x"}] * 16) + ([{"modality": "image", "image_bytes": b"x"}] * 34) + ([{"modality": "table_text", "text": "y"}] * 40)
         batches = list(vectors._embedding_batches(nodes))
         flattened = [node for _, _, _, batch in batches for node in batch]
-        self.assertEqual(flattened, [node for node in nodes if "image_bytes" not in node] + [node for node in nodes if "image_bytes" in node])
-        self.assertEqual([kind for kind, _, _, _ in batches], ["text", "text", "ảnh", "ảnh", "ảnh", "ảnh"])
-        self.assertTrue(all(len(batch) <= (10 if kind == "ảnh" else 50) for kind, _, _, batch in batches))
+        self.assertEqual(flattened, [node for node in nodes if "image_bytes" not in node])
+        self.assertEqual([len(batch) for _, _, _, batch in batches], [40, 16])
 
-    def test_nvidia_nested_error_message(self):
-        response = httpx.Response(422, json={"error": {"message": "input rejected by content safety screening"}})
-        self.assertEqual(vectors._nvidia_error_detail(response), "input rejected by content safety screening")
+    def test_passage_indexing_uses_gemini_adapter(self):
+        with patch.object(vectors, "embed_texts", return_value=[[1.0]]) as local, patch.object(vectors.httpx, "post") as remote:
+            self.assertEqual(vectors._embed_passages(["Nội dung toán lớp 5"]), [[1.0]])
+        local.assert_called_once_with(["Nội dung toán lớp 5"], "passage")
+        remote.assert_not_called()
 
-    def test_nvidia_validation_error_shows_reason_without_echoing_input(self):
-        settings = SimpleNamespace(nvidia_api_key="nvapi-test", nvidia_base_url="https://example.test/v1", nvidia_embedding_model="model", nvidia_embedding_dimensions=2048)
-        response = httpx.Response(422, request=httpx.Request("POST", "https://example.test/v1/embeddings"), json={"detail": [{"loc": ["body", "input", 4], "msg": "Invalid image", "input": "secret document text"}]})
-        with patch.object(vectors, "get_settings", return_value=settings), patch.object(vectors.httpx, "post", return_value=response) as post:
+    def test_embedding_adapter_failure_is_reported(self):
+        with patch.object(vectors, "embed_texts", side_effect=RuntimeError("test encoder failure")) as local:
             with self.assertRaises(HTTPException) as error:
-                vectors._embedding_with_retry(["secret document text"])
-        self.assertEqual(error.exception.status_code, 422)
-        self.assertIn("body.input.4: Invalid image", error.exception.detail)
+                vectors._embed_passages(["secret document text"])
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("Gemini embedding", error.exception.detail)
         self.assertNotIn("secret document text", error.exception.detail)
-        self.assertEqual(post.call_count, 1)
+        self.assertEqual(local.call_count, 1)
 
-    def test_docling_overlaps_embedding_without_running_twice(self):
+    def test_parser_overlaps_embedding_without_running_twice(self):
         first, second = uuid4(), uuid4()
         first_embedding = threading.Event()
         second_parsed = threading.Event()
@@ -280,7 +328,7 @@ class MaterialPipelineTests(unittest.TestCase):
                 self.assertTrue(second_parsed.wait(3))
             return {"status": "ready"}
 
-        settings = SimpleNamespace(qdrant_materials_collection="materials", nvidia_embedding_model="test")
+        settings = SimpleNamespace(qdrant_materials_collection="materials", embedding_model="test")
         with patch.object(vectors, "get_conn", conn), patch.object(vectors, "get_settings", return_value=settings), \
              patch.object(vectors.storage_service, "get_object_bytes", return_value=(b"pdf", "application/pdf")), \
              patch.object(vectors, "ensure_materials_collection"), patch.object(vectors, "_index_progress"), \
@@ -316,13 +364,16 @@ class MaterialPipelineTests(unittest.TestCase):
 
 
 class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
-    async def run_worksheets(self, mode, *, with_materials=True, failure=None):
+    async def run_worksheets(self, mode, *, with_materials=True, failure=None, planning=False):
         profile_ids = [str(uuid4()), str(uuid4())]
         doc_id = str(uuid4())
-        profiles = [{"student_profile_id": pid, "full_name": f"student-{i}", "plain_text_profile": "private-profile"} for i, pid in enumerate(profile_ids)]
+        profiles = [{"student_profile_id": pid, "full_name": f"student-{i}", "grade_level": 5, "plain_text_profile": "private-profile"} for i, pid in enumerate(profile_ids)]
         config = {"test_id": "t1", "classroom_id": str(uuid4()), "mode": mode, "debug": True,
                   "students": [{"profile_id": pid} for pid in profile_ids],
                   "documents": [{"id": doc_id}] if with_materials else []}
+        if planning:
+            for student, counts in zip(config["students"], ((1, 0, 1, 0), (0, 2, 0, 1))):
+                student["practice_config"] = dict(zip(("multiple_choice", "fill_blank", "short_answer", "written"), counts))
         calls, events, saved = [], [], []
 
         class Cursor:
@@ -341,13 +392,14 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             yield SimpleNamespace(cursor=Cursor)
 
         async def uploaded(form, key, label, pages):
-            return [{"type": "text", "text": key}, {"type": "image_url", "image_url": {"url": f"image:{key}"}}]
+            data = base64.b64encode(key.encode()).decode()
+            return [{"type": "text", "text": key}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}]
 
-        def retrieve(questions, hint, doc_ids, documents, cache, cancelled):
+        def retrieve(questions, hint, doc_ids, documents, cancelled):
             events.append(("rag", copy.deepcopy(questions)))
             if failure == "rag":
                 raise HTTPException(400, "retrieval failed")
-            return [{"type": "text", "text": f"material:{questions[0]['text']}"}], []
+            return {"q1": [{"type": "text", "text": f"material:{questions[0]['text']}"}]}, []
 
         def save(record, metadata, run_id, position):
             saved.append((copy.deepcopy(record), metadata))
@@ -356,29 +408,45 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         def handler(request):
             payload = json.loads(request.content)
             calls.append(payload)
-            name = payload["response_format"]["json_schema"]["name"]
-            content = payload["messages"][1]["content"]
-            if name == "assessment_v06":
+            name = payload["generationConfig"]["responseJsonSchema"]["title"]
+            content = payload["contents"][0]["parts"]
+            if name == "QuestionResult":
                 context = json.loads(content[0]["text"])
                 events.append(("grade", context))
-                output = {"test_id": context["test_id"], "student_id": context["student_id"],
-                          "questions": [{"question_id": "q1", "performance": {"correctness": "unknown", "completion": "incomplete"}, "errors": []}], "recommendations": []}
-                finish = "length" if failure == "grade" and context["student_id"] == profile_ids[0] else "stop"
+                self.assertNotIn("private-profile", json.dumps(payload))
+                output = {"performance": {"correctness": "incorrect" if planning else "unknown", "completion": "incomplete"}, "errors": []}
+                first_student = context["student_readback"][0]["student_answer"] == ["student-answer-0"]
+                finish = "length" if failure == "grade" and first_student else "stop"
+            elif name == "RecommendationOutput":
+                context = json.loads(content[0]["text"])
+                events.append(("recommend", context))
+                output = {"recommendations": []}
+                if planning:
+                    self.assertEqual(context["learning_profile"]["plain_text_profile"], "private-profile")
+                    slot = {"target_question_ids": ["q1"], "learning_objective": "Củng cố phép tính", "difficulty": "foundation", "difficulty_reason": "Theo hồ sơ", "support": "Gợi ý từng bước"}
+                    output.update(recommendations=[{"target_question_ids": ["q1"], "recommend_type": "scaffolding", "reason": "Chưa hoàn tất", "recommendation": "Luyện từng bước"}],
+                                  generation_plan={kind: [slot] * count for kind, count in context["practice_config"].items()})
+                finish = "stop"
             else:
                 key = next(part["text"] for part in content if part.get("text", "").startswith("answer_"))
                 index = profile_ids.index(key.removeprefix("answer_"))
+                exam_key = "shared_exam" if mode == "shared" else f"exam_{profile_ids[index]}"
+                images = [base64.b64decode(part["inlineData"]["data"]).decode()
+                          for part in content if "inlineData" in part]
+                self.assertEqual(images, [exam_key, key])
                 events.append(("read", index))
                 row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
                        "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
                        "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
                 output = {"readback": [] if failure == "parse" and index == 0 else [row]}
-                if name == "worksheet_reader":
-                    output["questions"] = [{"id": "q1", "text": f"Bài 1: đề trên phiếu {index}", "diagram_description": "", "references": []}]
+                if name == "WorksheetOutput":
+                    output["questions"] = [{"id": "q1", "text": f"Bài 1: {exam_key}", "diagram_description": "", "references": [], "source_pages": []}]
                 finish = "stop"
-            return httpx.Response(200, json={"choices": [{"finish_reason": finish, "message": {"content": json.dumps(output)}}], "usage": {"total_tokens": 10}})
+            return httpx.Response(200, json={"candidates": [{"finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}.get(finish, finish), "content": {"parts": [{"text": json.dumps(output)}]}}],
+                                            "usageMetadata": {"totalTokenCount": 10}})
 
-        settings = SimpleNamespace(nvidia_base_url="https://example.test/v1", nvidia_api_key="test", assessment_model="test",
-                                   qdrant_materials_collection="materials", nvidia_embedding_model="embed")
+        settings = SimpleNamespace(gemini_base_url="https://example.test/v1", gemini_api_key="test", assessment_model="test", assessment_concurrency=3,
+                                   qdrant_materials_collection="materials", embedding_model="embed")
         client_type = httpx.AsyncClient
         with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
              patch.object(assessment, "_uploaded_parts", side_effect=uploaded), patch.object(assessment, "_retrieved_material_parts", side_effect=retrieve), \
@@ -387,19 +455,30 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             result = await assessment._run_assessment({"config": json.dumps(config)}, threading.Event())
         return result, calls, events, saved
 
+    async def test_each_student_has_a_separate_whole_paper_plan_and_profile_snapshot(self):
+        result, calls, events, saved = await self.run_worksheets("shared", planning=True)
+        self.assertEqual(len(calls), 6)  # reader + one grade + one summary/plan per student
+        first, second = result["results"]
+        for record in (first, second):
+            self.assertIsNone(record["error"])
+            self.assertEqual({kind: len(slots) for kind, slots in record["generation_plan"].items()}, record["practice_config"])
+            self.assertEqual(record["learning_profile"]["plain_text_profile"], "private-profile")
+        self.assertNotEqual(first["practice_config"], second["practice_config"])
+        self.assertNotEqual(saved[0][0]["generation_plan"], saved[1][0]["generation_plan"])
+
     async def test_shared_worksheet_questions_and_rag_are_reused_without_reusing_answers(self):
         result, calls, events, saved = await self.run_worksheets("shared")
-        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "read", "grade"])
-        self.assertEqual([call["response_format"]["json_schema"]["name"] for call in calls],
-                         ["worksheet_reader", "assessment_v06", "student_answer_reader", "assessment_v06"])
+        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "recommend", "read", "grade", "recommend"])
+        self.assertEqual([call["generationConfig"]["responseJsonSchema"]["title"] for call in calls],
+                         ["WorksheetOutput", "QuestionResult", "RecommendationOutput", "ReaderOutput", "QuestionResult", "RecommendationOutput"])
         self.assertEqual(len(result["results"]), 2)
         first, second = result["results"]
         self.assertEqual(first["parsed_questions"], second["parsed_questions"])
         self.assertNotEqual(first["readback"], second["readback"])
-        for index in (1, 3):
-            content = calls[index]["messages"][1]["content"]
-            self.assertEqual([part["image_url"]["url"] for part in content if part["type"] == "image_url"], ["image:shared_exam"])
-            self.assertIn("material:Bài 1: đề trên phiếu 0", [part.get("text") for part in content])
+        for index in (1, 4):
+            content = calls[index]["contents"][0]["parts"]
+            self.assertEqual([base64.b64decode(part["inlineData"]["data"]).decode() for part in content if "inlineData" in part], ["shared_exam"])
+            self.assertIn("material:Bài 1: shared_exam", [part.get("text") for part in content])
         self.assertNotIn("student-answer", json.dumps(events[1][1]))
         self.assertNotIn("private-profile", json.dumps(calls[0]))
         self.assertEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])
@@ -407,8 +486,8 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_individual_worksheets_retrieve_their_own_questions(self):
         result, calls, events, saved = await self.run_worksheets("individual")
-        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "read", "rag", "grade"])
-        self.assertEqual(len(calls), 4)
+        self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "recommend", "read", "rag", "grade", "recommend"])
+        self.assertEqual(len(calls), 6)
         first, second = result["results"]
         self.assertNotEqual(first["parsed_questions"], second["parsed_questions"])
         self.assertNotEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])
@@ -416,8 +495,8 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_worksheets_without_materials_skip_rag(self):
         for mode in ("shared", "individual"):
             result, calls, events, saved = await self.run_worksheets(mode, with_materials=False)
-            self.assertEqual([event[0] for event in events], ["read", "grade", "read", "grade"])
-            self.assertEqual(len(calls), 4)
+            self.assertEqual([event[0] for event in events], ["read", "grade", "recommend", "read", "grade", "recommend"])
+            self.assertEqual(len(calls), 6)
             self.assertTrue(all(record["error"] is None for record in result["results"]))
 
     async def test_invalid_first_shared_worksheet_stops_without_retry_or_replacement(self):
@@ -431,8 +510,8 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_individual_parse_error_does_not_block_next_worksheet(self):
         result, calls, events, saved = await self.run_worksheets("individual", failure="parse")
-        self.assertEqual(len(calls), 3)
-        self.assertEqual([event[0] for event in events], ["read", "read", "rag", "grade"])
+        self.assertEqual(len(calls), 4)
+        self.assertEqual([event[0] for event in events], ["read", "read", "rag", "grade", "recommend"])
         self.assertEqual(len(result["results"]), 2)
         self.assertIsNone(result["results"][1]["error"])
 
@@ -448,7 +527,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([event[0] for event in events], ["read", "rag"])
                 self.assertTrue(result["warnings"])
             else:
-                self.assertEqual(len(calls), 4)
+                self.assertEqual(len(calls), 5)
                 self.assertEqual(sum(event[0] == "rag" for event in events), 1)
                 self.assertIsNone(result["results"][1]["error"])
 
