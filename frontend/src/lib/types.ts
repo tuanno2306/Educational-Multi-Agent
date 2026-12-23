@@ -116,6 +116,7 @@ export interface PlannedExercise {
 export type GenerationPlan = Record<QuestionType, PlannedExercise[]>;
 
 interface GeneratedExercise extends Omit<PlannedExercise, "target_question_ids"> {
+  exercise_id?: string;
   question: string;
   hints: string[];
   answer: string;
@@ -135,6 +136,49 @@ export interface GeneratorResult {
   warnings: string[];
   complete: boolean;
   counts?: PracticeConfig;
+}
+
+export type EvaluatorRubric =
+  | "math_correctness"
+  | "question_clarity"
+  | "knowledge_scope"
+  | "learner_fit"
+  | "plan_alignment";
+
+export interface EvaluationCheck {
+  status: "pass" | "needs_revision" | "insufficient_evidence";
+  observation: string | null;
+  suggestion: string | null;
+  evidence_node_ids?: string[];
+}
+
+export interface EvaluationReport {
+  version_id: string;
+  rubric_version: "v1";
+  model: string;
+  summary: string;
+  exercises: { exercise_id: string; checks: Record<EvaluatorRubric, EvaluationCheck> }[];
+  paper_structure: EvaluationCheck;
+}
+
+export interface RevisionProposal {
+  proposal_id: string;
+  version_id: string;
+  instruction: string;
+  targets: { exercise_id: string }[];
+  clarification: string | null;
+}
+
+export interface PracticeReview {
+  review_id: string;
+  approved_version_id: string | null;
+  pending_proposal: RevisionProposal | null;
+  versions: {
+    version_id: string;
+    paper: GeneratorResult;
+    evaluation: EvaluationReport | null;
+    revision: RevisionProposal | null;
+  }[];
 }
 
 export interface HealthStatus {

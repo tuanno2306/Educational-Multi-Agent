@@ -6,6 +6,7 @@ import type {
   GeneratorInput,
   GeneratorResult,
   HealthStatus,
+  PracticeReview,
   StudentProfile,
 } from "./types";
 
@@ -123,6 +124,24 @@ export const api = {
   },
   generateExercises: (body: GeneratorInput, signal?: AbortSignal) =>
     apiFetch<GeneratorResult>("/api/generator/run", { method: "POST", body: JSON.stringify(body), signal }),
+  createPracticeReview: (body: GeneratorInput, signal?: AbortSignal) =>
+    apiFetch<{ paper: GeneratorResult; review: PracticeReview | null }>("/api/practice-reviews", {
+      method: "POST", body: JSON.stringify(body), signal,
+    }),
+  getPracticeReview: (id: string, signal?: AbortSignal) =>
+    apiFetch<PracticeReview>(`/api/practice-reviews/${id}`, { signal }),
+  evaluatePracticeVersion: (id: string, version: string, signal?: AbortSignal) =>
+    apiFetch<PracticeReview>(`/api/practice-reviews/${id}/versions/${version}/evaluate`, { method: "POST", signal }),
+  proposePracticeRevision: (id: string, version: string, instruction: string, signal?: AbortSignal) =>
+    apiFetch<PracticeReview>(`/api/practice-reviews/${id}/versions/${version}/proposal`, {
+      method: "POST", body: JSON.stringify({ instruction }), signal,
+    }),
+  revisePracticeVersion: (id: string, version: string, proposalId: string, signal?: AbortSignal) =>
+    apiFetch<PracticeReview>(`/api/practice-reviews/${id}/versions/${version}/revise`, {
+      method: "POST", body: JSON.stringify({ proposal_id: proposalId }), signal,
+    }),
+  approvePracticeVersion: (id: string, version: string, signal?: AbortSignal) =>
+    apiFetch<PracticeReview>(`/api/practice-reviews/${id}/versions/${version}/approve`, { method: "POST", signal }),
   createDocument: (body: {
     title: string;
     doc_type: string;

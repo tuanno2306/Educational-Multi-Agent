@@ -139,7 +139,7 @@ export default function AssessmentPage() {
           <h3 className="mb-3 font-semibold">{r.student_name}</h3>
           {r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}
           {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && r.generation_plan && (
-            <ExerciseGenerator input={{ assessment_run_id: r.run_id, student_profile_id: r.profile_id, grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions), learning_profile: r.learning_profile, practice_config: r.practice_config, generation_plan: r.generation_plan }} />
+            <ExerciseGenerator key={r.run_id} input={{ assessment_run_id: r.run_id, student_profile_id: r.profile_id, grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions), learning_profile: r.learning_profile, practice_config: r.practice_config, generation_plan: r.generation_plan }} />
           )}
           {r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}
           {r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}

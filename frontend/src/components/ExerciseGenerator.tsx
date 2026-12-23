@@ -5,15 +5,15 @@ import { LoaderCircle, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { difficultyLabels, questionFormats } from "@/lib/generator";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
-import type { GeneratorInput, GeneratorResult } from "@/lib/types";
-import { MathMarkdown } from "./MathMarkdown";
-
-const optionLabels = ["A", "B", "C", "D"] as const;
+import type { GeneratorInput, GeneratorResult, PracticeReview as Review } from "@/lib/types";
+import { PracticePaper } from "./PracticePaper";
+import { PracticeReview } from "./PracticeReview";
 
 export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<GeneratorResult | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
   const request = useRef<AbortController | null>(null);
   const incorrectCount = new Set(input.groups.flatMap((group) => group.source_question_ids)).size;
   const total = Object.values(input.practice_config).reduce((sum, count) => sum + count, 0);
@@ -42,8 +42,11 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
     setBusy(true);
     setError("");
     try {
-      const response = await api.generateExercises(input, controller.signal);
-      if (!controller.signal.aborted) setResult(response);
+      const response = await api.createPracticeReview(input, controller.signal);
+      if (!controller.signal.aborted) {
+        setResult(response.paper);
+        setReview(response.review);
+      }
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không sinh được bài tập.");
     } finally {
@@ -59,7 +62,7 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
         <p className="mt-1 text-xs text-slate-500">{incorrectCount ? `${incorrectCount} câu sai · ${total} câu luyện cho toàn bộ đề.` : "Không có câu sai khớp với đề đã tách để sinh bài luyện."}</p>
         <p className="mt-1 text-xs text-slate-500">{questionFormats.filter(({ key }) => input.practice_config[key] > 0).map(({ key, title }) => `${input.practice_config[key]} ${title.toLowerCase()}`).join(" · ") || "Đã chọn chỉ đánh giá, không sinh bài luyện."}</p>
       </div>
-      {incorrectCount > 0 && total > 0 && <button type="button" disabled={busy || plannedCount !== total} onClick={generate}
+      {!review && incorrectCount > 0 && total > 0 && <button type="button" disabled={busy || plannedCount !== total} onClick={generate}
         className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
         {busy ? "Đang sinh đề…" : result ? "Sinh lại đề luyện" : "Sinh đề luyện"}
@@ -80,34 +83,7 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
     {busy && <p role="status" className="text-sm text-slate-600">Đang tìm đoạn tham khảo theo nhóm đề xuất và sinh từng dạng câu theo kế hoạch chung.</p>}
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {result && <p className="text-sm text-slate-600">Đã sinh {generatedCount}/{total} câu{result.complete ? "." : "; các phần hoàn tất được giữ bên dưới."}</p>}
-    {result?.warnings.map((warning, index) => <p key={index} role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{warning}</p>)}
-    {result?.sections.map((section, sectionIndex) => {
-      const start = result.sections.slice(0, sectionIndex).reduce((sum, previous) => sum + previous.exercises.length, 0);
-      return <section key={section.question_type} className="space-y-3 rounded-xl border border-slate-200 p-4">
-        <header className="flex items-center justify-between gap-3">
-          <h5 className="font-semibold text-slate-900">{questionFormats.find(({ key }) => key === section.question_type)?.title}</h5>
-          <span className="text-xs text-slate-500">{section.exercises.length} câu</span>
-        </header>
-        {section.exercises.map((exercise, index) => <article key={index} className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h6 className="font-semibold">Câu {start + index + 1}</h6>
-            <span className="text-xs text-slate-500">Từ {exercise.source_question_ids.join(", ")} · Độ khó mục tiêu: {difficultyLabels[exercise.difficulty]}</span>
-          </div>
-          <MathMarkdown content={exercise.question} />
-          {exercise.options && <ul className="grid gap-2 sm:grid-cols-2" aria-label="Các phương án">
-            {optionLabels.map((label) => <li key={label} className="flex items-start gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
-              <strong>{label}.</strong><MathMarkdown content={exercise.options![label]} />
-            </li>)}
-          </ul>}
-          {exercise.hints.length > 0 && <details><summary className="cursor-pointer font-medium text-blue-700">Gợi ý</summary>
-            <ol className="ml-5 mt-2 list-decimal space-y-1">{exercise.hints.map((hint, i) => <li key={i}><MathMarkdown content={hint} /></li>)}</ol>
-          </details>}
-          <details><summary className="cursor-pointer font-medium text-blue-700">Đáp án và lời giải</summary>
-            <div className="mt-2"><strong>Đáp án</strong><MathMarkdown content={exercise.answer} /></div>
-            <div className="mt-2"><strong>Lời giải</strong><MathMarkdown content={exercise.solution} /></div>
-          </details>
-        </article>)}
-      </section>;
-    })}
+    {review ? <PracticeReview key={review.review_id} initialReview={review} showLink />
+      : result && <PracticePaper paper={result} />}
   </section>;
 }
