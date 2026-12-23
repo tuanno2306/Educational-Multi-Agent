@@ -17,7 +17,7 @@ from app.agents.assessment_baseline import (
 from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.gemini import model_error_detail
 from app.agents.practice import PracticeConfig
-from app.assessment_results import save_result
+from app.assessment_results import AssessmentMaterials, save_result, select_question_materials
 from app.observability import bind_log_context, event, log_step, timed
 from app.config import get_settings
 from app.db import get_conn
@@ -60,7 +60,7 @@ async def _uploaded_parts(form, key: str, label: str, pages: dict) -> list[dict]
 
 @timed("assessment.rag.total")
 def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UUID], documents: dict,
-                              cancelled: threading.Event | None = None) -> tuple[dict[str, list[dict]], list[str]]:
+                              cancelled: threading.Event | None = None) -> tuple[AssessmentMaterials, list[str]]:
     document_ids = [str(item) for item in doc_ids]
     by_question = {question["id"]: question for question in questions}
     warnings = []
@@ -92,7 +92,7 @@ def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UU
     initial = len(merged)
     for hit in expand_materials(list(merged.values()), document_ids):
         merged.setdefault(hit["node_id"], hit)
-    material_parts = {question["id"]: [] for question in questions}
+    materials: AssessmentMaterials = {"node_ids_by_question": {}, "nodes_by_id": {}}
     for hit in merged.values():
         if cancelled and cancelled.is_set():
             raise RuntimeError("Đã hủy đánh giá")
@@ -103,12 +103,14 @@ def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UU
             continue
         doc_type = hit.get("doc_type") or doc.get("doc_type")
         type_label = DOCUMENT_TYPES.get(doc_type, doc_type or "Không xác định")
-        part = {"type": "text", "text": f"Học liệu {doc['title']} (loại: {type_label}; trang {hit.get('page') or 'không xác định'}):\n{hit['text']}"}
+        node_id = hit["node_id"]
+        page = hit.get("page") or "không xác định"
+        materials["nodes_by_id"][node_id] = f"Học liệu {doc['title']} (loại: {type_label}; trang {page}):\n{hit['text']}"
         for question_id in hit["for_questions"]:
-            if question_id in material_parts:
-                material_parts[question_id].append(part)
+            if question_id in by_question:
+                materials["node_ids_by_question"].setdefault(question_id, []).append(node_id)
     logger.info("RAG batch: %s câu, %s node gốc, %s node sau mở rộng", len(questions), initial, len(merged))
-    return material_parts, list(dict.fromkeys(warnings))
+    return materials, list(dict.fromkeys(warnings))
 
 
 
@@ -211,7 +213,8 @@ async def _run_assessment_impl(form, cancelled, run_id):
         for position, (profile, exam, answer) in enumerate(inputs, start=1):
             with bind_log_context(student=position, profile_id=str(profile["student_profile_id"])), log_step("assessment.student.total") as student_metrics:
                 logger.info("Đánh giá học sinh %s/%s (profile=%s): bắt đầu", position, len(inputs), profile["student_profile_id"])
-                material_parts = []
+                materials: AssessmentMaterials = {"node_ids_by_question": {}, "nodes_by_id": {}}
+                incorrect_question_materials = None
                 parsed_questions = shared_questions if config["mode"] == "shared" else None
                 profile_context = build_learning_profile(profile, settings)
                 practice_config = practice_configs[str(profile["student_profile_id"])]
@@ -233,19 +236,23 @@ async def _run_assessment_impl(form, cancelled, run_id):
                         stage = "tìm học liệu"
                         if config["mode"] == "shared" and shared_materials is not None:
                             event("assessment.rag.reused", questions=len(parsed_questions))
-                            material_parts = shared_materials
+                            materials = shared_materials
                         else:
                             retrieval_started = time.monotonic()
                             try:
                                 teacher_hint = str(config.get("retrieval_query") or "").strip()
-                                material_parts, warnings = await asyncio.to_thread(_retrieved_material_parts, parsed_questions, teacher_hint, doc_ids, documents, cancelled)
+                                materials, warnings = await asyncio.to_thread(_retrieved_material_parts, parsed_questions, teacher_hint, doc_ids, documents, cancelled)
                                 run_warnings.extend(warnings)
                             finally:
                                 retrieval_seconds = time.monotonic() - retrieval_started
                             if config["mode"] == "shared":
-                                shared_materials = material_parts
+                                shared_materials = materials
                     stage = "chấm bài"
-                    material_count = sum(len(parts) for parts in material_parts.values()) if isinstance(material_parts, dict) else len(material_parts)
+                    material_parts = {
+                        question_id: [{"type": "text", "text": materials["nodes_by_id"][node_id]} for node_id in node_ids]
+                        for question_id, node_ids in materials["node_ids_by_question"].items()
+                    }
+                    material_count = sum(len(parts) for parts in material_parts.values())
                     logger.info("Đánh giá học sinh %s/%s: đã đọc %s câu, gọi chấm model=%s; số đoạn học liệu gửi=%s", position, len(inputs), len(parsed_questions), settings.assessment_model, material_count)
                     assessment, usage, generation_plan = await run_baseline(
                         client, settings, test_id=test_id,
@@ -255,6 +262,11 @@ async def _run_assessment_impl(form, cancelled, run_id):
                         materials=material_parts, exam=exam, readback=readback, debug=debug, warnings=student_warnings,
                         practice_config=practice_config,
                     )
+                    incorrect_ids = {
+                        row["question_id"] for row in assessment["questions"]
+                        if row["performance"]["correctness"] == "incorrect"
+                    }
+                    incorrect_question_materials = select_question_materials(materials, incorrect_ids)
                     run_warnings.extend(student_warnings)
                     usage = {"assessment": usage, "answer_reader": reader_usage,
                              "scope": "worksheet/answer reading + assessment; excludes retrieval"}
@@ -313,7 +325,10 @@ async def _run_assessment_impl(form, cancelled, run_id):
                     "question_source_profile_id": str(inputs[0][0]["student_profile_id"]) if config["mode"] == "shared" else record["profile_id"],
                 }
                 try:
-                    record["saved_path"] = await asyncio.to_thread(save_result, record, metadata, run_id, position)
+                    record["saved_path"] = await asyncio.to_thread(
+                        save_result, record, metadata, run_id, position,
+                        incorrect_question_materials=incorrect_question_materials,
+                    )
                 except (OSError, ValueError):
                     logger.error("Không thể lưu kết quả assessment run=%s position=%s", run_id, position)
                     record["save_error"] = "Không thể lưu kết quả ra folder; kết quả vẫn hiển thị trên UI."

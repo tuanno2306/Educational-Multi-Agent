@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.db import close_pool, init_pool
 from app.observability import RequestTimingMiddleware, configure_logging, event, log_step
-from app.routers import assessment, classrooms, generator, health, materials, vectors
+from app.routers import assessment, classrooms, generator, health, materials, practice_review, vectors
 
 
 @asynccontextmanager
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(materials.router)
     app.include_router(assessment.router)
     app.include_router(generator.router)
+    app.include_router(practice_review.router)
     app.include_router(vectors.router)
     return app
 

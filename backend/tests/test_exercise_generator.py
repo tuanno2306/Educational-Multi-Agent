@@ -1,15 +1,22 @@
 import asyncio
 import json
+import tempfile
 import unittest
+from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.routers import generator
+from app import practice_reviews
+from app.agents import gemini
+from app.assessment_results import INCORRECT_QUESTION_MATERIALS_FILE, load_incorrect_question_materials, save_result
+from app.routers import generator, practice_review
 
 
 def generator_input():
@@ -30,6 +37,136 @@ def generator_input():
 
 
 class GeneratorTests(unittest.TestCase):
+    def test_review_replaces_only_confirmed_exercises_and_keeps_old_version_on_failure(self):
+        body = generator_input()
+        body.update(assessment_run_id="abc", student_profile_id="student-a")
+        body["practice_config"] = dict.fromkeys(body["practice_config"], 0) | {"short_answer": 7}
+        plans = body["generation_plan"]["short_answer"]
+        body["generation_plan"] = {kind: [] for kind in body["generation_plan"]}
+        body["generation_plan"]["short_answer"] = [plans[index % 2] for index in range(7)]
+        generation_calls = []
+        bad_report = "foreign_node"
+        fail_revision = True
+        single_instruction = "Câu 5 chỉ gợi ý cách làm, đừng ghi phép tính."
+        confirmed_instruction = "Câu 3 và câu 7 chỉ gợi ý cách làm, đừng ghi phép tính."
+
+        async def handler(request):
+            payload = json.loads(request.content)
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
+            title = payload["generationConfig"]["responseJsonSchema"]["title"]
+            if title == "EvaluationSection":
+                checks = {key: {"status": "pass", "observation": None, "suggestion": None} for key in (
+                    "math_correctness", "question_clarity", "knowledge_scope", "learner_fit", "plan_alignment",
+                )}
+                output = {"exercises": [
+                    {"exercise_id": exercise["exercise_id"], "checks": {
+                        **checks, "knowledge_scope": {
+                            **checks["knowledge_scope"],
+                            "evidence_node_ids": (["node-a"] if exercise["source_question_ids"] == ["q1"] else []),
+                        },
+                    }} for exercise in context["exercises"]
+                ]}
+                if bad_report == "foreign_node":
+                    output["exercises"][0]["checks"]["knowledge_scope"]["evidence_node_ids"] = ["foreign"]
+                elif bad_report == "duplicate":
+                    output["exercises"][1]["exercise_id"] = output["exercises"][0]["exercise_id"]
+                elif bad_report == "missing":
+                    output["exercises"].pop()
+            elif title == "RevisionScope":
+                teacher_instruction = context["teacher_instruction"]
+                if teacher_instruction == "Sửa lại cho hợp hơn":
+                    output = {"targets": [], "clarification": "Bạn muốn sửa câu nào?"}
+                else:
+                    indices = {single_instruction: (4,), confirmed_instruction: (2, 6)}[teacher_instruction]
+                    output = {
+                        "targets": [{"exercise_id": context["exercises"][index]["exercise_id"]} for index in indices],
+                        "clarification": None,
+                    }
+            else:
+                generation_calls.append(context)
+                revised = "revision" in context
+                count = context["requested_count"] - int(revised and fail_revision)
+                output = {"exercises": [{"question": f"{'Bản sửa' if revised else 'Bản đầu'} {i}",
+                                         "hints": [], "answer": "10", "solution": "5 × 2 = 10"}
+                                        for i in range(count)]}
+            return httpx.Response(200, json={"candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(output)}]}},
+            ]})
+
+        model_client = httpx.AsyncClient
+        settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test",
+                                   assessment_model="test-model", generator_concurrency=2)
+        materials = {"nodes_by_id": {"node-a": "Tính diện tích"}, "node_ids_by_question": {"q1": ["node-a"]}}
+        with tempfile.TemporaryDirectory() as temp, \
+             patch.object(practice_reviews, "REVIEW_DIR", Path(temp)), \
+             patch.object(generator, "load_incorrect_question_materials", return_value=materials) as load_materials, \
+             patch.object(practice_review, "get_settings", return_value=settings), \
+             patch.object(generator, "get_settings", return_value=settings), \
+             patch.object(generator, "retrieve_reference_exams_batch", side_effect=lambda queries, **_: [[] for _ in queries]), \
+             patch.object(gemini, "_reserve_request"), \
+             patch.object(httpx, "AsyncClient", side_effect=lambda **_: model_client(transport=httpx.MockTransport(handler))):
+            client = TestClient(app)
+            response = client.post("/api/practice-reviews", json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            review = response.json()["review"]
+            original = review["versions"][0]
+            base = f"/api/practice-reviews/{review['review_id']}"
+            version = f"{base}/versions/{original['version_id']}"
+            self.assertEqual(client.post(f"{version}/approve").status_code, 409)
+            for bad_report in ("foreign_node", "duplicate", "missing"):
+                response = client.post(f"{version}/evaluate")
+                self.assertEqual(response.status_code, 502, response.text)
+            bad_report = ""
+            response = client.post(f"{version}/evaluate")
+            self.assertEqual(response.status_code, 200, response.text)
+            report = response.json()["versions"][0]["evaluation"]
+            self.assertEqual(report["paper_structure"]["status"], "pass")
+            self.assertEqual(report["exercises"][1]["checks"]["knowledge_scope"]["status"], "insufficient_evidence")
+            ambiguous = client.post(f"{version}/proposal", json={"instruction": "Sửa lại cho hợp hơn"})
+            self.assertEqual(ambiguous.status_code, 200, ambiguous.text)
+            pending = ambiguous.json()["pending_proposal"]
+            self.assertEqual(pending["targets"], [])
+            self.assertTrue(pending["clarification"])
+            self.assertEqual(client.post(f"{version}/revise", json={"proposal_id": pending["proposal_id"]}).status_code, 409)
+            single_proposal = client.post(f"{version}/proposal", json={"instruction": single_instruction})
+            self.assertEqual(single_proposal.status_code, 200, single_proposal.text)
+            single_pending = single_proposal.json()["pending_proposal"]
+            self.assertEqual(single_pending["instruction"], single_instruction)
+            self.assertEqual(single_pending["targets"], [{"exercise_id": "short_answer:5"}])
+            proposal = client.post(f"{version}/proposal", json={"instruction": confirmed_instruction})
+            self.assertEqual(proposal.status_code, 200, proposal.text)
+            self.assertEqual(len(generation_calls), 1)
+            pending = proposal.json()["pending_proposal"]
+            self.assertEqual(pending["instruction"], confirmed_instruction)
+            self.assertEqual(pending["targets"], [{"exercise_id": "short_answer:3"}, {"exercise_id": "short_answer:7"}])
+
+            saved_review = practice_reviews.load_review(UUID(review["review_id"]))
+            saved_review["pending_proposal"]["targets"][0]["reason"] = "Diễn giải của phiên cũ"
+            practice_reviews.save_review(saved_review)
+            reopened = client.get(base)
+            self.assertEqual(reopened.status_code, 200, reopened.text)
+            self.assertEqual(reopened.json()["pending_proposal"]["instruction"], confirmed_instruction)
+            confirmation = {"proposal_id": pending["proposal_id"]}
+            self.assertEqual(client.post(f"{version}/revise", json=confirmation).status_code, 502)
+            self.assertEqual(len(client.get(base).json()["versions"]), 1)
+            fail_revision = False
+            revised = client.post(f"{version}/revise", json=confirmation)
+            self.assertEqual(revised.status_code, 200, revised.text)
+            self.assertEqual(generation_calls[-1]["requested_count"], 2)
+            self.assertEqual(generation_calls[-1]["revision"]["teacher_instruction"], confirmed_instruction)
+            self.assertEqual(client.post(f"{version}/revise", json=confirmation).status_code, 409)
+            updated = revised.json()["versions"][-1]
+            old_items = original["paper"]["sections"][0]["exercises"]
+            new_items = updated["paper"]["sections"][0]["exercises"]
+            self.assertEqual([i for i, (a, b) in enumerate(zip(old_items, new_items, strict=True)) if a != b], [2, 6])
+            self.assertEqual([item["exercise_id"] for item in old_items], [item["exercise_id"] for item in new_items])
+            revised_path = f"{base}/versions/{updated['version_id']}"
+            self.assertEqual(client.post(f"{revised_path}/evaluate").status_code, 200)
+            approved = client.post(f"{revised_path}/approve")
+            self.assertEqual(approved.status_code, 200, approved.text)
+            self.assertEqual(approved.json()["approved_version_id"], updated["version_id"])
+            load_materials.assert_called_once_with("abc", "student-a")
+
     def post_with_model(self, body, *, fail_type=None, wrong_count=False, lookup_error=False):
         calls = []
         active = peak = 0
@@ -83,6 +220,7 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual(context["learning_profile"], body["learning_profile"])
             self.assertEqual(context["paper_plan"], body["generation_plan"])
             self.assertEqual(context["section_plan"], body["generation_plan"][kind])
+            self.assertNotIn("assessment_materials", context)
             ids = {qid for slot in context["section_plan"] for qid in slot["target_question_ids"]}
             expected_groups = [group for group in body["groups"] if ids.intersection(group["source_question_ids"])]
             self.assertEqual([group["query"] for group in context["reference_groups"]], [group["query"] for group in expected_groups])
@@ -101,6 +239,60 @@ class GeneratorTests(unittest.TestCase):
             for exercise, slot in zip(section["exercises"], slots):
                 self.assertEqual(exercise["source_question_ids"], slot["target_question_ids"])
                 self.assertEqual(exercise["difficulty"], slot["difficulty"])
+
+    def test_reads_only_the_students_materials_and_sends_each_node_once_per_section(self):
+        body = generator_input()
+        body.update(assessment_run_id="abc", student_profile_id="student-b")
+        materials = {
+            "node_ids_by_question": {"q1": ["a"], "q2": ["a", "b"], "q3": ["c"]},
+            "nodes_by_id": {"a": "Đoạn chung", "b": "Đoạn riêng của q2", "c": "Đoạn của q3"},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            save_result({}, {"profile_id": "student-a"}, "abc", 1, root,
+                        incorrect_question_materials={"node_ids_by_question": {}, "nodes_by_id": {}})
+            save_result({}, {"profile_id": "student-b"}, "abc", 2, root, incorrect_question_materials=materials)
+            with patch.object(generator, "load_incorrect_question_materials",
+                              wraps=partial(load_incorrect_question_materials, root=root)) as load:
+                response, calls, _, _ = self.post_with_model(body)
+            load.assert_called_once_with("abc", "student-b")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["warnings"], [])
+        self.assertEqual(len(calls), 4)
+        for payload in calls:
+            self.assertIn("Chỉ dùng assessment_materials để xác định phạm vi kiến thức của các câu nguồn.",
+                          payload["systemInstruction"]["parts"][0]["text"])
+            context = json.loads(payload["contents"][0]["parts"][0]["text"])
+            selected = context["assessment_materials"]
+            if context["section_type"] in ("multiple_choice", "short_answer"):
+                self.assertEqual(selected["node_ids_by_question"], {"q1": ["a"], "q2": ["a", "b"]})
+                self.assertEqual(selected["nodes_by_id"], {"a": "Đoạn chung", "b": "Đoạn riêng của q2"})
+            else:
+                self.assertEqual(selected["node_ids_by_question"], {"q1": ["a"]})
+                self.assertEqual(selected["nodes_by_id"], {"a": "Đoạn chung"})
+
+    def test_empty_missing_or_invalid_materials_still_allow_generation(self):
+        body = generator_input()
+        body.update(assessment_run_id="abc", student_profile_id="student-a")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = Path(save_result({}, {"profile_id": "student-a"}, "abc", 1, root))
+            materials_path = folder / INCORRECT_QUESTION_MATERIALS_FILE
+            empty_materials = {"node_ids_by_question": {}, "nodes_by_id": {}}
+            for content, expected_warnings in ((None, 1), ("{", 1), (json.dumps(empty_materials), 0)):
+                with self.subTest(content=content):
+                    if content is not None:
+                        materials_path.write_text(content, encoding="utf-8")
+                    with patch.object(generator, "load_incorrect_question_materials",
+                                      wraps=partial(load_incorrect_question_materials, root=root)):
+                        response, calls, lookup, _ = self.post_with_model(body)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertTrue(response.json()["complete"])
+                    self.assertEqual(len(response.json()["warnings"]), expected_warnings)
+                    lookup.assert_called_once()
+                    for payload in calls:
+                        context = json.loads(payload["contents"][0]["parts"][0]["text"])
+                        self.assertNotIn("assessment_materials", context)
 
     def test_zero_quotas_skip_formats_and_same_question_can_cover_multiple_types(self):
         body = generator_input()

@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from app.routers import vectors
 from app import material_jobs
+from app.assessment_results import select_question_materials
 from app.routers import assessment
 from app.main import app
 from app.storage import SupabaseStorageService
@@ -101,6 +102,29 @@ class MaterialPipelineTests(unittest.TestCase):
         self.assertEqual([hit["node_id"] for hit in expanded], ["e", "f"])
         self.assertEqual(expanded[0]["for_questions"], ["q1", "q2"])
         self.assertEqual(query.call_count, 3)
+
+    def test_material_selection_retains_shared_nodes_for_an_incorrect_question(self):
+        document_id = uuid4()
+        payload = {"document_id": str(document_id), "page": 1, "modality": "text"}
+        hits = [[{**payload, "node_id": "a", "text": "Hit của q1"}],
+                [{**payload, "node_id": "b", "text": "Hit của q2"}]]
+        points = [{"id": "a", "payload": payload},
+                  {"id": "c", "payload": {**payload, "text": "Node mở rộng"}}]
+        questions = [{"id": qid, "text": qid, "diagram_description": "", "references": []} for qid in ("q1", "q2")]
+        with patch.object(assessment, "retrieve_materials_batch", return_value=hits), \
+             patch.object(vectors, "get_settings", return_value=SimpleNamespace(qdrant_materials_collection="materials")), \
+             patch.object(vectors, "ensure_materials_collection"), \
+             patch.object(vectors, "qdrant_request", return_value={"result": {"points": points}}):
+            materials, _ = assessment._retrieved_material_parts(questions, "", [document_id], {
+                str(document_id): {"title": "Học liệu kiểm tra", "doc_type": "textbook"},
+            })
+        only_q2 = select_question_materials(materials, {"q2"})
+        self.assertEqual(only_q2["node_ids_by_question"], {"q2": ["a", "b", "c"]})
+        self.assertEqual(list(only_q2["nodes_by_id"]), ["a", "b", "c"])
+        self.assertTrue(only_q2["nodes_by_id"]["a"].endswith("Hit của q1"))
+        both = select_question_materials(materials, {"q1", "q2"})
+        self.assertEqual(both["node_ids_by_question"], {"q1": ["a", "b", "c"], "q2": ["a", "b", "c"]})
+        self.assertEqual(both["nodes_by_id"], only_q2["nodes_by_id"])
 
     def test_assessment_error_reports_gemini_detail(self):
         response = httpx.Response(429, json={"error": {"message": "Quota exceeded", "status": "RESOURCE_EXHAUSTED"}})
@@ -364,7 +388,7 @@ class MaterialPipelineTests(unittest.TestCase):
 
 
 class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
-    async def run_worksheets(self, mode, *, with_materials=True, failure=None, planning=False):
+    async def run_worksheets(self, mode, *, with_materials=True, failure=None, planning=False, incorrect_students=()):
         profile_ids = [str(uuid4()), str(uuid4())]
         doc_id = str(uuid4())
         profiles = [{"student_profile_id": pid, "full_name": f"student-{i}", "grade_level": 5, "plain_text_profile": "private-profile"} for i, pid in enumerate(profile_ids)]
@@ -374,6 +398,9 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         if planning:
             for student, counts in zip(config["students"], ((1, 0, 1, 0), (0, 2, 0, 1))):
                 student["practice_config"] = dict(zip(("multiple_choice", "fill_blank", "short_answer", "written"), counts))
+        elif incorrect_students:
+            for student in config["students"]:
+                student["practice_config"] = {"multiple_choice": 0, "written": 0}
         calls, events, saved = [], [], []
 
         class Cursor:
@@ -399,10 +426,10 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             events.append(("rag", copy.deepcopy(questions)))
             if failure == "rag":
                 raise HTTPException(400, "retrieval failed")
-            return {"q1": [{"type": "text", "text": f"material:{questions[0]['text']}"}]}, []
+            return {"node_ids_by_question": {"q1": ["a"]}, "nodes_by_id": {"a": f"material:{questions[0]['text']}"}}, []
 
-        def save(record, metadata, run_id, position):
-            saved.append((copy.deepcopy(record), metadata))
+        def save(record, metadata, run_id, position, *, incorrect_question_materials=None):
+            saved.append((copy.deepcopy(record), metadata, incorrect_question_materials))
             return f"saved/student-{position}"
 
         def handler(request):
@@ -414,8 +441,12 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 context = json.loads(content[0]["text"])
                 events.append(("grade", context))
                 self.assertNotIn("private-profile", json.dumps(payload))
-                output = {"performance": {"correctness": "incorrect" if planning else "unknown", "completion": "incomplete"}, "errors": []}
-                first_student = context["student_readback"][0]["student_answer"] == ["student-answer-0"]
+                student_answers = [answer for row in context["student_readback"] for answer in row["student_answer"]]
+                correctness = "correct" if incorrect_students else "unknown"
+                if planning or any(answer in incorrect_students for answer in student_answers):
+                    correctness = "incorrect"
+                output = {"performance": {"correctness": correctness, "completion": "incomplete"}, "errors": []}
+                first_student = student_answers == ["student-answer-0"]
                 finish = "length" if failure == "grade" and first_student else "stop"
             elif name == "RecommendationOutput":
                 context = json.loads(content[0]["text"])
@@ -438,8 +469,9 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
                        "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
                        "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
-                output = {"readback": [] if failure == "parse" and index == 0 else [row]}
-                if name == "WorksheetOutput":
+                invalid_worksheet = failure == "parse" and index == 0
+                output = {"readback": [] if invalid_worksheet else [row]}
+                if name == "WorksheetOutput" and not invalid_worksheet:
                     output["questions"] = [{"id": "q1", "text": f"Bài 1: {exam_key}", "diagram_description": "", "references": [], "source_pages": []}]
                 finish = "stop"
             return httpx.Response(200, json={"candidates": [{"finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}.get(finish, finish), "content": {"parts": [{"text": json.dumps(output)}]}}],
@@ -467,7 +499,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(saved[0][0]["generation_plan"], saved[1][0]["generation_plan"])
 
     async def test_shared_worksheet_questions_and_rag_are_reused_without_reusing_answers(self):
-        result, calls, events, saved = await self.run_worksheets("shared")
+        result, calls, events, saved = await self.run_worksheets("shared", incorrect_students=("student-answer-1",))
         self.assertEqual([event[0] for event in events], ["read", "rag", "grade", "recommend", "read", "grade", "recommend"])
         self.assertEqual([call["generationConfig"]["responseJsonSchema"]["title"] for call in calls],
                          ["WorksheetOutput", "QuestionResult", "RecommendationOutput", "ReaderOutput", "QuestionResult", "RecommendationOutput"])
@@ -482,6 +514,8 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("student-answer", json.dumps(events[1][1]))
         self.assertNotIn("private-profile", json.dumps(calls[0]))
         self.assertEqual(saved[0][1]["question_source_profile_id"], saved[1][1]["question_source_profile_id"])
+        self.assertEqual(saved[0][2], {"node_ids_by_question": {}, "nodes_by_id": {}})
+        self.assertEqual(saved[1][2], {"node_ids_by_question": {"q1": ["a"]}, "nodes_by_id": {"a": "material:Bài 1: shared_exam"}})
         self.assertTrue(all(record["error"] is None for record in result["results"]))
 
     async def test_individual_worksheets_retrieve_their_own_questions(self):
