@@ -7,8 +7,6 @@ import { buildGeneratorGroups, defaultPracticeConfig, questionFormats } from "@/
 import { AssessmentResult } from "@/components/AssessmentResult";
 import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
 import { ExerciseGenerator } from "@/components/ExerciseGenerator";
-import { ProcessingTimings } from "@/components/ProcessingTimings";
-import type { ProcessingTimingReport } from "@/lib/types";
 import { MathMarkdown } from "@/components/MathMarkdown";
 import type { AssessmentData, Classroom, DocumentItem, GenerationPlan, ParsedExamQuestion, PracticeConfig, StudentProfile } from "@/lib/types";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
@@ -46,7 +44,6 @@ export default function AssessmentPage() {
   const [retrievalQuery, setRetrievalQuery] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [timings, setTimings] = useState<ProcessingTimingReport>();
   const [error, setError] = useState("");
   const [debug, setDebug] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,7 +75,7 @@ export default function AssessmentPage() {
       setError("Một học liệu đã chọn không còn sẵn sàng và đã được bỏ chọn.");
     }
   }, [documents, docPages]);
-  useEffect(() => { setSelected({}); setResults([]); setTimings(undefined); setStudents([]); if (classId) api.listClassroomStudents(classId).then((v) => setStudents(v.items)).catch((e) => setError(e.message)); }, [classId]);
+  useEffect(() => { setSelected({}); setResults([]); setStudents([]); if (classId) api.listClassroomStudents(classId).then((v) => setStudents(v.items)).catch((e) => setError(e.message)); }, [classId]);
   function update(id: string, next: Partial<Selection>) { setSelected((prev) => ({ ...prev, [id]: { ...prev[id], ...next } })); }
   function toggle(id: string) { setSelected((prev) => { const next = { ...prev }; if (next[id]) delete next[id]; else next[id] = emptySelection(); return next; }); }
   async function run() {
@@ -86,7 +83,7 @@ export default function AssessmentPage() {
     if (!ids.length || (mode === "shared" && !shared) || ids.some((id) => !selected[id].answer || (mode === "individual" && !selected[id].exam))) { setError("Chọn học sinh, đề kiểm tra và bài làm cho từng học sinh."); return; }
     if (useAnswerKey && (mode === "shared" ? !sharedAnswerKey : ids.some((id) => !selected[id].answerKey))) { setError("Thêm PDF đáp án giáo viên cho đề đã chọn, hoặc bỏ chọn chấm theo đáp án."); return; }
     if (ids.some((id) => Object.values(selected[id].practiceConfig).some((n) => !Number.isInteger(n) || n < 0) || Object.values(selected[id].practiceConfig).reduce((sum, n) => sum + n, 0) > 100)) { setError("Số câu mỗi dạng phải là số nguyên không âm; tổng số câu mỗi đề tối đa 100."); return; }
-    setError(""); setResults([]); setWarnings([]); setTimings(undefined); setBusy(true);
+    setError(""); setResults([]); setWarnings([]); setBusy(true);
     const controller = new AbortController();
     assessmentRequest.current = controller;
     try {
@@ -114,7 +111,7 @@ export default function AssessmentPage() {
       const response = await fetch(`${API_BASE}/api/assessment/run`, { method: "POST", body: form, signal: controller.signal });
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không thể chạy đánh giá");
-      setResults(body.results); setWarnings(body.warnings || []); setTimings(body.processing_timings);
+      setResults(body.results); setWarnings(body.warnings || []);
     } catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Không thể kết nối backend"); } finally { if (assessmentRequest.current === controller) assessmentRequest.current = null; setBusy(false); }
   }
   return <div className="mx-auto max-w-6xl space-y-6 px-5 py-8 lg:px-9">
@@ -177,7 +174,6 @@ export default function AssessmentPage() {
     </section>}
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={debug} disabled={busy} onChange={(e) => setDebug(e.target.checked)} />Debug: xem lượt đọc bài, các lượt chấm từng câu và lượt tổng hợp đề xuất</label>
     <div className="flex flex-wrap items-center gap-4"><button disabled={busy} onClick={run} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">{busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ClipboardCheck className="h-4 w-4" />}{busy ? "Đang đánh giá…" : "Chạy đánh giá demo"}</button><span className="text-xs text-slate-500">Kết quả tự lưu vào output/assessment; cần giáo viên kiểm tra.</span></div>
-    <ProcessingTimings data={timings} title="Thời gian Assessment theo batch" />
     {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cảnh báo xử lý:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
     {results.length > 0 && <section className="space-y-3">
       <h2 className="text-xl font-semibold">Kết quả tham khảo</h2>

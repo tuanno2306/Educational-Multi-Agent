@@ -29,14 +29,15 @@ vẫn được giữ. Sau khi sửa code, chạy lại `docker compose up --buil
 
 ## Log thời gian và theo dõi lượt chạy
 
-UI có bảng **Thời gian xử lý theo batch** cho Assessment, Generator, Evaluator,
-đề xuất sửa và xử lý PDF mới. Số liệu do code đo, không do LLM ước lượng.
+Thống kê thời gian theo batch cho Assessment, Generator, Evaluator, đề xuất sửa
+và xử lý PDF được ghi vào log và file kết quả để tổng hợp làm slide.
+Số liệu do code đo, không do LLM ước lượng.
 Mỗi bước chỉ giữ batch đầu tiên đủ kích thước; nếu không đủ một batch thì giữ
 batch đầu với số phần tử thực tế. Với request chạy song song, dùng **max** thời
 gian xử lý từng request của batch đó, không cộng các request hay các batch sau.
 Loại thời gian chờ quota/cooldown, sleep retry, hàng đợi semaphore và HTTP attempt
 bị lỗi trước khi thử lại. Ví dụ 5 request mỗi request xử lý 10 giây, phải chia
-thành nhiều đợt quota mất 150 giây thực tế, thì bảng ghi **10 giây/batch 5 request**.
+thành nhiều đợt quota mất 150 giây thực tế, thì báo cáo ghi **10 giây/batch 5 request**.
 Đây là số đo xử lý đã loại chờ, không phải độ trễ người dùng phải đợi cả lượt.
 
 API trả `processing_timings` riêng, không đưa trường này vào schema gửi LLM.
@@ -44,7 +45,7 @@ Assessment lưu thêm `output/assessment/<run_id>/processing_timings.json`;
 đề sinh/sửa và báo cáo Evaluator giữ số liệu theo từng phiên bản trong phiên duyệt.
 Log `processing.timings` chứa một báo cáo cho mỗi thao tác.
 Các `latency_seconds` và log tổng thời gian cũ vẫn là dữ liệu chẩn đoán wall-clock,
-không dùng làm thống kê xử lý/batch và không được cộng vào bảng này.
+không dùng làm thống kê xử lý/batch và không được cộng vào báo cáo này.
 
 Backend ghi log ra console, mặc định `LOG_LEVEL=INFO`. Docker xem bằng
 `docker compose logs -f app`. Log có timestamp và `request_id`, `run_id`,

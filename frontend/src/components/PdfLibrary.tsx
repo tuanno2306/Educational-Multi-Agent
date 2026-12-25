@@ -4,15 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Trash2, Upload, X } from "lucide-react";
 import { API_BASE, api, fileProxyUrl } from "@/lib/api";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
-import { ProcessingTimings } from "./ProcessingTimings";
-import type { ProcessingTimingReport } from "@/lib/types";
 import type { DocumentItem, DocumentLibrary } from "@/lib/types";
 
 const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const labelClass = "mb-1.5 block text-xs font-semibold text-slate-600";
 const acceptedFiles = ".pdf,application/pdf";
 const documentTypes: Record<string, string> = { syllabus: "Đề cương", textbook: "Sách giáo khoa", lesson_plan: "Kế hoạch bài dạy" };
-type MaterialJob = { id: string; status: string; message: string; title: string; processing_timings?: ProcessingTimingReport };
+type MaterialJob = { id: string; status: string; message: string; title: string };
 const activeJob = (job: MaterialJob) => ["pending", "indexing", "cleanup_failed"].includes(job.status);
 
 async function jobRequest(path: string, options?: RequestInit) {
@@ -154,7 +152,6 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
       {jobs.filter((job) => job.status !== "ready" && job.status !== "cancelled").map((job) => <div key={job.id} role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm"><strong>{job.title}</strong><p className={job.status === "failed" || job.status === "cleanup_failed" ? "text-rose-700" : "text-slate-600"}>{job.message}</p></div>)}
-      {jobs.filter((job) => job.processing_timings).map((job) => <ProcessingTimings key={`timing-${job.id}`} data={job.processing_timings} title={`Thời gian xử lý: ${job.title}`} />)}
         <div className="grid items-start gap-6 xl:grid-cols-12">
           <form
             onSubmit={saveDocument}

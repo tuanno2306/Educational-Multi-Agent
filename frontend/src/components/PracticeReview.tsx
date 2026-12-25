@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { PracticeReview as Review } from "@/lib/types";
 import { PracticePaper } from "./PracticePaper";
-import { ProcessingTimings } from "./ProcessingTimings";
 
 type ReviewAction = (signal: AbortSignal) => Promise<void>;
 const buttonClass = "rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50";
@@ -125,9 +124,6 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
     </div>}
     {version.revision && <p className="rounded-lg bg-slate-50 p-3 text-sm"><strong>Yêu cầu đã sửa</strong> {version.revision.instruction}</p>}
     <PracticePaper paper={version.paper} evaluation={version.evaluation} />
-    <ProcessingTimings data={version.paper.processing_timings} title="Thời gian Generator theo batch" />
-    <ProcessingTimings data={version.evaluation_timings} title="Thời gian Evaluator theo batch" />
-    <ProcessingTimings data={version.revision?.processing_timings} title="Thời gian đề xuất sửa theo batch" />
     {isCurrent && isOpen && !version.evaluation && !busy &&
       <button type="button" className={buttonClass}
         onClick={() => void run("Đang đánh giá đề…", (signal) => evaluate(review.review_id, version.version_id, signal))}>
@@ -148,7 +144,6 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
       </label>
       <button type="button" className={buttonClass} disabled={busy || !instruction.trim()} onClick={propose}>Đề xuất các câu cần sửa</button>
       {proposal && <div className="space-y-2 rounded-lg bg-blue-50 p-3 text-sm">
-        <ProcessingTimings data={proposal.processing_timings} title="Thời gian xác định phạm vi sửa" />
         {proposal.clarification && <p>{proposal.clarification}</p>}
         {proposal.targets.length > 0 && <>
           <div>
