@@ -12,6 +12,7 @@ from docling_core.types.doc import TableItem, TextItem
 from pypdf import PdfReader
 
 from app.observability import event, log_step, timed
+from app.processing_timings import processing_step
 
 LAYOUT_VERSION = "docling-text-v2"
 
@@ -105,7 +106,7 @@ def parse_pdf(data: bytes, document_id: uuid.UUID, on_progress=lambda _message: 
     for first in range(1, page_count + 1, 5):
         last = min(first + 4, page_count)
         on_progress(f"Đang phân tích bố cục và OCR trang {first}–{last}/{page_count}")
-        with log_step("parser.docling.batch", first_page=first, last_page=last, total_pages=page_count):
+        with processing_step("index.parse", items=last - first + 1, capacity=5, unit="pages"), log_step("parser.docling.batch", first_page=first, last_page=last, total_pages=page_count):
             result = converter.convert(DocumentStream(name="material.pdf", stream=io.BytesIO(data)), page_range=(first, last))
         if str(result.status).lower().split(".")[-1] != "success":
             raise ValueError(f"Docling không phân tích đầy đủ các trang {first}–{last}")

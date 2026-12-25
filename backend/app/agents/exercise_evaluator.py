@@ -7,6 +7,7 @@ import httpx
 from pydantic import Field, ValidationError
 
 from app.agents.batches import bounded_map
+from app.processing_timings import profile_step
 from app.agents.exercise_generator import GENERATOR_MAX_TOKENS, GENERATOR_THINKING_LEVEL
 from app.agents.gemini import ModelResponseError, generate_json
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS, PracticeModel
@@ -83,6 +84,7 @@ def exercise_id(kind: str, index: int) -> str:
     return f"{kind}:{index + 1}"
 
 
+@profile_step("evaluator.paper_structure", unit="papers")
 def check_paper_structure(sections, plan) -> Check:
     by_kind = {section["question_type"]: section["exercises"] for section in sections}
     problems = []
@@ -175,6 +177,7 @@ async def evaluate_paper(client, settings, *, version_id, sections, plan, learni
                             exercises=exercises, paper_structure=structure)
 
 
+@profile_step("evaluator.revision_scope")
 async def propose_revision(client, settings, *, exercises, evaluation, instruction) -> RevisionScope:
     result = await _structured_reply(client, settings, REVISION_SCOPE_INSTRUCTION, {
         "exercises": exercises, "feedback": evaluation, "teacher_instruction": instruction,

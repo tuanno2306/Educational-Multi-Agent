@@ -86,4 +86,6 @@ def merge_revision(original, generated, revisions):
             if kind == "multiple_choice":
                 exercise["options"] = replacement["options"]
     paper["warnings"] = list(generated["warnings"])
+    if "processing_timings" in generated:
+        paper["processing_timings"] = copy.deepcopy(generated["processing_timings"])
     return paper

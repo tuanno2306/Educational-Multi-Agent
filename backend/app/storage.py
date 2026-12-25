@@ -6,6 +6,7 @@ from urllib.parse import quote
 import httpx
 
 from app.observability import log_step
+from app.processing_timings import processing_step
 from app.config import get_settings
 
 
@@ -39,7 +40,7 @@ class SupabaseStorageService:
         if not key.startswith("sb_secret_"):
             headers["Authorization"] = f"Bearer {key}"
         try:
-            with log_step("storage.request", method=method, path=path.split("?", 1)[0],
+            with processing_step("storage.upload" if method in ("POST", "PUT") and "/object/" in path else "storage.metadata"), log_step("storage.request", method=method, path=path.split("?", 1)[0],
                           upload_bytes=len(kwargs.get("content") or b"")) as metrics:
                 response = httpx.request(method, f"{url}/storage/v1{path}", headers=headers, timeout=120, **kwargs)
                 metrics.update(http_status=response.status_code, response_bytes=len(response.content))

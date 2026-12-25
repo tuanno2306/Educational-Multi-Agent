@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.observability import event, log_step, timed
+from app.processing_timings import processing_step
 from app.config import get_settings
 from app.embeddings import embed_texts, _error_detail
 from app.db import get_conn
@@ -46,17 +47,29 @@ def qdrant_request(method, path, **kwargs):
     settings = get_settings()
     if not settings.qdrant_url or not settings.qdrant_api_key:
         raise HTTPException(503, "Chưa cấu hình QDRANT_URL và QDRANT_API_KEY trong .env")
-    try:
-        started = time.monotonic()
-        response = httpx.request(method, settings.qdrant_url.rstrip("/") + path, headers={"api-key": settings.qdrant_api_key}, timeout=120, **kwargs)
-        event("qdrant.response", method=method, path=path, http_status=response.status_code, seconds=round(time.monotonic() - started, 3))
-        response.raise_for_status()
-        return response.json()
-    except httpx.HTTPStatusError as exc:
-        raise HTTPException(502, f"Qdrant trả lỗi HTTP {exc.response.status_code}") from exc
-    except httpx.RequestError as exc:
-        event("qdrant.failed", level=logging.ERROR, method=method, path=path, error_type=type(exc).__name__, seconds=round(time.monotonic() - started, 3))
-        raise HTTPException(503, "Không kết nối được Qdrant Cloud") from exc
+    body = kwargs.get("json") or {}
+    if path.endswith("/points/query/batch"):
+        step, size, capacity, unit = "vector.search", len(body.get("searches", [])), EMBEDDING_BATCH_SIZE, "queries"
+    elif path.endswith("/points/query"):
+        step, size, capacity, unit = "vector.search", 1, EMBEDDING_BATCH_SIZE, "queries"
+    elif path.endswith("/points/scroll"):
+        step, size, capacity, unit = "vector.expand", 1, 1, "requests"
+    elif method == "PUT" and path.endswith("/points?wait=true"):
+        step, size, capacity, unit = "vector.upsert", len(body.get("points", [])), 64, "nodes"
+    else:
+        step, size, capacity, unit = "vector.metadata", 1, 1, "requests"
+    with processing_step(step, items=size, capacity=capacity, unit=unit):
+        try:
+            started = time.monotonic()
+            response = httpx.request(method, settings.qdrant_url.rstrip("/") + path, headers={"api-key": settings.qdrant_api_key}, timeout=120, **kwargs)
+            event("qdrant.response", method=method, path=path, http_status=response.status_code, seconds=round(time.monotonic() - started, 3))
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(502, f"Qdrant trả lỗi HTTP {exc.response.status_code}") from exc
+        except httpx.RequestError as exc:
+            event("qdrant.failed", level=logging.ERROR, method=method, path=path, error_type=type(exc).__name__, seconds=round(time.monotonic() - started, 3))
+            raise HTTPException(503, "Không kết nối được Qdrant Cloud") from exc
 
 
 def embed(texts: list[str], input_type: str) -> list[list[float]]:
@@ -296,17 +309,18 @@ def retrieve_reference_exams_batch(queries: list[str], *, grade_level: int | Non
         grade_filter = "AND d.grade_level = %s"
         params.append(grade_level)
     lookup_started = time.monotonic()
-    with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            f"""
-            SELECT d.id, d.title, d.grade_level, d.storage_path
-            FROM public.documents d JOIN public.document_indexes i ON i.document_id = d.id
-            WHERE d.metadata->>'library' = 'reference_exams' AND i.status = 'ready'
-              AND i.collection_name = %s AND i.embedding_model = %s {grade_filter}
-            """,
-            params,
-        )
-        documents = {str(row["id"]): row for row in cur.fetchall()}
+    with processing_step("reference.documents"):
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT d.id, d.title, d.grade_level, d.storage_path
+                FROM public.documents d JOIN public.document_indexes i ON i.document_id = d.id
+                WHERE d.metadata->>'library' = 'reference_exams' AND i.status = 'ready'
+                  AND i.collection_name = %s AND i.embedding_model = %s {grade_filter}
+                """,
+                params,
+            )
+            documents = {str(row["id"]): row for row in cur.fetchall()}
     event("rag.reference.documents", grade=grade_level, documents=len(documents), queries=len(queries), seconds=round(time.monotonic() - lookup_started, 3))
     batches = retrieve_materials_batch(queries, list(documents), limit=top_k, collection=collection)
     results = []

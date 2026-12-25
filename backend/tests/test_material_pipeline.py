@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from app.routers import vectors
@@ -65,7 +65,7 @@ class MaterialPipelineTests(unittest.TestCase):
              patch.object(vectors, "embed", side_effect=embed) as embedding, \
              patch.object(vectors, "qdrant_request", side_effect=search) as query:
             batches = vectors.retrieve_materials_batch(queries, ["doc"])
-        self.assertEqual([len(call.args[0]) for call in embedding.call_args_list], [50, 3])
+        self.assertEqual([len(call.args[0]) for call in embedding.call_args_list], [40, 13])
         self.assertEqual(query.call_count, 2)
         self.assertEqual([batch[0]["node_id"] for batch in batches], [str(i) for i in range(53)])
 
@@ -388,13 +388,15 @@ class MaterialPipelineTests(unittest.TestCase):
 
 
 class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
-    async def run_worksheets(self, mode, *, with_materials=True, failure=None, planning=False, incorrect_students=()):
+    async def run_worksheets(self, mode, *, with_materials=True, failure=None, planning=False, incorrect_students=(), use_answer_key=False):
         profile_ids = [str(uuid4()), str(uuid4())]
         doc_id = str(uuid4())
         profiles = [{"student_profile_id": pid, "full_name": f"student-{i}", "grade_level": 5, "plain_text_profile": "private-profile"} for i, pid in enumerate(profile_ids)]
         config = {"test_id": "t1", "classroom_id": str(uuid4()), "mode": mode, "debug": True,
                   "students": [{"profile_id": pid} for pid in profile_ids],
                   "documents": [{"id": doc_id}] if with_materials else []}
+        if use_answer_key:
+            config["use_answer_key"] = True
         if planning:
             for student, counts in zip(config["students"], ((1, 0, 1, 0), (0, 2, 0, 1))):
                 student["practice_config"] = dict(zip(("multiple_choice", "fill_blank", "short_answer", "written"), counts))
@@ -464,14 +466,17 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
                 exam_key = "shared_exam" if mode == "shared" else f"exam_{profile_ids[index]}"
                 images = [base64.b64decode(part["inlineData"]["data"]).decode()
                           for part in content if "inlineData" in part]
-                self.assertEqual(images, [exam_key, key])
+                key_file = "shared_answer_key" if mode == "shared" else f"answer_key_{profile_ids[index]}"
+                self.assertEqual(images, [exam_key, key, *([key_file] if use_answer_key else [])])
                 events.append(("read", index))
                 row = {"question_id": "q1", "part_id": "", "part_label": "Bài 1", "question_type": "written_solution",
                        "question_text": "Tính", "options": [], "selection_mark": None, "student_selection": None,
                        "student_answer": [f"student-answer-{index}"], "answer_completion": "incomplete", "reading_status": "readable"}
+                if use_answer_key:
+                    row["reference_answer"] = [f"reference:{key_file}"]
                 invalid_worksheet = failure == "parse" and index == 0
                 output = {"readback": [] if invalid_worksheet else [row]}
-                if name == "WorksheetOutput" and not invalid_worksheet:
+                if name in ("WorksheetOutput", "AnswerKeyWorksheetOutput") and not invalid_worksheet:
                     output["questions"] = [{"id": "q1", "text": f"Bài 1: {exam_key}", "diagram_description": "", "references": [], "source_pages": []}]
                 finish = "stop"
             return httpx.Response(200, json={"candidates": [{"finishReason": {"stop": "STOP", "length": "MAX_TOKENS"}.get(finish, finish), "content": {"parts": [{"text": json.dumps(output)}]}}],
@@ -483,9 +488,40 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
              patch.object(assessment, "_uploaded_parts", side_effect=uploaded), patch.object(assessment, "_retrieved_material_parts", side_effect=retrieve), \
              patch.object(assessment, "save_result", side_effect=save), \
+             patch.object(assessment, "save_processing_report"), \
+             patch("app.agents.gemini._reserve_request", new_callable=AsyncMock), \
              patch.object(assessment.httpx, "AsyncClient", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
             result = await assessment._run_assessment({"config": json.dumps(config)}, threading.Event())
         return result, calls, events, saved
+
+    async def test_optional_answer_key_rejoins_existing_plan_without_extra_model_calls(self):
+        from app.agents.assessment_baseline import Assessment, ASSESSMENT_WITH_ANSWER_KEY_INSTRUCTION
+
+        for mode in ("shared", "individual"):
+            with self.subTest(mode=mode):
+                result, calls, events, saved = await self.run_worksheets(mode, planning=True, use_answer_key=True)
+                self.assertEqual(len(calls), 6)  # Same reader + grade + recommendation/plan per student.
+                self.assertEqual(calls[0]["generationConfig"]["responseJsonSchema"]["title"], "AnswerKeyWorksheetOutput")
+                self.assertEqual(calls[3]["generationConfig"]["responseJsonSchema"]["title"],
+                                 "AnswerKeyReaderOutput" if mode == "shared" else "AnswerKeyWorksheetOutput")
+                for index, record in enumerate(result["results"]):
+                    self.assertIsNone(record["error"])
+                    self.assertEqual(record["grading_mode"], "answer_key")
+                    self.assertEqual(record["readback"][0]["student_answer"], [f"student-answer-{index}"])
+                    self.assertTrue(record["readback"][0]["reference_answer"])
+                    grade_call = calls[index * 3 + 1]
+                    self.assertEqual(grade_call["systemInstruction"]["parts"][0]["text"], ASSESSMENT_WITH_ANSWER_KEY_INSTRUCTION)
+                    context = json.loads(grade_call["contents"][0]["parts"][0]["text"])
+                    self.assertEqual(context["student_readback"], record["readback"])
+                    self.assertNotIn("reference_answer", json.dumps(record["parsed_questions"]))
+                    self.assertNotIn("reference_answer", json.dumps(events[1][1]))  # RAG still uses only questions.
+                    self.assertEqual(Assessment.model_validate(record["assessment"]).model_dump(), record["assessment"])
+                    self.assertEqual({kind: len(slots) for kind, slots in record["generation_plan"].items()}, record["practice_config"])
+                    self.assertEqual(saved[index][0]["readback"], record["readback"])
+                if mode == "shared":
+                    self.assertEqual(result["results"][0]["readback"][0]["reference_answer"], result["results"][1]["readback"][0]["reference_answer"])
+                else:
+                    self.assertNotEqual(result["results"][0]["readback"][0]["reference_answer"], result["results"][1]["readback"][0]["reference_answer"])
 
     async def test_each_student_has_a_separate_whole_paper_plan_and_profile_snapshot(self):
         result, calls, events, saved = await self.run_worksheets("shared", planning=True)

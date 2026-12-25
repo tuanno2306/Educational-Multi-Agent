@@ -17,8 +17,9 @@ from app.agents.assessment_baseline import (
 from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.gemini import model_error_detail
 from app.agents.practice import PracticeConfig
-from app.assessment_results import AssessmentMaterials, save_result, select_question_materials
+from app.assessment_results import AssessmentMaterials, save_result, select_question_materials, save_processing_report
 from app.observability import bind_log_context, event, log_step, timed
+from app.processing_timings import collect_timings, processing_step, profile_step
 from app.config import get_settings
 from app.db import get_conn
 from app.learning_profile import build_learning_profile
@@ -37,6 +38,7 @@ def _model_error_message(response):
     return f"Gemini trả HTTP {response.status_code} khi đánh giá" + (f": {detail}" if detail else ".")
 
 
+@profile_step("assessment.pdf.prepare", unit="files")
 @timed("assessment.pdf.prepare")
 async def _uploaded_parts(form, key: str, label: str, pages: dict) -> list[dict]:
     upload = form.get(key)
@@ -140,11 +142,16 @@ async def run_assessment(request: Request):
 
 async def _run_assessment(form, cancelled):
     run_id = str(uuid4())
-    with bind_log_context(run_id=run_id), log_step("assessment.total") as metrics:
+    with collect_timings("assessment") as timings, bind_log_context(run_id=run_id), log_step("assessment.total") as metrics:
         result = await _run_assessment_impl(form, cancelled, run_id)
         metrics.update(students=len(result["results"]), succeeded=sum(not row.get("error") for row in result["results"]),
                        failed=sum(bool(row.get("error")) for row in result["results"]), warnings=len(result["warnings"]))
         metrics["status"] = "partial_error" if metrics["failed"] else "ok"
+        result["processing_timings"] = timings.report()
+        try:
+            await asyncio.to_thread(save_processing_report, run_id, result["processing_timings"])
+        except OSError:
+            logger.warning("Không lưu được thống kê thời gian cho lượt %s", run_id)
         return result
 
 
@@ -159,6 +166,7 @@ async def _run_assessment_impl(form, cancelled, run_id):
             raise ValueError("Danh sách học sinh hoặc học liệu không hợp lệ")
         if config.get("mode") not in ("shared", "individual"):
             raise ValueError("Chọn chế độ đề chung hoặc đề riêng")
+        use_answer_key = config.get("use_answer_key") is True
         practice_configs = {}
         for student in students:
             quota = PracticeConfig.model_validate(student.get("practice_config") or {})
@@ -167,7 +175,7 @@ async def _run_assessment_impl(form, cancelled, run_id):
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(400, f"Đầu vào không hợp lệ: {exc}") from exc
 
-    with log_step("assessment.database"):
+    with processing_step("assessment.database"), log_step("assessment.database"):
         with get_conn() as conn, conn.cursor() as cur:
             cur.execute("SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = ANY(%s) AND classroom_id = %s", (ids, classroom_id))
             profiles = {str(row["student_profile_id"]): row for row in cur.fetchall()}
@@ -189,28 +197,34 @@ async def _run_assessment_impl(form, cancelled, run_id):
 
     with log_step("assessment.pdf.prepare_all", students=len(students)):
         shared = []
+        shared_answer_key = None
         if config["mode"] == "shared":
             shared = await _uploaded_parts(form, "shared_exam", "Đề chung", config.get("shared_exam_pages") or {})
+            if use_answer_key:
+                shared_answer_key = await _uploaded_parts(form, "shared_answer_key", "Đáp án giáo viên", config.get("shared_answer_key_pages") or {})
         # Validate every file before starting calls to the model.
         inputs = []
         for student in students:
             pid = student["profile_id"]
             exam = shared if shared else await _uploaded_parts(form, f"exam_{pid}", "Đề riêng", student.get("exam_pages") or {})
             answer = await _uploaded_parts(form, f"answer_{pid}", "Bài làm học sinh", student.get("answer_pages") or {})
-            inputs.append((profiles[pid], exam, answer))
+            answer_key = shared_answer_key
+            if use_answer_key and config["mode"] == "individual":
+                answer_key = await _uploaded_parts(form, f"answer_key_{pid}", "Đáp án giáo viên", student.get("answer_key_pages") or {})
+            inputs.append((profiles[pid], exam, answer, answer_key))
 
     settings = get_settings()
     if not settings.gemini_api_key:
         raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
     test_id = str(config.get("test_id") or uuid4())
     feedback = {item["profile_id"]: item.get("teacher_feedback") for item in students}
-    event("assessment.config", students=len(students), mode=config["mode"], documents=len(doc_ids), concurrency=settings.assessment_concurrency)
+    event("assessment.config", students=len(students), mode=config["mode"], use_answer_key=use_answer_key, documents=len(doc_ids), concurrency=settings.assessment_concurrency)
     results = []
     run_warnings = []
     async with httpx.AsyncClient(timeout=300) as client:
         shared_materials = None
         shared_questions = None
-        for position, (profile, exam, answer) in enumerate(inputs, start=1):
+        for position, (profile, exam, answer, answer_key) in enumerate(inputs, start=1):
             with bind_log_context(student=position, profile_id=str(profile["student_profile_id"])), log_step("assessment.student.total") as student_metrics:
                 logger.info("Đánh giá học sinh %s/%s (profile=%s): bắt đầu", position, len(inputs), profile["student_profile_id"])
                 materials: AssessmentMaterials = {"node_ids_by_question": {}, "nodes_by_id": {}}
@@ -228,6 +242,7 @@ async def _run_assessment_impl(form, cancelled, run_id):
                 try:
                     parsed_questions, readback, reader_usage = await read_answers(
                         client, settings, parsed_questions, exam=exam, answer=answer, debug=reader_log,
+                        **({"answer_key": answer_key} if use_answer_key else {}),
                     )
                     event("assessment.reader.output", questions=len(parsed_questions), answer_parts=len(readback), reused_questions=shared_questions is not None)
                     if config["mode"] == "shared" and shared_questions is None:
@@ -261,6 +276,7 @@ async def _run_assessment_impl(form, cancelled, run_id):
                         teacher_feedback=feedback.get(str(profile["student_profile_id"])),
                         materials=material_parts, exam=exam, readback=readback, debug=debug, warnings=student_warnings,
                         practice_config=practice_config,
+                        **({"use_answer_key": True} if use_answer_key else {}),
                     )
                     incorrect_ids = {
                         row["question_id"] for row in assessment["questions"]
@@ -299,6 +315,7 @@ async def _run_assessment_impl(form, cancelled, run_id):
                     results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": None, "error": f"Không thể đánh giá: {type(exc).__name__}", "parsed_questions": parsed_questions, "debug": debug})
                 record = results[-1]
                 record["run_id"] = run_id
+                record["grading_mode"] = "answer_key" if use_answer_key else "self"
                 record.update(learning_profile=profile_context, practice_config=practice_config.model_dump(),
                               generation_plan=generation_plan)
                 record.update(readback=reader_log.get("readback"), answer_reader={

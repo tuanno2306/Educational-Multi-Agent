@@ -1,0 +1,1691 @@
+{
+  "review_id": "69a8ca7ca66a47229a70c34473321e9f",
+  "generator_input": {
+    "grade_level": 5,
+    "groups": [
+      {
+        "group_id": "q1_q3_q6_q10a_q10c_q10d",
+        "source_question_ids": [
+          "q1",
+          "q3",
+          "q6",
+          "q10a",
+          "q10c",
+          "q10d"
+        ],
+        "query": "đề bài câu sai q1: Trong số thập phân 87,065, chữ số 6 thuộc hàng nào? - đề bài câu sai q3: 0,025 km² bằng bao nhiêu héc-ta? - đề bài câu sai q6: Diện tích hình tròn có bán kính 7 cm là: - đề bài câu sai q10a: Viết số thích hợp vào chỗ chấm: a) 4 km² 6 ha = .......... ha - đề bài câu sai q10c: Viết số thích hợp vào chỗ chấm: c) 9,2 dm² = .......... cm² - đề bài câu sai q10d: Viết số thích hợp vào chỗ chấm: d) 2 giờ 18 phút = .......... giờ - loại lỗi cần chú ý: Học sinh mắc nhiều lỗi liên quan đến việc xác định hàng của số thập phân, đổi đơn vị đo diện tích (dm2 sang cm2), đổi đơn vị đo thời gian và đổi đơn vị đo đại lượng (km2 sang ha), cũng như nhầm lẫn công thức diện tích hình tròn. - recommendation: Tập trung ôn tập và củng cố hệ thống bảng đơn vị đo diện tích, thời gian, độ dài, đồng thời luyện tập xác định chính xác các hàng trong số thập phân và công thức hình học cơ bản.",
+        "recommend_type": "knowledge_focus",
+        "recommendation": "Tập trung ôn tập và củng cố hệ thống bảng đơn vị đo diện tích, thời gian, độ dài, đồng thời luyện tập xác định chính xác các hàng trong số thập phân và công thức hình học cơ bản."
+      },
+      {
+        "group_id": "q7_q11a_q11b_q12",
+        "source_question_ids": [
+          "q7",
+          "q11a",
+          "q11b",
+          "q12"
+        ],
+        "query": "đề bài câu sai q7: Một cuộn dây dài 18,6 m. Người ta cắt 3 đoạn, mỗi đoạn dài 2,4 m. Cuộn dây còn lại dài: - đề bài câu sai q11a: Một cơ sở có 64,8 kg hạt điều. Người ta đóng vào các túi nhỏ, mỗi túi 0,6 kg. Sau khi đóng được 75 túi, hỏi: a) Còn lại bao nhiêu ki-lô-gam hạt điều? - đề bài câu sai q11b: Một cơ sở có 64,8 kg hạt điều. Người ta đóng vào các túi nhỏ, mỗi túi 0,6 kg. Sau khi đóng được 75 túi, hỏi: b) Số hạt điều còn lại đóng được thêm bao nhiêu túi như vậy? - đề bài câu sai q12: Một tấm bìa hình chữ nhật ABCD dài 18 cm, rộng 10 cm. Người ta cắt bỏ tam giác vuông EBF ở góc B có BE = 6 cm và BF = 4 cm (như hình vẽ). Tính diện tích tấm bìa còn lại.\nMô tả hình: Hình chữ nhật ABCD có chiều dài 18 cm, chiều rộng 10 cm, bị cắt ở góc B tạo thành tam giác vuông EBF với BE = 6 cm và BF = 4 cm. - loại lỗi cần chú ý: Học sinh lúng túng khi giải quyết các bài toán có lời văn nhiều bước, bỏ sót phép tính trung gian (như tính tổng lượng hàng đã đóng) hoặc nhầm công thức diện tích hình tam giác vuông. - recommendation: Cung cấp giàn giáo chi tiết từng bước, tách bài toán phức tạp thành các câu hỏi phụ nhỏ để học sinh dễ dàng nhận diện và thực hiện đúng trình tự các phép tính.",
+        "recommend_type": "scaffolding",
+        "recommendation": "Cung cấp giàn giáo chi tiết từng bước, tách bài toán phức tạp thành các câu hỏi phụ nhỏ để học sinh dễ dàng nhận diện và thực hiện đúng trình tự các phép tính."
+      },
+      {
+        "group_id": "q9b_q9c_q9d_q13",
+        "source_question_ids": [
+          "q9b",
+          "q9c",
+          "q9d",
+          "q13"
+        ],
+        "query": "đề bài câu sai q9b: Đặt tính rồi tính: b) 120,5 − 48,675 - đề bài câu sai q9c: Đặt tính rồi tính: c) 3,75 × 2,4 - đề bài câu sai q9d: Đặt tính rồi tính: d) 58,32 : 2,4 - đề bài câu sai q13: Tìm chữ số a trong phép tính: 2,a4 + 1,36 = 4,00. - loại lỗi cần chú ý: Học sinh thực hiện sai các phép tính đặt tính rồi tính với số thập phân (trừ, nhân, chia) do nhầm lẫn tích riêng hoặc mượn số, đồng thời bỏ dở bài toán. - recommendation: Giảm độ phức tạp của các phép tính xuống mức cơ bản, hướng dẫn lại thao tác đặt tính, đếm chữ số thập phân và kiểm tra kết quả từng bước.",
+        "recommend_type": "difficulty",
+        "recommendation": "Giảm độ phức tạp của các phép tính xuống mức cơ bản, hướng dẫn lại thao tác đặt tính, đếm chữ số thập phân và kiểm tra kết quả từng bước."
+      }
+    ],
+    "learning_profile": {
+      "grade_level": 5,
+      "plain_text_profile": "Học sinh hổng kiến thức nền về quy đồng mẫu số, phép tính phân số và đổi đơn vị đo; thường lúng túng với bài toán có lời văn 2 bước trở lên, cần gợi ý từng bước và ví dụ mẫu trực quan.",
+      "current_total_score": 13,
+      "differentiation_band": "can_ho_tro",
+      "tree_code": "gdpt2018_math_k12_v1",
+      "ability_tree_name": "Cây năng lực Toán học phổ thông (GDPT 2018)",
+      "curriculum_standard": "Chương trình GDPT 2018 (Thông tư 32/2018/TT-BGDĐT)",
+      "teaching_strategy": "Chia nhỏ nhiệm vụ, cung cấp ví dụ mẫu trực quan và giàn giáo hỗ trợ (scaffolding), tập trung lấp lỗ hổng kiến thức nền tảng.",
+      "abilities": [
+        {
+          "dimension_code": "mathematical_thinking_reasoning",
+          "dimension_name": "Tư duy và lập luận toán học",
+          "score": 2.5,
+          "rounded_level": 3,
+          "tier_code": "can_ho_tro",
+          "level_label": "Thực hiện suy luận 1 bước theo khuôn mẫu",
+          "level_description": "Thực hiện được thao tác so sánh, phân tích hoặc suy diễn 1 bước theo đúng khuôn mẫu vừa học, nhưng lúng túng khi phải giải thích lý do hoặc xử lý thêm điều kiện.",
+          "typical_errors": [
+            "Áp dụng quy tắc máy móc không xét điều kiện",
+            "Không giải thích được lý do của phép biến đổi"
+          ]
+        },
+        {
+          "dimension_code": "mathematical_modeling",
+          "dimension_name": "Mô hình hóa toán học",
+          "score": 2,
+          "rounded_level": 2,
+          "tier_code": "can_ho_tro",
+          "level_label": "Mô hình hóa lệ thuộc bề mặt vào từ khóa",
+          "level_description": "Chỉ chọn phép tính hoặc mô hình dựa trên vài từ khóa đơn lẻ (như nhiều hơn, ít hơn, gấp, giảm) nên rất dễ lập sai mô hình khi câu chữ diễn đạt khác đi.",
+          "typical_errors": [
+            "Hiểu máy móc từ khóa dẫn đến đảo ngược phép toán",
+            "Bỏ qua mối quan hệ giữa các đại lượng trong ngữ cảnh"
+          ]
+        },
+        {
+          "dimension_code": "mathematical_problem_solving",
+          "dimension_name": "Giải quyết vấn đề toán học",
+          "score": 2.5,
+          "rounded_level": 3,
+          "tier_code": "can_ho_tro",
+          "level_label": "Giải được bài 1 bước đúng theo bài mẫu",
+          "level_description": "Thực hiện được quy trình giải quen thuộc cho bài cơ bản 1 bước giống hệt ví dụ mẫu; bế tắc khi bài đổi cách hỏi hoặc thêm bước trung gian.",
+          "typical_errors": [
+            "Rập khuôn theo ví dụ mẫu kể cả khi cấu trúc bài đã đổi",
+            "Bế tắc khi phải tự tìm bước trung gian"
+          ]
+        },
+        {
+          "dimension_code": "mathematical_communication",
+          "dimension_name": "Giao tiếp toán học",
+          "score": 3,
+          "rounded_level": 3,
+          "tier_code": "can_ho_tro",
+          "level_label": "Đọc hiểu đề ngắn, trình bày còn cộc lốc",
+          "level_description": "Nhận diện được thông tin chính trong bài ngắn quen thuộc nhưng trình bày thiếu bước liên kết, lẫn lộn ngôn ngữ nói thông thường với ngôn ngữ toán học.",
+          "typical_errors": [
+            "Trình bày thiếu câu dẫn và kết luận",
+            "Diễn đạt mơ hồ bằng ngôn ngữ nói thay vì thuật ngữ toán"
+          ]
+        },
+        {
+          "dimension_code": "mathematical_tools_usage",
+          "dimension_name": "Sử dụng công cụ, phương tiện học toán",
+          "score": 3,
+          "rounded_level": 3,
+          "tier_code": "can_ho_tro",
+          "level_label": "Dùng được công cụ cho thao tác đơn lẻ có hướng dẫn",
+          "level_description": "Thực hiện được một thao tác đơn giản quen thuộc bằng công cụ (đo độ dài, tính phép tính đơn, vẽ hình cơ bản) khi có nhắc lại quy cách, nhưng bối rối khi phải phối hợp nhiều bước.",
+          "typical_errors": [
+            "Sai khi xử lý biểu thức nhiều bước trên công cụ tính",
+            "Lúng túng khi dựng hình cần phối hợp nhiều dụng cụ"
+          ]
+        }
+      ]
+    },
+    "practice_config": {
+      "multiple_choice": 5,
+      "fill_blank": 0,
+      "short_answer": 0,
+      "written": 3
+    },
+    "generation_plan": {
+      "multiple_choice": [
+        {
+          "target_question_ids": [
+            "q1"
+          ],
+          "learning_objective": "Xác định đúng hàng của chữ số trong số thập phân",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh cần củng cố lại kiến thức cơ bản về các hàng trong phần thập phân.",
+          "support": "Nhắc lại bảng hàng từ hàng đơn vị đến phần nghìn."
+        },
+        {
+          "target_question_ids": [
+            "q3"
+          ],
+          "learning_objective": "Chuyển đổi đúng đơn vị đo diện tích giữa km² và héc-ta",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh sai sót khi nhân với 100 do chưa nắm chắc quan hệ đơn vị.",
+          "support": "Gợi ý: 1 km² = 100 ha."
+        },
+        {
+          "target_question_ids": [
+            "q6"
+          ],
+          "learning_objective": "Phân biệt và áp dụng đúng công thức tính diện tích hình tròn",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh nhầm lẫn giữa chu vi và diện tích hình tròn.",
+          "support": "Cung cấp công thức diện tích S = r x r x 3,14."
+        },
+        {
+          "target_question_ids": [
+            "q10c"
+          ],
+          "learning_objective": "Đổi đúng đơn vị từ dm² sang cm²",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh nhầm lẫn giữa nhân 10 và nhân 100 đối với đơn vị diện tích.",
+          "support": "Nhắc lại: 1 dm² = 100 cm²."
+        },
+        {
+          "target_question_ids": [
+            "q10d"
+          ],
+          "learning_objective": "Đổi phút ra giờ ở dạng số thập phân",
+          "difficulty": "standard",
+          "difficulty_reason": "Học sinh coi phút giống hệ thập phân thông thường thay vì chia cho 60.",
+          "support": "Gợi ý chia số phút cho 60 để đổi ra giờ."
+        }
+      ],
+      "fill_blank": [],
+      "short_answer": [],
+      "written": [
+        {
+          "target_question_ids": [
+            "q7",
+            "q11a"
+          ],
+          "learning_objective": "Giải bài toán có lời văn bằng hai bước tính liên quan đến số thập phân",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh thường bỏ sót bước tính trung gian trong bài toán nhiều bước.",
+          "support": "Chia nhỏ thành 2 câu hỏi nhỏ: Bước 1 tính phần đã dùng, bước 2 tính phần còn lại."
+        },
+        {
+          "target_question_ids": [
+            "q9b",
+            "q9c"
+          ],
+          "learning_objective": "Thực hiện chính xác phép trừ và nhân số thập phân",
+          "difficulty": "foundation",
+          "difficulty_reason": "Học sinh hay tính sai do đặt tính hoặc mượn số ở phần thập phân.",
+          "support": "Làm mẫu cách đặt tính thẳng hàng dấu phẩy và căn chỉnh tích riêng."
+        },
+        {
+          "target_question_ids": [
+            "q12"
+          ],
+          "learning_objective": "Tính diện tích hình sau khi bị cắt bỏ một phần (hình chữ nhật và tam giác vuông)",
+          "difficulty": "standard",
+          "difficulty_reason": "Học sinh nhầm công thức diện tích tam giác vuông.",
+          "support": "Gợi ý tính diện tích hình chữ nhật và diện tích tam giác vuông (tích 2 cạnh góc vuông chia 2) rồi trừ đi."
+        }
+      ]
+    },
+    "assessment_run_id": "2dc3740f-a0ce-4c5b-be9b-ca7f65b4bdcb",
+    "student_profile_id": "1b33067f-0297-457a-ad84-c9f8b5f456f3"
+  },
+  "materials": {
+    "node_ids_by_question": {
+      "q1": [
+        "3e1adced-4626-5562-af4b-57832fb3a140",
+        "56cb3f03-46bd-5f7f-a4b1-76daa3091d8c",
+        "4409bd08-1cc2-516c-877d-47bb18efc8dd",
+        "b14e5e08-3e76-509d-a0c7-598d64c56217",
+        "858248ff-7be4-5def-962b-ed0b71cb817e",
+        "2f4238f2-101c-5b63-8229-d17926eaa608",
+        "649d46c2-0efc-577c-abd3-5fd6432c6545",
+        "7a4da779-f6f4-5754-a536-c5eb205f8f42"
+      ],
+      "q10c": [
+        "858248ff-7be4-5def-962b-ed0b71cb817e",
+        "566f36fe-631a-50b0-b8c2-4ac88b529088",
+        "d40053f1-5642-54bf-a54e-2b72dc6ea86d",
+        "7eb72605-cee8-5a1a-b6f4-733f9288d2c7",
+        "1ad237af-56f3-5a31-b451-b4f1792a1340",
+        "ec3d9306-2e9c-57a6-b157-70c487b4a12a"
+      ],
+      "q12": [
+        "858248ff-7be4-5def-962b-ed0b71cb817e",
+        "194173f3-12b1-5383-b48d-7e7ffa6444c4",
+        "db0e3e51-8648-571c-a87d-7b13d4181f68",
+        "31a8f460-cd48-5c95-b350-aa03631f9f6d",
+        "5b877bab-ae9d-5582-9997-8b2b534cb087"
+      ],
+      "q6": [
+        "858248ff-7be4-5def-962b-ed0b71cb817e",
+        "dfb1562f-52fc-5a1f-a339-68404c7e52d4",
+        "cebd11bb-4867-582c-8307-0d3a2065ea98",
+        "491a2a36-b5d0-5b63-aa3b-7f5fb7a060a8",
+        "71c7654d-e338-55f3-a288-4d68bf8fd30d"
+      ],
+      "q13": [
+        "1a262eec-a090-541a-9fb1-94054a80b3a8",
+        "27d83325-5d17-5e3f-8e5a-3890904083ad",
+        "99b82d70-5e00-5e68-bae5-46cb71fd49f0",
+        "b3116e73-7514-56e1-8871-5d958e53317c",
+        "f43d762a-43d2-572f-a245-9dcfd96625e8",
+        "31bf1d3e-f6bf-5dc0-a01c-08bd468dafc1",
+        "9fd97053-4438-5c84-b622-8964e33cfb4e",
+        "db75adbf-ab88-50f9-bc78-94194e25c817"
+      ],
+      "q10a": [
+        "400098a7-88b8-56fb-8a4c-1d475bee59fd",
+        "cd7acc5f-7b51-5d20-a1f8-44ca9d64ef84",
+        "dddf9206-ea75-574b-8ff0-457458e8f8d1",
+        "566f36fe-631a-50b0-b8c2-4ac88b529088",
+        "b08e7c44-1165-5eb0-9636-115d97cad248",
+        "d40053f1-5642-54bf-a54e-2b72dc6ea86d"
+      ],
+      "q3": [
+        "400098a7-88b8-56fb-8a4c-1d475bee59fd",
+        "cd7acc5f-7b51-5d20-a1f8-44ca9d64ef84",
+        "dddf9206-ea75-574b-8ff0-457458e8f8d1",
+        "566f36fe-631a-50b0-b8c2-4ac88b529088",
+        "b08e7c44-1165-5eb0-9636-115d97cad248",
+        "d40053f1-5642-54bf-a54e-2b72dc6ea86d"
+      ],
+      "q9c": [
+        "d970723c-8aed-5cf6-89e3-14f37fa91260",
+        "b3116e73-7514-56e1-8871-5d958e53317c",
+        "fd399256-b1e0-5f33-9594-eacf2559b46c",
+        "18764a03-42af-5160-8810-c943dac27c7e",
+        "7384ff16-62bc-5dbe-88d0-6730c89ac87c"
+      ],
+      "q11a": [
+        "7bda22aa-a1b8-540d-8948-d435a0874064",
+        "27d83325-5d17-5e3f-8e5a-3890904083ad",
+        "99b82d70-5e00-5e68-bae5-46cb71fd49f0",
+        "61446010-868d-5336-8909-e81ad036162e",
+        "c16d9315-47f5-550c-a0f5-9b109edb08fa",
+        "31bf1d3e-f6bf-5dc0-a01c-08bd468dafc1",
+        "66669748-23aa-5818-8ca3-b0a8dc49dbd8"
+      ],
+      "q11b": [
+        "7bda22aa-a1b8-540d-8948-d435a0874064",
+        "3fb58cc7-44ae-5d15-9f09-6be47e9254e4",
+        "61446010-868d-5336-8909-e81ad036162e",
+        "c16d9315-47f5-550c-a0f5-9b109edb08fa",
+        "58b3d44d-ffc6-54e3-a63b-3c7684b4c047",
+        "66669748-23aa-5818-8ca3-b0a8dc49dbd8"
+      ],
+      "q7": [
+        "cac0d369-8982-5224-95f1-d9789ea444c4",
+        "10ce6802-9aaf-5dc5-916d-f721638aba2b",
+        "27d83325-5d17-5e3f-8e5a-3890904083ad",
+        "f314be7e-c3cc-5e7b-b61b-fa4f2067f329",
+        "99b82d70-5e00-5e68-bae5-46cb71fd49f0",
+        "31bf1d3e-f6bf-5dc0-a01c-08bd468dafc1",
+        "7ddfca82-c09a-5d52-aea6-80b714979b8b",
+        "d1eea83b-f201-58b3-9204-07a0a05a561d"
+      ],
+      "q9b": [
+        "27d83325-5d17-5e3f-8e5a-3890904083ad",
+        "3fb58cc7-44ae-5d15-9f09-6be47e9254e4",
+        "61446010-868d-5336-8909-e81ad036162e",
+        "4aee3fe2-ffa1-5007-8110-92d5735eab7f",
+        "033d7d4a-2ff6-5366-bdf4-2b9e8a01e453"
+      ],
+      "q9d": [
+        "4aee3fe2-ffa1-5007-8110-92d5735eab7f",
+        "ec352055-75b3-5baa-bcf6-aaea31dc2664",
+        "c16d9315-47f5-550c-a0f5-9b109edb08fa",
+        "cf30aae0-3a8a-59ea-89f5-c9745eb3814d",
+        "25ec0469-ce42-5fb8-b945-1f5442cca8c8",
+        "66669748-23aa-5818-8ca3-b0a8dc49dbd8"
+      ],
+      "q10d": [
+        "f43d762a-43d2-572f-a245-9dcfd96625e8",
+        "7eb72605-cee8-5a1a-b6f4-733f9288d2c7",
+        "50e2232c-8c21-59d4-92d1-146b9f3dab81",
+        "8dcce1f5-9cf1-568e-90ee-4787f36d3baf",
+        "1e5d58e2-2fb6-5ef7-900c-da10c00d6f21",
+        "db75adbf-ab88-50f9-bc78-94194e25c817"
+      ]
+    },
+    "nodes_by_id": {
+      "3e1adced-4626-5562-af4b-57832fb3a140": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 36):\n| Hàng - Trăm   | Hàng - Chc   | Hàng - Đon v   | Hàng - Phn mưi      | Hàng - Phàn trăm   | Hàng - Phàn nghin   |\n|---------------|--------------|----------------|---------------------|--------------------|---------------------|\n| 100 100 100   | 10 10        | 1 1 1 1 1      | 1 1 10 10 1 1 10 10 | 1 1 1 100 100 100  | 1 1 000             |\n| 3             | 2            | 5 ,            | 4                   | 3                  | 1                   |",
+      "56cb3f03-46bd-5f7f-a4b1-76daa3091d8c": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 52):\n| S thp phân gồm                                              | S thp phân   |\n|-------------------------------------------------------------|--------------|\n| Ba chc, by đơn vi, ba phàn mưi, sáu phàn trăm, bn phn nghìn | ?            |\n| Năm trăm linh tám đon vi, bôn mưrơi hai phàn trăm           | ?            |\n| Không đơn vi, hai mươi lăm phàn nghìn                       | ?            |\n| Mt nghin đơn vi, by mươi môt phàn nghìn                     | ?            |",
+      "4409bd08-1cc2-516c-877d-47bb18efc8dd": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 37):\n| S thp phân gồm                                         | Vit só   | Đoc só                               |\n|--------------------------------------------------------|----------|--------------------------------------|\n| 3 chc, 5 đơn vi, 6 phàn mưi, 2 phàn trăm, 4 phàn nghìn | 35,624   | ba mươi lăm phy sáu trăm hai mươi tu |\n| 116 đơn v, 7 phàn mưi, 1 phàn trăm, 5 phàn nghin       | ?        | ?                                    |\n| 0 đon vi, 7 phn mưòi, 3 phàn trăm                      | ?        | ?                                    |\n| 26 đơn vi và 408 phàn nghìn                            | ?        | ?                                    |",
+      "b14e5e08-3e76-509d-a0c7-598d64c56217": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 121):\nChu de\nBài 30\nÔN TÂP HC Kì 1\nÔN TÂP S THP PHÂN\nluyen top\n①Chn s thp phân thich hp vi cách đc s thp phân đó.\nMt trăm tm mươi phy mt Hai mưoi ba phy tám mươi môt\n23,81\n0,019\n2,385\n180,1\nKhông phy không mưòi chín Hai phy ba trăm tám mươi lăm\nSó ?\n8 mm = ? m\n17 ml = ?\n500 g = ? kg\nĐ,S ?\nChũ s 3 trong s 2,03 thuc hàng phàn trăm.\nm\nml\nmm\nkg\n? ?\nChũ s 3 trong s 109,37 thuc hàng chc.\nChũ s 3 trong s98,213 thuc hàng phàn nghìn.\n?\n?\n?\n?",
+      "858248ff-7be4-5def-962b-ed0b71cb817e": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 138):\nSó ?\nChohình tam giác vuông ABC và hình tròn tâm O vói kích thuóc nhuhình vê bên.\nDin tích hình tam giác vuông ABC là ? cm².\nb)Din tích hình tròn tâm Olà ? cm².\nChu vi hình tròn tâm O là ? cm.\nCó 6 kg đưòng chia đu vào12 túi. Hi:\n8 túi đưng như vy có bao nhiêu ki-lô-gam đưròng?\nNu 1 kg đưrng loi đó giá 17 000 đồng thì mua 10 túi đưròng như vy ht bao nhiêu tièn?\nChn câu trà li đúng.\nS gm: Ba mưoi lăm đon vi, hai phn mưròi, không phn trăm, sáu phàn nghìn vit là:\nA.35,26\nB.35,026\nC.35,206\nD.35,260\nChů s 8 trong s thp phân nào dưri đây  hàng phàn trăm?\nA.38,025\nB.30,812\nC.32,081\nD.12,308\nChon câu tr li đúng.\nS thích hp vi du \"?\" ca 1 052 ha = ? km² là:\nA.0,1052\nB.1,052\n10,52\nD.105,2\nDin tích các ming bìa đư'c ghi như hình v dưói đây.\nluyen top\n16 dm² 9 cm²\n16,1 dm²\n15 dm² 98 cm²\n16,09 dm²\nHinh 1\nHinh 2\nHinh 3\nHinh 4\nHinh có dintích lón nht là:\nHình 1\nHinh 2\nHinh 3\nHinh4\nB\nA\n8 cm\n6 cm\nO\nC\n10 cm",
+      "2f4238f2-101c-5b63-8229-d17926eaa608": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 36):\nkhám phá\nHàng ca s thp phân. Đc, vit s thp phân a)\n2 (hai đon vi)\n3\n8\n(ba phàn mưòi)\n(tám phàn mt trăm)\n10\n100\nSô gồm 2đon vi, 3 phàn mưòi, 8 phàn trăm. Vit là: 2,38. Đc là: Hai phy ba mươi tám.\nb)\nS gòm 3 trăm, 2 chc, 5 đơn vi, 4 phàn mưi, 3 phàn trăm, 1 phàn nghìn. Vit là: 325,431. Đc là: Ba trăm hai mươi lăm phy bn trăm ba mươi mt.\nMun vit mt  thp phân, trưc ht vit phn nguyên, vit du phy, sau đó vit phàn thp phân.\nMun đc mt  thp phân, trưc ht đc phn nguyên, đc du phy, sau đó đc phn thp phân.",
+      "649d46c2-0efc-577c-abd3-5fd6432c6545": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 37):\nhoot dông\n①Vit, đc s thp phân (theo mãu).\nNêu phàn nguyên và phn thpphân ca mi s thp phân ri đc sthâp phân: 327,106;49,251;9,362.\nĐc các s thp phân 4,05; 12,004; 8,03; 25,009 (theo mãu).\nChn s thp phân thích hp vói mõi phân s thp phân (theo mãu).\nMu:  4,05 đc là: Bn phy không năm\n12,004 đc là: Mưòi hai phy không không bn\n14,9\n0,35\n2,36\n1,675\n236\n149\n35\n/1 675\n100\n10\n100\n1 000",
+      "7a4da779-f6f4-5754-a536-c5eb205f8f42": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 52):\nLUYÊN TÂP CHUNG\nluyen top\nNêu s thp phân thích hp.\nTim s thp phân thích hp.\n3 m 45 cm =\n?\nm\n4cm²6 mm² =\n?\ncm²\n5 kg 256 g =\n?\nSó ?\n2,35 m =\n?\nm\nkg\n518 ml =\n?\n?\ncm =\n?\ncm\n4,75 kg =\nkg\n2 g =\nCân nng mt s loi cht lng có dung tich 1 7 như bng sau:\nTên cht lng\n1 7 cân nng\n?\nkg\nNuróc bin\n1,026\nRu'u\n0,79\nMt ong\n1,36\nDu an\n0,9\nThu ngân\n13,56\nHi-đrô lng\n0,07085\nQuan sát s thp phân trong bng ròi làm tròn:\na)Đn s t nhiên gàn nht các só thp phân úng vói dàu ǎn và thu ngân.\nĐn hàng phàn mưi các s thp phân úng vói rưu và mt ong.\nĐén hàng phàn trăm các só thp phân úng vi nuróc bin và hi-đrô lng.\nT năm th 5; 1; 7; 0; ,, hãy lâp tt cà các s thp phân bé hơn 1.\n2\ng",
+      "566f36fe-631a-50b0-b8c2-4ac88b529088": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 54):\nChū de\nBài 15\nMÔT S ĐON V ĐO DIÊN TÍCH\nKI-LÔ-MÉT VUÔNG. HÉC-TA\nkhám phá\nVì rng lón quá nên cn phi có đon vi đo lón hon u?\nVit Nam có din tích khoång 331 344 ki-lô-mét vuông. (Nguòn: Niên giám thóng ké\nKi-lô-mét vuông\nnăm 2023)\nĐ đo din tích lón như din tich mt thành ph, mt khu rng hay mt vùng bin,... ngưòi ta thưng dùng đơn v: ki-lô-mét vuông.\nKi-lô-mét vuông là din tich ca hinh vuông có cnh dài 1 km.\nKi-lô-mét vuông vit tt là km².\n1 km² = 1 000 000 m².\nHoàn thành bng sau.\nhoot dông",
+      "d40053f1-5642-54bf-a54e-2b72dc6ea86d": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 54):\n| Đoc                                             | Vit       |\n|-------------------------------------------------|-----------|\n| Tám trăm hai mươi hai ki-lô-mét vuông           | ?         |\n| Không phy bn mươi tư ki-lô-mét vuông            | ?         |\n| ?                                               | 728,6 km² |\n| Mưi sáu nghìn bn trăm chín mươi ki-lô-mét vuông | ?         |",
+      "7eb72605-cee8-5a1a-b6f4-733f9288d2c7": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 46):\nhoot dông\nTim s thp phân thích hp.\n8 m² 75 dm² = ? m² 3m² 6 dm² = ? m² 120 dm² = ? m²\n4 dm² 25 cm² = ? dm² 2 dm² 5 cm² = ? dm² 85 cm² = ? dm²\nĐ, S ?\nMai nói: Hinh Acó din tích ló'n ho'n.\n?\n·Vit nói: Hinh  có din tich lón ho'n.\n?\nluyên top\nTim só thp phân thích hp.\n8 m 7 dm = m 4 m 8 cm = ? m 5 cm 6 mm = ? cm\nCác con vt có cân nng như hinh v.\na)Tim s thp phân thích hp.\n6 kg 75 g\n6 100 g\n6 kg 75 g =\n?\nkg\n4 cm² 15 mm²\nHinh A\n3,95 cm²\nHinhB\n215 cm = ? m\n76 mm =\n?\ncm\n9 mm =\n?\ncm\n6,095 kg\n6 100 g = ? kg\nChn câu trà li đúng. Con vt nào nng nht? A. Thó\nB. Ngõng C. Mèo",
+      "1ad237af-56f3-5a31-b451-b4f1792a1340": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 58):\nhoot dông\nChn câu tr li đúng.\nMai và Mi va làm mt ngôi nhà bng bia cng. Mt sàn ca ngôi nhà có dng hình vuông vi din tích là 4 m2. Din tích mt sàn ca ngôi nhà đó tính theo đơn v đè-xi-mét vuông là:\n4 A. dm² 100\n1 B. dm² 400\nC.40 dm²\n400 dm²\n5 km² =\nSó\n?\nha\n12 m² = ? dm²\n6 dm² = ? cm²\n600 ha = ? km² 2 500 dm² = ? m² 900 cm² = ? dm²\n2 m² 5 dm² = ? dm² 40 cm² 4 mm² = ? mm² 615 dm² = ? m² ? dm²\nChn câu trà li đúng. Bit mt bàn hc ca Vit có dng hình chnht. Din tích mt bàn đó khong:\n50 cm²\nC.50 m²\n50 dm²\n50 ha",
+      "ec3d9306-2e9c-57a6-b157-70c487b4a12a": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 60):\nSó ?\n30 dm² = ? m² 271 mm² = ? dm² 54 m² = ? ha\nChon câu trà lòi đúng.\nÔ ca s thông gió  bp nhà Mai có dng hình ch nht vi chiu dài 35 1 m và chiu rng m. Din tích ca ô ca sđó là:\n600 dm²\nD.60 dm²\n3|5 A. m\n3| B. dm² 5\nBác Tư có 1 ha đt. Bác đã dùng mnh đt đ trồng cây, làm đưròng 10 và phàn còn li đ xây nhà. Hi bác Tư dng bao nhiu mét vuông đt đ xây nhà?\nb) 3 m² 7 dm² = ? m²\n8 cm² 10 mm² = ? cm²\n12 km² 50 ha = ? km²",
+      "194173f3-12b1-5383-b48d-7e7ffa6444c4": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 139):\nCho hình thang vuông ABCD có đáy lón hơn đáy bé 40 cm, chiu cao bàng trung bình cng cùa hai đáy và bàng 80 cm. Đon thång BE vuông góc vi CD chia hình thang thành hình chũ nht ABED và hình tam giác BCE. Tính:\na)Din tích hinh tamgiác BCE.\nb)Chu vi hình chnht ABED.\nTinh giá tri ca biu thúc.\nA\nB\nD\nE\nC\nb) 12,5 × 3,6 + 12,5 × 2,4\nRô-bt đã vê hình thang ABCD và hình tròn tâm O (như hình vē).\nA\nB\nO\nD\nC\n5 Bit AB = 16 cm, CD = 28 cm, AD CD. Tính: = 7\na)Chu vi hình tròn.\nb)Din tích phàn đã tô màu.",
+      "db0e3e51-8648-571c-a87d-7b13d4181f68": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 131):\nÔN TÂP DIÊN TÍCH, CHU VI MÔT S HINH PHÃNG\nluyên tp\nChn câu tr li đúng. Din tích ca hinh tam giác ABC là:\nĐ, S ? Din tích hinh thang MNPQ là: Đ, S ? Din tích hinh thang MNPQ là:\na)850 cm². ¿ a) 850 cm². ?\n425 cm². ? b) 425 cm². ?\nMánh đát cùa bác Tư dang hinh thang vuông có chièu cao 12 m, 4 đáy bé 18 m và đáy lón bng đáy bé. Bác Tu đã dành phàn đt hinh 3 tam giác BKC (như hinh v) đ hin đt m rông đưòng. Hi:\nBác Tư đã hin bao nhiêu mét vuông đt đ m rng đuòng?\nPhàn đt còn li có din tích bao nhiêu mét vuông?\nChú Ba ct đưc mt mnh tôn hình tam giác MNP códin tích là 72dm² và chiu cao là 9 dm (nhu hình v). Tính đ dài đáy NP ca hinh tam giác đó.\n2,3 dm² B.5,6 dm²\nC.2,8 dm² D.2,8 m²\nA\n1,6 dm\nB\n3,5 dm\nC\nN 14 cm P\n17 cm\nM\nH\nQ\n36 cm\nA\n18 m\nB\n12 m\nD\nK 5 m C\nM\n9 dm\nN\nP",
+      "31a8f460-cd48-5c95-b350-aa03631f9f6d": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 129):\nMồi b phát sóng có th truyn sóngtrong mt khu vc như sau: Hinh tròn tâm A bán kính 30 m; Hìnhtròn tâm B bán kính 20 m; Hình tròn tâm C bán kính 20 m; Hình tròn tâm D bán kính 20 m. Hi Rô-bt đúng  v trí E có th nhn đưrc sóng t b phát sóng nào?\nTính din tích mồi hinh tam giác dưi đây.\nMai ct ra hai hinh tam giác vuông tù mt tò giy hình ch nht như sau.\nPhàn còn li ca tò giy là hinh gi?\nTính din tich phàn t giy còn li đó.\nB\nA\nE\nC\n[10m\n10 m\nluyên top\n↓1 cm\n1 cm\n2 cm\n5 cm\n5 cm\n12 cm",
+      "5b877bab-ae9d-5582-9997-8b2b534cb087": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 133):\nluyen top\nTính din tích mnh bia hinh tú giác ABCD cókíchthuóc nhuhinh bên. Bit rng các góc đînh A và đinh C là góc vuông.\nĐ.S ?\nCho hinh tam giác ABC và M là trung đim ca cnh BC.\nDin tích hình tam giác ABM bé hon din tích hình tam giác ACM. ?\nDin tích hinh tam giác ABM bng din tích hinh tam giác ACM.\nB\nM\nC\n?\nMt tha rung dng hình thang có đ dài hai đáylà 56 m và 34m, chiu cao là 20m. Nguòi ta thu hoch trêntha rung đó, cú 100 m² thu đưc 70 kg thóc. Hi trên cà tha rung đó ngưi ta thu đưc bao nhiêu tn thóc?\nChn câu trà li đúng. Mt bòn hoa có hình dng và kích thuóc nhuhìnhvěbên. Din tích ca bồn hoa là:\nA.6,28 m²\nC.7,14 m²\nB.10,28 m²\nD.16,56 m²\n2m\n2 m\n2 m\n2m\n33 cm\n56cm\nB\n16 cm\nD\n63 cm\nC",
+      "dfb1562f-52fc-5a1f-a339-68404c7e52d4": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 112):\n| Bán kính hình tròn   | 2 cm                   | 5 mm   | 3 dm   | 4km   |\n|----------------------|------------------------|--------|--------|-------|\n| Din tích hình tròn   | 3,14×2×2 = 12,56 (cm²) | ?      | ?      | ?     |",
+      "cebd11bb-4867-582c-8307-0d3a2065ea98": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 112):\nhopt dông\nHoàn thành bàng sau (theo mãu).\nSó ?\nBãi thà khí cu ca mt công ty có dng hình tròn bán kính 200 m. Din tích bãi thà khícu đó là ? m².\nTính din tích mt tm thm hinh tròn có đưròng kính 20 dm.\nChn câu trà li đúng. Hinh tròn ph sóng ca trm phát sóng nào dưói đây có chu vi bé nht?\nTrm I, bán kính150 m\nTrm II, bán kính 100m\nTrm III, bán kính 200 m\nSó ? Din tích hình tròn ph sóng vùa tìm đuc  câu a là ? m².\nluyen tp",
+      "491a2a36-b5d0-5b63-aa3b-7f5fb7a060a8": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 111):\nkhám phá\nDin tích hình tròn\na)\nDin tích phn lát gach xanh là bao nhiêu nhř?\nMun tính din tích phn lát gch xanh thì phåi tính din tích ca mt hình tròn đy.\nMinh cåt hình tròn thành các ming nhǒ hon ri ghép lai đurc hình này. Hình này s gn ging hinh chǔ nht có chiu dài là 3,14 × r và chiu rng là r.Các bn th dđoán công thúc tinh din tích hình tròn nhé!\n3,14×r\n3,14×r\nMun tính din tích hình tròn ta ly s 3,14 nhân vi bán kính ri nhân vói bán kính:\nS = 3,14×r×r.\nTrong đó: S là din tích hình tròn, r là bán kính hình tròn.\nb) Ví d\nDin tích hình tròn bánkính10 cm là:\n3,14×10×10 = 314(cm²).",
+      "71c7654d-e338-55f3-a288-4d68bf8fd30d": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 120):\nBn Vit dùng đt sét đ nn hình tam giác, hinh thang và hình tròn vói kích thuróc nhu hìnhdurói đây. Hi hình nào có din tích bé nhát, hình nào có din tích lón nht?\n7 cm\n7 cm\n3 cm\n5 cm\n4 cm\n6 cm\nTim s thp phân thich hp. Mt rô-bt ct đư'c ba mnh vi màu xanh, đò và vàng nhu hinh dưi đây. Tng din tích ba mành vãiđó là ? cm².\n4 dm\n3,5 dm\n3 dm\n6 dm\n4 dm\n3.5dm\n1dm\n↑1 dm\n3 dm\n6 dm\nĐ,S\n?\n._ax2__\na)Đưòng kính ca hinh tròn màu đ gp hai làn đung kính ca hình tròn màu xanh. ?\nb)Chu vica hinh tròn màuđò cũng gp hai làn chu vi ca hình tròn màu xanh. ?",
+      "1a262eec-a090-541a-9fb1-94054a80b3a8": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 42):\nSó\nBa bn M, Núi, Páo đi kim tra sc kho. Mõi bn có cân nng là mt trongcác s đo: 31,9 kg;32,5 kg; 34,7 kg. Bit bn Núi năng nht, ban Páo nhę nht. Hi mõi bn cân nng bao nhiêu ki-lô-gam?\nChon câu trà lòi đúng. Chú mèo câu đưc con cá có ghi s thp phân lón hon 1,036 và bé hơn 2.\n0,95\n2,01\n1,36\n1,036\nCon cá mà chú mèo câu đuc ghi s nào?\nA.1,036\nB.0,95\nC.1,36\nD.2,01",
+      "27d83325-5d17-5e3f-8e5a-3890904083ad": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 71):\nln bop\nĐăt tính rồi tính.\n25,9–13,84\n7,6 – 1,51\n21,4–6\n9–3,5\nSó?\n8,9 + ? =28,501\n+ 8,16 = 17,5\n? -6,17= 11,83\nMc   c euaeu xanh và đò (như hình v). Bit đon màu xanh dài hon đon màu đò là 1,8dm. Tìm đ dài chic cc đó.\nSó\nRô-bt A cân nng ? kg.\nb)Rô-bôtB cân nng ? kg.\nRô-bt C cân năng ? kg.\n14,2 dm\nRô-bt A\nRô-bt B\n8 kg\n4,7 kg\n5,5 kg\nRô-bt C",
+      "99b82d70-5e00-5e68-bae5-46cb71fd49f0": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 91):\nluyen tap\nSó ? a) 51,23 + ? = 74,9\n? : 3,8 = 21,34\nHoàn thành bng sau (theo mu).\nKhu vuròn trồng cây ăn quà dng hinh ch nht có din tich 83,52 m² và chiu rng8,7 m. Hi chu vi khu vưròn đó là bao nhiêu mét?\nÔng Sơn Hà s dng mt na dintích mnh đt dng hinh chũ nht đ xây mt nhà máy sn xut rô-bt.\nChn câu trà li đúng.\nBit phàn đt đ xây nhà máy đưc tô màu xanh trong hinh v. Hi phànđt đó hình nào trong các hình duri đây?\n40,4 m\n40.4 m\n40,4 m\nA.\nB.\nC.\n30 m\n30 m\n30 m\nb)\nĐ,S\n?\n1 Din tích ca nhà máylón hon ha. ? 100\nChn câu trà li đúng. Bn Tú có 25 quà bóng, mi quà nng 5,7 g. Tú bò tt c s bóng đó vào chic hp xanh và chic hp đ. Khi đó, Túnhn thy cn nng ca hp xanh tăngthêm 62,7g. Hi cân nng ca hp màu đò tăng thêm bao nhiêu gam? A.142,5 g B.74,1 g C.79,8 g\n162,79",
+      "b3116e73-7514-56e1-8871-5d958e53317c": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 67):\nb)24,5+ 3,84 =?\nTa đt tính rồi tính nhu sau:\n24,5 + 3,84 28,34\nCác ch s  cùng hàng và các du phy đăt thăng ct.\nMun cng hai s thp phân ta làm như sau:\nVit s hng này dưói s hng kia sao cho các ch s  cùng hàng đt thng ct vói nhau.\nCng như cng hai s t nhiên.\nVit du phy  tng thng ct vi các du phy  hai s hng.\nMai cùng mę đi siêu th mua quà dưa hu cân nng 4,65 kg và quà mít cân nng 5,8 kg. Hi cà quà dưa hu và quà mít cân nng bao nhiêu ki-lô-gam?\nhoot dông\nĐt tính rồi tinh.\n6,8 + 9,7\n5,34+7,49\n8,16 + 5,9\n18,6+8,72\nĐ, S ?\na)\n5,4\nb)\n2,45\nc)\n6,53\n+\n+\n3,9\n4,37\nX\n12,8\n8,13\n?\n6,82\n?\n78,1\n?",
+      "f43d762a-43d2-572f-a245-9dcfd96625e8": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 123):\nHãy thay mt kí t vào du \"?\" đ đuc mt s lón hon 2 nhungbé hon 3.\nSó\n173 cm = ? m\nluyên tp\n230\n+\nx\n82 dm = ? m\n800 kg = ? tn\n3 dm² = ? m²\n1 m² 5dm² = ? m²\n3 dm²75 cm² = ? dm²\nSó\n?\n-1,5\n1,4\n2 19 200 9\n1,5\n500 g\n1.4\n500g\n2kg 2000\n1,5\n500 g\nTúi cà chua cân nng ? kg.\nTúi hành tây cân nng ? kg.\nHãy làm tròn các s thp phân dưri đây đn hàng phn trăm.\n9,548\n17,153\n100,917\n0,105\nTính đn năm 2022, Liên đoàn Đin kinh Quc t ghi nhn mt sk lc đièn kinh như bàng sau:\nHãy làm tròn các ki lc trên đn:\nHàng phàn mưòi.\nS t nhiên gn nht.\n(Theo: worldathletics.org)",
+      "31bf1d3e-f6bf-5dc0-a01c-08bd468dafc1": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 91):\n|           | Đo làn 1   | Đo làn 2   | Đo làn 3   | Lưng mua trung bình   |\n|-----------|------------|------------|------------|-----------------------|\n| Tháng Mt  | 15,4 mm    | 22,1 mm    | 12 mm      | 16,5 mm               |\n| Tháng Hai | 15,6 mm    | 18,9 mm    | 12,3 mm    | ?                     |\n| Tháng Ba  | 23,5 mm    | 32,7 mm    | 21,8 mm    | ?                     |",
+      "9fd97053-4438-5c84-b622-8964e33cfb4e": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 42):\n| Tên          | Mi   | Núi   | Páo   |\n|--------------|------|-------|-------|\n| Cân nng (kg) | ?    | ?     | ?     |",
+      "db75adbf-ab88-50f9-bc78-94194e25c817": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 123):\n| C li       | Kí lc      |\n|------------|------------|\n| Chay 100 m | 9,58 giây  |\n| Chy 200 m  | 19,19 giây |",
+      "400098a7-88b8-56fb-8a4c-1d475bee59fd": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 55):\nSó ?\n2km² = ? m²\n4 km² 500 m² = ? m²\n5 000 000 m² = ? km²\n6 450 000 m² = ? km²\nMt nhà máy đin mt tri mun lp đt các tm pin mt tri trên sa mc. Các kĩ su d kin lp đt pin mt tròi trên mt trong ba mnh đt dưrói đây. Bit mnh đt đưc chn có din tích ló'n nht. Hi h chn mnh đt nào?\nĐ đo din tích đt trong nhng ngành như nông nghip, lâm nghip,... ngưòi ta thưòng dùng đơn v: héc-ta.\nHéc-ta là din tích ca hinh vuông có cnh dài 100 m.\nHéc-ta vit tt là ha.\n1 ha = 10 000 m².\n1 km² = 100 ha.\n5 km\n6 km\n7 km\n5 km\nB\n4 km\n3 km\nkhám phá\nHéc-ta\nVưrn quc giaTràm Chim  vùng Đồng Tháp Mưòi có tng din tích hon 7 500 héc-ta. (Nguồn: vqgtc.dongthap.gov.vn)\nHéc-ta là gì nhi?",
+      "cd7acc5f-7b51-5d20-a1f8-44ca9d64ef84": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 64):\nMt mnh đt dng hình ch nht đưc chia thành các phàn như hình vē dưi đây. Bit phàn đt có dng hinh chũ nht màu vàng đưc dùng đ xây nhàmáy.Hi ngưòi ta dùng bao nhiêu héc-ta đ xây nhà máy?\nChn s đo phù hp vói din tích ca búc tranh Rô-bt vùa v trong hinh duói đây.\n[30 m\n30 m\nluyên tp\nA. 1 km²\nB. 1 ha\nC.1m²\nVit các s đo sau theo đon v mét vuông.\n2 km²\n8 ha\n450 dm²\n>; <; = ?\na)4m²2dm² ? 42 dm²\n2 800 ha ? 28 km²",
+      "dddf9206-ea75-574b-8ff0-457458e8f8d1": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 56):\nhoot dong\nChn s đo phù hp vi din tích ca mi đa danh dưói đây.\nVưròn quc gia Bach Mã\n4 947 km²\nĐin Thái Hoà\n22 031 ha Thành phó Hu\n1 360 m²\n(Nguồn: hue.gov.vn)\nSó\n?\na) 3 km² =\n?\nha\n40 000 ha =\n?\nkm²\n64 800 ha =\n?\nkm²\nluyen tp\nChon câu trà li đúng.\nVưròn quc gia Phong Nha – K Bàng có din tích là 123 326 ha.\n(Nguồn: phongnhakebang.vn)\nS đo din tích vưrn quc gia đó theo đơn v ki-lô-mét vuông là:\nA.12,3326 km²\nB.123,326 km²\nC.1233,26 km²\nD.12332,6 km²\nNgưi ta va xây dng mt nhà máy x lí rác thi trên mt khu đt hình vuông cnh 200 m. Hi khu đt đó có din tích là bao nhiêu héc-ta?",
+      "b08e7c44-1165-5eb0-9636-115d97cad248": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 63):\nLUYÊN TÂP CHUNG\nluyên tp\nChn s đo phù hp. Din tích trưòng hc ca Mai khong:\n1,5 ha\n1,5 m²\n1,5 dm²\nD. 1,5 cm²\nVit các s đo dưi đây theo đon vi héc-ta.\nNgưi ta mun xây dng khu vui chơi cho trě em kt hp vói khu cm tri trên mnh đt có din tích 2 ha. Bit khu 3 vui chơicho trě emchim din tích 4 mnh đt. Hi din tích ca khu cm tri là bao nhiêu mét vuông?\n25 000m²\n11 km²\n412 000 m² 7 km²\n8 000 m² 480 km²",
+      "d970723c-8aed-5cf6-89e3-14f37fa91260": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 89):\nLUYN TÂP CHUNG\nluyên tp\nTính.\n4,98 + 15,7\n52–4,91\n0,73×6,5\n104,89:8,5\nTính nhm.\n3,14× 0,1\n3,14×100\n31,4:10\n314:0,001\n>; <;\n=\n?\n2,5 × 6,1 ? 6,1×2,5\n(15×6)×0,25 ? 15×(6×0,25)\n(5,3 + 4,7) × 0,1 ? 5,3×0,1+4,7×0,1\nDúi làm rơi khúc mía xuông môt cái lō. Chòn đào mt cái hó bên cnh đ ly khúc mía cho dúi. Hi chồn còn phài đào sâu thêm bao nhiêu mét nǔa đ cái hô sâu đúng bng cái lồ?\n0,9 m\n1,06 m\n0.25 m",
+      "fd399256-b1e0-5f33-9594-eacf2559b46c": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 76):\nluyên tp\nĐt tính rồi tính.\n8,6× 0,7\n2,14 × 15\n5,2× 0,43\nb)Cho bit 3,6 ×2,4 = 8,64. Không thrc hin tính, hãy tìm các tích sau:\n3,6×24\n36 × 0,24\n0,36 × 2,4\n>; <; = ?\n3,5×7,4 ? 7,4×3,5\n(5,3×1,5)×2 5,3×(1,5×2) ?\nb)Tinh bàngcách thun tin.\n6,84×0,2×5\n2,5×8,6×4\nBit rng xay xát 1 kg thóc thì đưc 0,64 kg go. Hi cô Binh xay xát 50 kg thóc loi đó thì đur'c bao nhiêu ki-lô-gam go?\nMę ca Mai mua 3 kg xoài ht 75000 đng. Cô Hà mua 3,5 kg xoài cùngloi đó, cô đura cho nguòi bán hàng tò tièn 100000đòng. Hi nguòi bán hàng phài trà li cô Hà bao nhiêu tièn?",
+      "18764a03-42af-5160-8810-c943dac27c7e": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 126):\nluyên tp\n① Đăt tính rồi tính.\n1,2×3,5\n3,1×5,7\n0,15×7\n9,3×6\n② Cho bit 29 × 37 = 1 073. Không thc hin tính, hãy cho bit kt qu ca các phép tính sau.\n2,9×37\n29×0,37\n2,9×3,7\n0,29 × 3,7\n8\ntrò choi\nTÍNH NHANH - GIÀNH Ô\nCách choi:\n·Chơi theo nhóm đôi.\nKhi đn lur't, ngưi chơi xoay hai vòng quay dưói đây.\nThc hin phép nhân hai s nhn đurc vói nhau.\nTim ô cha kt qu và đt quân c ca mình vào ô đó. Nu ô đó đã có quân cò ca ngưòi khác thì thay bng quân cò ca minh.\nTrò chơi kt thúc khi có ngưi to đu'c 3 quân cò thăng hàng.\n1,06\n12\n10\n2,65\n2,5\n3\n7,5\n4,24\n2,75\n2,5\n4\n1,1\n1,166\n3,3\n6,25",
+      "7384ff16-62bc-5dbe-88d0-6730c89ac87c": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 74):\nkhám phá\na)\nNhân mt s thp phân vói mt s thp phân\nCác cu tính nhé! Phòng này có chiu dài 4,3 m, chiu rông 3,6 m.\nPhòng này có din tich bao nhiêu mét vuông vy Nam?\nĐây là phòng ca cu à? Phòng này rng th!\n4,3×3,6=?(m²)\nTa có: 4,3 m = 43dm;\n3,6 m = 36 dm.\n43\n36\n258\n129\n1548 (dm²) 1548dm2 =15,48 m² Vây: 4,3×3,6=15,48(m2).\nTa đt tính rồi tính như sau:\n4,3 3,6 258 129 15,48\nĐt tính và thc hin phép nhân như nhân hai s t nhiên.\nĐm đưc tt cà hai chũ s  phàn thp phân ca hai tha s, ta dùng du phy tách tích ra hai ch s k tù phái sang trái.\nĐ tim kt qu ca phép nhân này, ta có th chuyn v phép nhân hai s tư nhiên.",
+      "7bda22aa-a1b8-540d-8948-d435a0874064": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 80):\nb)6:25 = ?\nPhép chia này có s b chia 6 bé hon s chia 25, ta có th làm như sau:\n·Chuyn 6 thành6,0.\n·Đt tính ròi tính nhu phépchia 6,0 :25 (chia s thp phân cho s t nhiên).\nVây:6:25 =0,24.\nKhi chia mt s t nhiên cho mt s t nhiên mà còn dư, ta tip tc chia nhu sau:\nVit du phy vào bên phi thương.\nVit thêm vào bên phi s dư mt chũ s 0 ri chia tip.\nNu còn dư nũa, ta li vit thêm vào bên phi s dư mt chũ s 0 ri tip tc chia và có th c làm như th mãi.\nĐt tinh rồi tinh.\nhoot dông\n23：4\n15:8\n882:36\nChn só thp phân là thưrong ng vi mõi phép chia.\nMt con tàu vũ tr trong 2 giây đi đưrc 103 km. Hi trung bình mi giây con tàu vũ tr đóđi đur'c bao nhiêu ki-lô-mét?\n2:5\n3:4\n18:5\n3,6\n0,4\n0,75",
+      "61446010-868d-5336-8909-e81ad036162e": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 125):\nluyên tp\nĐt tính rồi tính.\n76,8–1,9\n9,63–5,275\n19,3–11\n27 – 1,2\nSó\n?\na)\nb)\n+2\n-0,01\n+1,99\n5,2\n?\n?\n5,2\n?\n+4\n-0,2\n+3,8\n7,9\n?\n?\n7,9\n?\nHưrng úng phong trào ké hoch nhò, các bn ng hô lưrng giy vn nhu sau:\nMai: 2,5 kg Nam: 3,25 kg Vit: 2,4 kg\nBn nào ng h nhiu giy vn nht?\nNam ng hnhiu hon Mai bao nhiêu ki-lô-gam giáy vn?\na)Hãy lps thp phân lón nht.\nHãy lp s thp phân bé nht.\nTim hiu s gia hai s thp phân va lp đưc.\nSó\n?\n5kg\n2 kg\n500g\n200g\n?\nkg\n?\nkg\n6\n3\n5\nS dng các tm th sau:",
+      "c16d9315-47f5-550c-a0f5-9b109edb08fa": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 127):\nluyên top\nĐt tính rồi tính.\n6,52:2\n72：15\n2,52:2,1\n42:1,4\nSó ?\nĐ trang trí lp nhân ngày ki nim thành lp trưng, lóp 5A cn chun bi các si dây kim tuyn dài 1,2 m. Bit ràng cun dây kim tuyn dài 12,6 m. Hi lóp 5A có th ct đưc nhiu nht bao nhiêu si dây kim tuyn như vy?\nBác Binh có 6kg750g nám turơi. Bác muón đóng gói só nám này thành 9 hp như nhau. Hi mồi hp có bao nhiêu ki-lô-gam nm?",
+      "66669748-23aa-5818-8ca3-b0a8dc49dbd8": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 127):\n| S b chia   | 16,5   | 27   | 9,45   | ?    |\n|------------|--------|------|--------|------|\n| Só chia    | 11     | 5    | ?      | 3,5  |\n| Thương     | 1,5    | ?    | 2,7    | 2,16 |",
+      "3fb58cc7-44ae-5d15-9f09-6be47e9254e4": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 70):\nb)63,49-1,8=?\nTa đt tính rồi tính nhu sau:\nCác ch s  cùng hàng và các du phy đăt thng côt.\nMun trù hai s thp phân ta làm như sau:\nVit s trù bên dưi s b trù sao cho các chũ s  cùng hàng đt thng ct vi nhau.\nTr như trù hai s t nhiên.\nVit du phy  hiu thng ct vi du phy ca s b tr và s tr.\nMai làm đurc 2,15 / nuc mơ, Mi làm đurc1,7 / nuróc dâu. Hi nuróc mo Mai làm nhiu hơn nuc dâu Mi làm bao nhiêu lít?\nhoot dông\nĐt tính rồi tính.\n5,8–3,9\n2,53 – 1,62\n17,96–8,5\n4,21–1,08\nĐ,S ?\na) 6,15\nb)\n4,38\nc)\n85,9\n2,7\n1,56\n5,06\n4,8\n?\n2,82\n?\n35,3\n?",
+      "58b3d44d-ffc6-54e3-a63b-3c7684b4c047": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 130):\nRô-bt có mt si dây chun dài 15,85 cm.Rô-bt d đnh dùng si chun đó cùng vói túi bóng đ buc kín mt ming binh hinh tròn bán kính 5 cm nhu hình dưói đây.Hi Rô-bt có thě làm đưc đièu đó hay không? Bit rng si dây chun b đút nu đ dài dây chun b kéo dài quá 2 ln.\nMt mt hòcó dng là mt na hinh tròn. Biét ràng bán kính đođur'clà 60 m. Hi din tích mt hò là bao nhiêu mét vuông?\n60 m",
+      "cac0d369-8982-5224-95f1-d9789ea444c4": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 110):\nBòm un si dây thép thành cái khung gm mt hinh tròn đưng kính d (cm) và hai thanh làm tay cán, mõi thanh dài b (cm). Hi trong búc tranh durói đây, ai nói đúng?\nMt si dây thng qun quanh mt gc cây đúng 3 vòng. Mi vòng có dng đưòng tròn có bán kính 2 dm. Phàn dây không qun vào thân cây dài2,8 m. Hi si dây thùng đó dài baonhiêu mét?\nChú rùa màu vàng bò tù A đn B theo đưrng màu đ, chú rùa màu nâu bò tù B đn A theo đưròng màu xanh (như hinh vē). Hi chú rùa nào bò qung đuòng dàihơn?\nChiu dài si dây thép un thành cái khung này là b + 3,14 × d.\nChiu dài si dây thép y là b × 2 + 3,14 × d chú bác.\nb\nd\n1 dm\n3 dm\n5 dm\nB",
+      "10ce6802-9aaf-5dc5-916d-f721638aba2b": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 29):\nRô-bt vě mt búc tranh bng các đưòng thång như hình dưri đây. Em hãy v mtbúc tranh tưrơng t vào v.\nDi Sáu có môt mánh đát dang hinh chū nhāt có chièu dài 12 m, chiu rng 7 m. Diì chia đèu mnh đt thành 7 ô đt đ xây các phòng tr.\nMi phòng tro đưrc xây trên ô đt có din tích là bao nhiêu mét vuông?\nHãy tìm cách chia mnh đt nhà dì Sáu thành 7 ô đt hình chũ nht, mi ô có chiu dài 4 m, chiu rng 3 m.\n12m\n7m",
+      "f314be7e-c3cc-5e7b-b61b-fa4f2067f329": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 109):\nhoat dông\nHoàn thành bng sau (theo mãu).\nHoàn thành bng sau (theo mãu).\nSó a\nBit chiu dài phn hai đu tre buc vào nhau ca cái cp r là 15 cm (nhu hình dưi đây). Chiudài ca thanh tre un thành cái cp r là ? cm.\n15 cm\n50 cm\nluyên tp\nHinh nào duri đây có chu vi lón nht?\n5 cm\nB\nE\n7 cm\nG\n4 cm\n3 cm\nK\nH\nD\nC",
+      "7ddfca82-c09a-5d52-aea6-80b714979b8b": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 109):\n| Bán kính hinh tròn   | 5cm               | 5dm   | 3 m   | 4 km   |\n|----------------------|-------------------|-------|-------|--------|\n| Chu vi hinh tròn     | 3,14×5×2=31,4(cm) | ?     | ?     | ?      |",
+      "d1eea83b-f201-58b3-9204-07a0a05a561d": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 109):\n| Đưng kính hình tròn   | 6 dm                | 7 mm   | 3 cm   | 10 m   |\n|-----------------------|---------------------|--------|--------|--------|\n| Chu vi hình tròn      | 3,14× 6 = 18,84(dm) | ?      | ?      | ?      |",
+      "4aee3fe2-ffa1-5007-8110-92d5735eab7f": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 81):\nkhám phá\nChia mt só tnhiên cho mt s thp phân\na) Tính ri so sánh kt quà:\n4,5 : 9 và (4,5 × 10): (9 × 10).\n4,5:9 = 0,5\n(4,5×10):(9×10)=45:90\n= 0,5\nVây: 4,5:9=(4,5×10):(9×10).\nNhn xét:Khi nhân s b chia và s chia vi cùng mt s khác 0 thì thương không thay đi.\nb)\nĐáy chic b này là hinh ch nht có din tích 57 dm²2, chiu dài 9,5dm. Đ hai bn biét chiu rng đáy chic b là bao nhiêu đ-xi-mét?\n557=9:mm\nTa có: 57:9,5 = (57×10):(9,5×10) = 570:95.\nTa đt tính rồitính nhu sau:\nPhn thp phân ca s chia có mt ch s.\nVit thêm mt chǔ s0 vào bên phài s bi chia đuc 570; b du phy  s chia đưc 95.\nThc hin phép chia 570 : 95.\nVây:57 : 9,5 = 6 (dm).",
+      "033d7d4a-2ff6-5366-bdf4-2b9e8a01e453": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 69):\nPHÉ TR S THÂP PHÂN\nkhám phá\na)\nNăm ngoái, thành tích ca cu y là 4, 16 m. Đ Mai bit thành tich năm nay ca cu y hon thành tích năm ngoái bao nhiêu mét?\nThành tích nhy xa năm nay ca Nam là 4,43 m.\nĐě tim kêt quá cúaphép trù này, ta có th chuyn v phép trù hai s t nhiên.\n4,43-4,16=?(m)\nTa có: 4,43 m = 443cm;\n443\n4,16 m = 416 cm.\n416\n27 (cm)\n27 cm = 0,27 m\nVây: 4,43 - 4,16 = 0,27(m).\nTa đt tính rồi tính nhu sau:\n·Đt tính sao cho các ch s  cùng hàng thi thng ct.\n4,43 4,16 0,27\nThc hin phép trù như trù hai st nhiên.\nVit du phy  hiu thng ct vi du phy ca s b trù và s trù.",
+      "ec352055-75b3-5baa-bcf6-aaea31dc2664": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 83):\nb)5,4:0,25=?\nTa đt tính rồi tính nhu sau:\n·Phàn thp phân ca s 0,25 có hai chũ s.\nChuyn du phy ca s 5,4 sang bên phi mt ch svà vit thêm mt ch s 0 vào bên phi đuc s 540; b du phy s 0,25đuc 25.\nThrc hin phép chia 540 : 25.\nVây:5,4: 0,25 = 21,6.\nMun chia mt s thp phân cho mt s thp phân ta làm như sau:\nĐm xem có bao nhiêu ch s  phàn thp phân ca s chia thì chuyn du phy  s b chia sang bên phi by nhiêu chũ s.\nNu s ch s  phn thp phân ca s b chia it hon s chũ s phn thp phân ca s chia thì ta vit thêm các ch s 0 vào bên phi s b chia cho đ.\nB du phy  s chia ri thc hin phép chia như chia cho s t nhiên.\nhoat dông\nĐt tính rồi tính.\n48,3:3,5\n144,55:3,5\n3:0,25\nluyên tap\nSó ?\nMt chú rồng nh 4 chic răng sâu và trà cho nha sĩ 15,4 kg kęo.Bit s kęo phài trà khi nhò mõi chiéc rǎng sâu là như nhau. Vy đ nhồ mõi chic răng sâu chú rồng phài trà ¿ kg kęo.\nMt sàn mt nhà kính trồng rau dng hình chǔ nht có din tích 292,8 m² và chièu rng 9,6 m. Tính chiu dài ca mt sàn nhà kính đó.",
+      "cf30aae0-3a8a-59ea-89f5-c9745eb3814d": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 78):\n19,95: 19 = ?\nTa đt tính rồi tính như sau:\nMun chia mt s thp phân cho mt s t nhiên ta làm như sau:\nChia phn nguyên ca s b chia cho s chia.\nVit du phy vào bên phi thương đã tìm đưc trưc khi ly ch s đu tin  phn thp phân ca s b chia đ tip tc thc hin phép chia.\nTip tc chia vi tng ch s  phn thp phân ca s b chia.\nĐt tính ròi tính.\nhoat dng\n0,36:9\n95,2：68\n5,28:4\nCho bit 7 657 : 31 = 247. Không thc hin phép tính, hãy tìm kt quà các phép tính sau.\nRô-bt chia đu 9,68 yn cá vào 8 khay. Hi mi khay đng bao nhiêu yên cá?\na)765,7:31\nb)76,57:31\nc)76,57:247",
+      "25ec0469-ce42-5fb8-b945-1f5442cca8c8": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 79):\nkhám phá\na)\nTa đt tính rồi tính nhu sau:\nChia mt s t nhiên cho mt st nhiên mà thưong tìm đư'c là mt s thp phân\nĐ may 8 b qun áo như nhau,\nRô-bt cn 26 m vi.\nĐ may mt b qun áo như vy\nthì cn bao nhiêu mét vi ?\nTa cn thc hin phép chia 26 : 8. Thưong\nca phép chia này là sô thâp phân. Đó cűng\nlà s mét vi may mt b qun áo đy.\n26:8=?(m)\n26 chia 8 đưc 3, vit 3. 3 nhân 8 bng 24; 26 trù 24 bng 2, vit 2.\n26 8 20 3,25 40 0\nĐ chia tip, ta vit thêm du phy vào bên phi 3.\nVit thêm chũ s 0 vào bên phi 2 đưc 20. 20 chia 8 đưc 2, vit 2.\n2 nhân 8 bång16; 20 trù 16 bång 4, vit 4.\nVit thêm chũ s 0 vào bên phi 4 đưc 40. 40 chia 8 đưc 5, vit 5.\n5 nhân 8 bng 40; 40 trù 40 bng 0, vit 0.\nVây: 26:8 = 3,25(m).",
+      "50e2232c-8c21-59d4-92d1-146b9f3dab81": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 25):\n00\nhoot dng\nVit và đc hn s thích hp vi mi hình (theo mu).\na)\nMãu:\nb)\n4 : Hai và bn phàn chín 2 9\nHãy chi ra phàn nguyên và phàn phân s trong mõi hn s.\n11 3 4\n5| 5 6\n7 12 10\n59 100 100\nVit (theo mãu).\n1 1 Mu: 8 = 8 + 3 3\n5 1 7\n1 4 2\n13 2 100\n3 5 10\nluyen tap\nNêu hồn s thích hp vi mi vch ca tia s.\n1 2 6 6 6 10 10\n4\n5\n6\n8\n9\n?\n6\n6\n6\n?\n6\n6\n7\n10\n10\n10\n10\n10",
+      "8dcce1f5-9cf1-568e-90ee-4787f36d3baf": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 35):\n2\nSó?\nb)\n3,2 m =2mm\n3 Nēu s thp phân thich hp rồi cho bit phàn nguyên, phàn thp phân ca só thp phân đó.\na)\n132mm\nĐ dài cái bút máy là ? cm.\nb)\nXà đon này cao\n165 cm đy!\nXà đon cao m.",
+      "1e5d58e2-2fb6-5ef7-900c-da10c00d6f21": "Học liệu sgk toán 5 tập 1 (loại: Sách giáo khoa; trang 26):\nChuyn hồn s thành phân s thp phân (theo mãu).\n1 5 10\n9 100\n5 3 10\n9 4 100\n3 Vit (theo mãu).\n57 10\nChon đáp án sai.\nCô Dung có 23 phongko, mõi phong có 10 viên ko. Cô chia đu s ko đó cho10 bn. Vây mõi bn nhn đưrc:\nA. 23 viên keo\n23 B. phong keo 10\n3 D.2 phong keo 10\n703\n100\n63 10\n3 005 1 000"
+    }
+  },
+  "versions": [
+    {
+      "version_id": "40f953e604804c95a264bed1673c2a5e",
+      "paper": {
+        "sections": [
+          {
+            "question_type": "multiple_choice",
+            "exercises": [
+              {
+                "question": "Trong số thập phân 87,065, chữ số 6 thuộc hàng nào?",
+                "hints": [
+                  "Nhớ lại bảng hàng phần thập phân lần lượt từ trái sang phải là: hàng phần mười, hàng phần trăm, hàng phần nghìn."
+                ],
+                "answer": "C",
+                "solution": "Trong số thập phân 87,065:\n- Chữ số 0 thuộc hàng phần mười.\n- Chữ số 6 thuộc hàng phần trăm.\n- Chữ số 5 thuộc hàng phần nghìn.\nVậy chữ số 6 thuộc hàng phần trăm.",
+                "options": {
+                  "A": "Hàng phần mười",
+                  "B": "Hàng đơn vị",
+                  "C": "Hàng phần trăm",
+                  "D": "Hàng phần nghìn"
+                },
+                "target_question_ids": [
+                  "q1"
+                ],
+                "learning_objective": "Xác định đúng hàng của chữ số trong số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh cần củng cố lại kiến thức cơ bản về các hàng trong phần thập phân.",
+                "support": "Nhắc lại bảng hàng từ hàng đơn vị đến phần nghìn.",
+                "source_question_ids": [
+                  "q1"
+                ],
+                "exercise_id": "multiple_choice:1"
+              },
+              {
+                "question": "0,025 km² bằng bao nhiêu héc-ta?",
+                "hints": [
+                  "Biết rằng 1 km² = 100 ha. Hãy nhân số 0,025 với 100."
+                ],
+                "answer": "B",
+                "solution": "Ta có hệ thức đổi đơn vị: 1 km² = 100 ha.\nKhi đổi từ km² sang ha, ta nhân số đo với 100.\n0,025 km² = 0,025 x 100 ha = 2,5 ha.",
+                "options": {
+                  "A": "0,25 ha",
+                  "B": "2,5 ha",
+                  "C": "25 ha",
+                  "D": "250 ha"
+                },
+                "target_question_ids": [
+                  "q3"
+                ],
+                "learning_objective": "Chuyển đổi đúng đơn vị đo diện tích giữa km² và héc-ta",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh sai sót khi nhân với 100 do chưa nắm chắc quan hệ đơn vị.",
+                "support": "Gợi ý: 1 km² = 100 ha.",
+                "source_question_ids": [
+                  "q3"
+                ],
+                "exercise_id": "multiple_choice:2"
+              },
+              {
+                "question": "Diện tích hình tròn có bán kính r = 7 cm là (lấy π = 3,14):",
+                "hints": [
+                  "Áp dụng công thức tính diện tích hình tròn: S = r x r x 3,14."
+                ],
+                "answer": "A",
+                "solution": "Áp dụng công thức tính diện tích hình tròn S = r x r x 3,14, ta có:\nS = 7 x 7 x 3,14 = 49 x 3,14 = 153,86 (cm²).",
+                "options": {
+                  "A": "153,86 cm²",
+                  "B": "43,96 cm²",
+                  "C": "21,98 cm²",
+                  "D": "307,72 cm²"
+                },
+                "target_question_ids": [
+                  "q6"
+                ],
+                "learning_objective": "Phân biệt và áp dụng đúng công thức tính diện tích hình tròn",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh nhầm lẫn giữa chu vi và diện tích hình tròn.",
+                "support": "Cung cấp công thức diện tích S = r x r x 3,14.",
+                "source_question_ids": [
+                  "q6"
+                ],
+                "exercise_id": "multiple_choice:3"
+              },
+              {
+                "question": "9,2 dm² bằng bao nhiêu xăng-ti-mét vuông?",
+                "hints": [
+                  "1 dm² bằng bao nhiêu cm²? Hãy nhớ quan hệ giữa hai đơn vị diện tích liền kề là 100."
+                ],
+                "answer": "D",
+                "solution": "Ta có 1 dm² = 100 cm².\nĐổi 9,2 dm² ra cm², ta lấy 9,2 nhân với 100:\n9,2 x 100 = 920 (cm²).",
+                "options": {
+                  "A": "9,2 cm²",
+                  "B": "92 cm²",
+                  "C": "902 cm²",
+                  "D": "920 cm²"
+                },
+                "target_question_ids": [
+                  "q10c"
+                ],
+                "learning_objective": "Đổi đúng đơn vị từ dm² sang cm²",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh nhầm lẫn giữa nhân 10 và nhân 100 đối với đơn vị diện tích.",
+                "support": "Nhắc lại: 1 dm² = 100 cm².",
+                "source_question_ids": [
+                  "q10c"
+                ],
+                "exercise_id": "multiple_choice:4"
+              },
+              {
+                "question": "2 giờ 18 phút đổi ra giờ (dưới dạng số thập phân) là:",
+                "hints": [
+                  "Giữ nguyên phần giờ (2 giờ), đổi 18 phút ra giờ bằng cách lấy 18 chia cho 60 rồi cộng lại.",
+                  "18 : 60 = 0,3 giờ."
+                ],
+                "answer": "B",
+                "solution": "Đổi 18 phút ra giờ, ta lấy 18 chia cho 60:\n18 : 60 = 0,3 (giờ).\nVậy 2 giờ 18 phút = 2 + 0,3 = 2,3 (giờ).",
+                "options": {
+                  "A": "2,18 giờ",
+                  "B": "2,3 giờ",
+                  "C": "2,6 giờ",
+                  "D": "2,35 giờ"
+                },
+                "target_question_ids": [
+                  "q10d"
+                ],
+                "learning_objective": "Đổi phút ra giờ ở dạng số thập phân",
+                "difficulty": "standard",
+                "difficulty_reason": "Học sinh coi phút giống hệ thập phân thông thường thay vì chia cho 60.",
+                "support": "Gợi ý chia số phút cho 60 để đổi ra giờ.",
+                "source_question_ids": [
+                  "q10d"
+                ],
+                "exercise_id": "multiple_choice:5"
+              }
+            ],
+            "reference_count": 10,
+            "usage": {
+              "prompt_tokens": 15305,
+              "completion_tokens": 1047,
+              "total_tokens": 16352
+            },
+            "latency_seconds": 3.074
+          },
+          {
+            "question_type": "written",
+            "exercises": [
+              {
+                "question": "Một cuộn dây dài 24,5 m. Người ta cắt ra 4 đoạn, mỗi đoạn dài 3,2 m để buộc hàng. Hỏi cuộn dây đó còn lại bao nhiêu mét?",
+                "hints": [
+                  "Bước 1: Tính tổng số mét dây đã cắt bằng cách lấy chiều dài mỗi đoạn nhân với số đoạn (4 đoạn).",
+                  "Bước 2: Tính số mét dây còn lại bằng cách lấy tổng chiều dài ban đầu trừ đi số mét dây đã cắt."
+                ],
+                "answer": "11,7 m",
+                "solution": "Bài giải:\n1. Số mét dây đã cắt ra là:\n3,2 x 4 = 12,8 (m)\n2. Cuộn dây còn lại số mét là:\n24,5 - 12,8 = 11,7 (m)\nĐáp số: 11,7 m",
+                "target_question_ids": [
+                  "q7",
+                  "q11a"
+                ],
+                "learning_objective": "Giải bài toán có lời văn bằng hai bước tính liên quan đến số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh thường bỏ sót bước tính trung gian trong bài toán nhiều bước.",
+                "support": "Chia nhỏ thành 2 câu hỏi nhỏ: Bước 1 tính phần đã dùng, bước 2 tính phần còn lại.",
+                "source_question_ids": [
+                  "q7",
+                  "q11a"
+                ],
+                "exercise_id": "written:1"
+              },
+              {
+                "question": "Đặt tính rồi tính:\na) 84,2 - 36,45\nb) 4,65 x 3,2",
+                "hints": [
+                  "Đối với phép trừ (84,2 - 36,45): Viết 84,2 thành 84,20 để số chữ số phần thập phân bằng nhau, đặt tính sao cho các dấu phẩy thẳng cột và thực hiện mượn số khi trừ.",
+                  "Đối với phép nhân (4,65 x 3,2): Đặt tính nhân như số tự nhiên, đếm tổng số chữ số thập phân của cả hai thừa số (3 chữ số) rồi dùng dấu phẩy tách ở tích từ phải sang trái."
+                ],
+                "answer": "a) 47,75; b) 14,88",
+                "solution": "Bài giải:\na) Đặt tính trừ:\n  84,20\n- 36,45\n--------\n  47,75\nVậy 84,2 - 36,45 = 47,75.\n\nb) Đặt tính nhân:\n  4,65\nx  3,2\n-------\n   930\n 1395\n-------\n 14880\nĐếm có 3 chữ số thập phân, ta được 14,88.\nVậy 4,65 x 3,2 = 14,88.",
+                "target_question_ids": [
+                  "q9b",
+                  "q9c"
+                ],
+                "learning_objective": "Thực hiện chính xác phép trừ và nhân số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh hay tính sai do đặt tính hoặc mượn số ở phần thập phân.",
+                "support": "Làm mẫu cách đặt tính thẳng hàng dấu phẩy và căn chỉnh tích riêng.",
+                "source_question_ids": [
+                  "q9b",
+                  "q9c"
+                ],
+                "exercise_id": "written:2"
+              },
+              {
+                "question": "Một mảnh bìa hình chữ nhật có chiều dài 20 cm và chiều rộng 12 cm. Người ta cắt bỏ một phần ở góc tạo thành tam giác vuông có hai cạnh góc vuông lần lượt là 5 cm và 4 cm (như mô tả). Tính diện tích phần mảnh bìa còn lại.\nMô tả hình: Hình chữ nhật có chiều dài 20 cm, chiều rộng 12 cm, góc bị cắt là tam giác vuông với 2 cạnh góc vuông là 5 cm và 4 cm.",
+                "hints": [
+                  "Bước 1: Tính diện tích hình chữ nhật ban đầu (chiều dài nhân chiều rộng).",
+                  "Bước 2: Tính diện tích phần tam giác vuông bị cắt (tích hai cạnh góc vuông chia cho 2).",
+                  "Bước 3: Lấy diện tích hình chữ nhật trừ đi diện tích tam giác vuông để tìm diện tích phần còn lại."
+                ],
+                "answer": "230 cm²",
+                "solution": "Bài giải:\n1. Diện tích hình chữ nhật ban đầu là:\n20 x 12 = 240 (cm²)\n2. Diện tích phần tam giác vuông bị cắt là:\n5 x 4 : 2 = 10 (cm²)\n3. Diện tích phần mảnh bìa còn lại là:\n240 - 10 = 230 (cm²)\nĐáp số: 230 cm²",
+                "target_question_ids": [
+                  "q12"
+                ],
+                "learning_objective": "Tính diện tích hình sau khi bị cắt bỏ một phần (hình chữ nhật và tam giác vuông)",
+                "difficulty": "standard",
+                "difficulty_reason": "Học sinh nhầm công thức diện tích tam giác vuông.",
+                "support": "Gợi ý tính diện tích hình chữ nhật và diện tích tam giác vuông (tích 2 cạnh góc vuông chia 2) rồi trừ đi.",
+                "source_question_ids": [
+                  "q12"
+                ],
+                "exercise_id": "written:3"
+              }
+            ],
+            "reference_count": 20,
+            "usage": {
+              "prompt_tokens": 19396,
+              "completion_tokens": 914,
+              "total_tokens": 20310
+            },
+            "latency_seconds": 5.63
+          }
+        ],
+        "warnings": [],
+        "requested_counts": {
+          "multiple_choice": 5,
+          "fill_blank": 0,
+          "short_answer": 0,
+          "written": 3
+        },
+        "counts": {
+          "multiple_choice": 5,
+          "fill_blank": 0,
+          "short_answer": 0,
+          "written": 3
+        },
+        "complete": true,
+        "retrieval_seconds": 2.374,
+        "latency_seconds": 8.022,
+        "processing_timings": {
+          "policy": "first_full_batch",
+          "parallel_duration": "max_item_processing_seconds",
+          "excludes": [
+            "quota_wait",
+            "retry_backoff",
+            "semaphore_queue",
+            "failed_attempts"
+          ],
+          "steps": [
+            {
+              "step": "generator.load_assessment_materials",
+              "seconds": 0.0101,
+              "batch_items": 1,
+              "batch_capacity": 1,
+              "unit": "files",
+              "full_batch": true,
+              "status": "ok"
+            },
+            {
+              "step": "reference.documents",
+              "seconds": 0.3987,
+              "batch_items": 1,
+              "batch_capacity": 1,
+              "unit": "requests",
+              "full_batch": true,
+              "status": "ok"
+            },
+            {
+              "step": "embedding.query",
+              "seconds": 0.623,
+              "batch_items": 3,
+              "batch_capacity": 40,
+              "unit": "nodes",
+              "full_batch": false,
+              "status": "ok"
+            },
+            {
+              "step": "vector.search",
+              "seconds": 1.3368,
+              "batch_items": 3,
+              "batch_capacity": 40,
+              "unit": "queries",
+              "full_batch": false,
+              "status": "ok"
+            },
+            {
+              "step": "generator.sections",
+              "seconds": 5.6314,
+              "batch_items": 2,
+              "batch_capacity": 5,
+              "unit": "requests",
+              "full_batch": false,
+              "status": "ok"
+            }
+          ]
+        }
+      },
+      "evaluation": {
+        "exercises": [
+          {
+            "exercise_id": "multiple_choice:1",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "3e1adced-4626-5562-af4b-57832fb3a140"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:2",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "400098a7-88b8-56fb-8a4c-1d475bee59fd"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:3",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "491a2a36-b5d0-5b63-aa3b-7f5fb7a060a8"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:4",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "1ad237af-56f3-5a31-b451-b4f1792a1340"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:5",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "f43d762a-43d2-572f-a245-9dcfd96625e8"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:1",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "cac0d369-8982-5224-95f1-d9789ea444c4"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:2",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "d970723c-8aed-5cf6-89e3-14f37fa91260"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:3",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": "Kiến thức về diện tích hình chữ nhật và tam giác vuông nằm trong chương trình Toán lớp 5.",
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "858248ff-7be4-5def-962b-ed0b71cb817e"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          }
+        ],
+        "version_id": "40f953e604804c95a264bed1673c2a5e",
+        "rubric_version": "v1",
+        "model": "gemini-3.5-flash-lite",
+        "summary": "Cần sửa 0/8 câu. Có 0 câu chưa đủ căn cứ ở ít nhất một tiêu chí.",
+        "paper_structure": {
+          "status": "pass",
+          "observation": null,
+          "suggestion": null,
+          "evidence_node_ids": []
+        }
+      },
+      "revision": null,
+      "evaluation_timings": {
+        "policy": "first_full_batch",
+        "parallel_duration": "max_item_processing_seconds",
+        "excludes": [
+          "quota_wait",
+          "retry_backoff",
+          "semaphore_queue",
+          "failed_attempts"
+        ],
+        "steps": [
+          {
+            "step": "evaluator.sections",
+            "seconds": 2.5885,
+            "batch_items": 2,
+            "batch_capacity": 5,
+            "unit": "requests",
+            "full_batch": false,
+            "status": "ok"
+          },
+          {
+            "step": "evaluator.paper_structure",
+            "seconds": 0.0,
+            "batch_items": 1,
+            "batch_capacity": 1,
+            "unit": "papers",
+            "full_batch": true,
+            "status": "ok"
+          }
+        ]
+      }
+    },
+    {
+      "version_id": "93b0905db48e44e09661755ab2097f06",
+      "paper": {
+        "sections": [
+          {
+            "question_type": "multiple_choice",
+            "exercises": [
+              {
+                "question": "Trong số thập phân 87,065, chữ số 6 thuộc hàng nào?",
+                "hints": [
+                  "Nhớ lại bảng hàng phần thập phân lần lượt từ trái sang phải là: hàng phần mười, hàng phần trăm, hàng phần nghìn."
+                ],
+                "answer": "C",
+                "solution": "Trong số thập phân 87,065:\n- Chữ số 0 thuộc hàng phần mười.\n- Chữ số 6 thuộc hàng phần trăm.\n- Chữ số 5 thuộc hàng phần nghìn.\nVậy chữ số 6 thuộc hàng phần trăm.",
+                "options": {
+                  "A": "Hàng phần mười",
+                  "B": "Hàng đơn vị",
+                  "C": "Hàng phần trăm",
+                  "D": "Hàng phần nghìn"
+                },
+                "target_question_ids": [
+                  "q1"
+                ],
+                "learning_objective": "Xác định đúng hàng của chữ số trong số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh cần củng cố lại kiến thức cơ bản về các hàng trong phần thập phân.",
+                "support": "Nhắc lại bảng hàng từ hàng đơn vị đến phần nghìn.",
+                "source_question_ids": [
+                  "q1"
+                ],
+                "exercise_id": "multiple_choice:1"
+              },
+              {
+                "question": "0,025 km² bằng bao nhiêu héc-ta?",
+                "hints": [
+                  "Biết rằng 1 km² = 100 ha. Hãy nhân số 0,025 với 100."
+                ],
+                "answer": "B",
+                "solution": "Ta có hệ thức đổi đơn vị: 1 km² = 100 ha.\nKhi đổi từ km² sang ha, ta nhân số đo với 100.\n0,025 km² = 0,025 x 100 ha = 2,5 ha.",
+                "options": {
+                  "A": "0,25 ha",
+                  "B": "2,5 ha",
+                  "C": "25 ha",
+                  "D": "250 ha"
+                },
+                "target_question_ids": [
+                  "q3"
+                ],
+                "learning_objective": "Chuyển đổi đúng đơn vị đo diện tích giữa km² và héc-ta",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh sai sót khi nhân với 100 do chưa nắm chắc quan hệ đơn vị.",
+                "support": "Gợi ý: 1 km² = 100 ha.",
+                "source_question_ids": [
+                  "q3"
+                ],
+                "exercise_id": "multiple_choice:2"
+              },
+              {
+                "question": "Diện tích hình tròn có bán kính r = 7 cm là (lấy π = 3,14):",
+                "hints": [
+                  "Áp dụng công thức tính diện tích hình tròn: S = r x r x 3,14."
+                ],
+                "answer": "A",
+                "solution": "Áp dụng công thức tính diện tích hình tròn S = r x r x 3,14, ta có:\nS = 7 x 7 x 3,14 = 49 x 3,14 = 153,86 (cm²).",
+                "options": {
+                  "A": "153,86 cm²",
+                  "B": "43,96 cm²",
+                  "C": "21,98 cm²",
+                  "D": "307,72 cm²"
+                },
+                "target_question_ids": [
+                  "q6"
+                ],
+                "learning_objective": "Phân biệt và áp dụng đúng công thức tính diện tích hình tròn",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh nhầm lẫn giữa chu vi và diện tích hình tròn.",
+                "support": "Cung cấp công thức diện tích S = r x r x 3,14.",
+                "source_question_ids": [
+                  "q6"
+                ],
+                "exercise_id": "multiple_choice:3"
+              },
+              {
+                "question": "9,2 dm² bằng bao nhiêu xăng-ti-mét vuông?",
+                "hints": [
+                  "1 dm² bằng bao nhiêu cm²? Hãy nhớ quan hệ giữa hai đơn vị diện tích liền kề là 100."
+                ],
+                "answer": "D",
+                "solution": "Ta có 1 dm² = 100 cm².\nĐổi 9,2 dm² ra cm², ta lấy 9,2 nhân với 100:\n9,2 x 100 = 920 (cm²).",
+                "options": {
+                  "A": "9,2 cm²",
+                  "B": "92 cm²",
+                  "C": "902 cm²",
+                  "D": "920 cm²"
+                },
+                "target_question_ids": [
+                  "q10c"
+                ],
+                "learning_objective": "Đổi đúng đơn vị từ dm² sang cm²",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh nhầm lẫn giữa nhân 10 và nhân 100 đối với đơn vị diện tích.",
+                "support": "Nhắc lại: 1 dm² = 100 cm².",
+                "source_question_ids": [
+                  "q10c"
+                ],
+                "exercise_id": "multiple_choice:4"
+              },
+              {
+                "question": "2 giờ 18 phút đổi ra giờ (dưới dạng số thập phân) là:",
+                "hints": [
+                  "Giữ nguyên phần giờ (2 giờ), đổi 18 phút ra giờ bằng cách lấy 18 chia cho 60 rồi cộng lại.",
+                  "18 : 60 = 0,3 giờ."
+                ],
+                "answer": "B",
+                "solution": "Đổi 18 phút ra giờ, ta lấy 18 chia cho 60:\n18 : 60 = 0,3 (giờ).\nVậy 2 giờ 18 phút = 2 + 0,3 = 2,3 (giờ).",
+                "options": {
+                  "A": "2,18 giờ",
+                  "B": "2,3 giờ",
+                  "C": "2,6 giờ",
+                  "D": "2,35 giờ"
+                },
+                "target_question_ids": [
+                  "q10d"
+                ],
+                "learning_objective": "Đổi phút ra giờ ở dạng số thập phân",
+                "difficulty": "standard",
+                "difficulty_reason": "Học sinh coi phút giống hệ thập phân thông thường thay vì chia cho 60.",
+                "support": "Gợi ý chia số phút cho 60 để đổi ra giờ.",
+                "source_question_ids": [
+                  "q10d"
+                ],
+                "exercise_id": "multiple_choice:5"
+              }
+            ],
+            "reference_count": 10,
+            "usage": {
+              "prompt_tokens": 15305,
+              "completion_tokens": 1047,
+              "total_tokens": 16352
+            },
+            "latency_seconds": 3.074
+          },
+          {
+            "question_type": "written",
+            "exercises": [
+              {
+                "question": "Một cuộn dây dài 24,5 m. Người ta cắt ra 4 đoạn, mỗi đoạn dài 3,2 m để buộc hàng. Hỏi cuộn dây đó còn lại bao nhiêu mét?",
+                "hints": [
+                  "Bước 1: Tính tổng số mét dây đã cắt bằng cách lấy chiều dài mỗi đoạn nhân với số đoạn (4 đoạn).",
+                  "Bước 2: Tính số mét dây còn lại bằng cách lấy tổng chiều dài ban đầu trừ đi số mét dây đã cắt."
+                ],
+                "answer": "11,7 m",
+                "solution": "Bài giải:\n1. Số mét dây đã cắt ra là:\n3,2 x 4 = 12,8 (m)\n2. Cuộn dây còn lại số mét là:\n24,5 - 12,8 = 11,7 (m)\nĐáp số: 11,7 m",
+                "target_question_ids": [
+                  "q7",
+                  "q11a"
+                ],
+                "learning_objective": "Giải bài toán có lời văn bằng hai bước tính liên quan đến số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh thường bỏ sót bước tính trung gian trong bài toán nhiều bước.",
+                "support": "Chia nhỏ thành 2 câu hỏi nhỏ: Bước 1 tính phần đã dùng, bước 2 tính phần còn lại.",
+                "source_question_ids": [
+                  "q7",
+                  "q11a"
+                ],
+                "exercise_id": "written:1"
+              },
+              {
+                "question": "Đặt tính rồi tính:\na) 84,2 - 36,45\nb) 4,65 x 3,2",
+                "hints": [
+                  "Đối với phép trừ (84,2 - 36,45): Viết 84,2 thành 84,20 để số chữ số phần thập phân bằng nhau, đặt tính sao cho các dấu phẩy thẳng cột và thực hiện mượn số khi trừ.",
+                  "Đối với phép nhân (4,65 x 3,2): Đặt tính nhân như số tự nhiên, đếm tổng số chữ số thập phân của cả hai thừa số (3 chữ số) rồi dùng dấu phẩy tách ở tích từ phải sang trái."
+                ],
+                "answer": "a) 47,75; b) 14,88",
+                "solution": "Bài giải:\na) Đặt tính trừ:\n  84,20\n- 36,45\n--------\n  47,75\nVậy 84,2 - 36,45 = 47,75.\n\nb) Đặt tính nhân:\n  4,65\nx  3,2\n-------\n   930\n 1395\n-------\n 14880\nĐếm có 3 chữ số thập phân, ta được 14,88.\nVậy 4,65 x 3,2 = 14,88.",
+                "target_question_ids": [
+                  "q9b",
+                  "q9c"
+                ],
+                "learning_objective": "Thực hiện chính xác phép trừ và nhân số thập phân",
+                "difficulty": "foundation",
+                "difficulty_reason": "Học sinh hay tính sai do đặt tính hoặc mượn số ở phần thập phân.",
+                "support": "Làm mẫu cách đặt tính thẳng hàng dấu phẩy và căn chỉnh tích riêng.",
+                "source_question_ids": [
+                  "q9b",
+                  "q9c"
+                ],
+                "exercise_id": "written:2"
+              },
+              {
+                "question": "Một mảnh bìa hình chữ nhật có chiều dài 20 cm và chiều rộng 12 cm. Người ta cắt bỏ một phần ở góc tạo thành tam giác vuông có hai cạnh góc vuông lần lượt là 5 cm và 4 cm (như mô tả). Tính diện tích phần mảnh bìa còn lại.\nMô tả hình: Hình chữ nhật có chiều dài 20 cm, chiều rộng 12 cm, góc bị cắt là tam giác vuông với 2 cạnh góc vuông là 5 cm và 4 cm.",
+                "hints": [
+                  "Bước 1: Tính diện tích hình chữ nhật ban đầu (chiều dài nhân chiều rộng).",
+                  "Bước 2: Tính diện tích phần tam giác vuông bị cắt (tích hai cạnh góc vuông chia cho 2).",
+                  "Bước 3: Lấy diện tích hình chữ nhật trừ đi diện tích tam giác vuông để tìm diện tích phần còn lại."
+                ],
+                "answer": "230 cm²",
+                "solution": "Bài giải:\n1. Diện tích hình chữ nhật ban đầu là:\n20 x 12 = 240 (cm²)\n2. Diện tích phần tam giác vuông bị cắt là:\n5 x 4 : 2 = 10 (cm²)\n3. Diện tích phần mảnh bìa còn lại là:\n240 - 10 = 230 (cm²)\nĐáp số: 230 cm²",
+                "target_question_ids": [
+                  "q12"
+                ],
+                "learning_objective": "Tính diện tích hình sau khi bị cắt bỏ một phần (hình chữ nhật và tam giác vuông)",
+                "difficulty": "standard",
+                "difficulty_reason": "Học sinh nhầm công thức diện tích tam giác vuông.",
+                "support": "Gợi ý tính diện tích hình chữ nhật và diện tích tam giác vuông (tích 2 cạnh góc vuông chia 2) rồi trừ đi.",
+                "source_question_ids": [
+                  "q12"
+                ],
+                "exercise_id": "written:3"
+              }
+            ],
+            "reference_count": 20,
+            "usage": {
+              "prompt_tokens": 19396,
+              "completion_tokens": 914,
+              "total_tokens": 20310
+            },
+            "latency_seconds": 5.63
+          }
+        ],
+        "warnings": [],
+        "requested_counts": {
+          "multiple_choice": 5,
+          "fill_blank": 0,
+          "short_answer": 0,
+          "written": 3
+        },
+        "counts": {
+          "multiple_choice": 5,
+          "fill_blank": 0,
+          "short_answer": 0,
+          "written": 3
+        },
+        "complete": true,
+        "retrieval_seconds": 2.374,
+        "latency_seconds": 8.022,
+        "processing_timings": {
+          "policy": "first_full_batch",
+          "parallel_duration": "max_item_processing_seconds",
+          "excludes": [
+            "quota_wait",
+            "retry_backoff",
+            "semaphore_queue",
+            "failed_attempts"
+          ],
+          "steps": [
+            {
+              "step": "reference.documents",
+              "seconds": 0.4023,
+              "batch_items": 1,
+              "batch_capacity": 1,
+              "unit": "requests",
+              "full_batch": true,
+              "status": "ok"
+            },
+            {
+              "step": "embedding.query",
+              "seconds": 0.6132,
+              "batch_items": 1,
+              "batch_capacity": 40,
+              "unit": "nodes",
+              "full_batch": false,
+              "status": "ok"
+            },
+            {
+              "step": "vector.search",
+              "seconds": 0.8804,
+              "batch_items": 1,
+              "batch_capacity": 40,
+              "unit": "queries",
+              "full_batch": false,
+              "status": "ok"
+            },
+            {
+              "step": "generator.sections",
+              "seconds": 1.8816,
+              "batch_items": 1,
+              "batch_capacity": 5,
+              "unit": "requests",
+              "full_batch": false,
+              "status": "ok"
+            }
+          ]
+        }
+      },
+      "evaluation": {
+        "exercises": [
+          {
+            "exercise_id": "multiple_choice:1",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "3e1adced-4626-5562-af4b-57832fb3a140"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:2",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "400098a7-88b8-56fb-8a4c-1d475bee59fd"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:3",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "491a2a36-b5d0-5b63-aa3b-7f5fb7a060a8"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:4",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "1ad237af-56f3-5a31-b451-b4f1792a1340"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "multiple_choice:5",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "f43d762a-43d2-572f-a245-9dcfd96625e8"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:1",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "27d83325-5d17-5e3f-8e5a-3890904083ad",
+                  "99b82d70-5e00-5e68-bae5-46cb71fd49f0"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:2",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "27d83325-5d17-5e3f-8e5a-3890904083ad",
+                  "7384ff16-62bc-5dbe-88d0-6730c89ac87c"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          },
+          {
+            "exercise_id": "written:3",
+            "checks": {
+              "math_correctness": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "question_clarity": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "knowledge_scope": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": [
+                  "db0e3e51-8648-571c-a87d-7b13d4181f68",
+                  "31a8f460-cd48-5c95-b350-aa03631f9f6d"
+                ]
+              },
+              "learner_fit": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              },
+              "plan_alignment": {
+                "status": "pass",
+                "observation": null,
+                "suggestion": null,
+                "evidence_node_ids": []
+              }
+            }
+          }
+        ],
+        "version_id": "93b0905db48e44e09661755ab2097f06",
+        "rubric_version": "v1",
+        "model": "gemini-3.5-flash-lite",
+        "summary": "Cần sửa 0/8 câu. Có 0 câu chưa đủ căn cứ ở ít nhất một tiêu chí.",
+        "paper_structure": {
+          "status": "pass",
+          "observation": null,
+          "suggestion": null,
+          "evidence_node_ids": []
+        }
+      },
+      "revision": {
+        "proposal_id": "f46718e98746459598c3749bf64b9237",
+        "version_id": "40f953e604804c95a264bed1673c2a5e",
+        "instruction": "sửa câu 3 vì thiếu dữ kiện",
+        "targets": [
+          {
+            "exercise_id": "multiple_choice:3"
+          }
+        ],
+        "clarification": null,
+        "processing_timings": {
+          "policy": "first_full_batch",
+          "parallel_duration": "max_item_processing_seconds",
+          "excludes": [
+            "quota_wait",
+            "retry_backoff",
+            "semaphore_queue",
+            "failed_attempts"
+          ],
+          "steps": [
+            {
+              "step": "evaluator.revision_scope",
+              "seconds": 2.4946,
+              "batch_items": 1,
+              "batch_capacity": 1,
+              "unit": "requests",
+              "full_batch": true,
+              "status": "ok"
+            }
+          ]
+        }
+      },
+      "evaluation_timings": {
+        "policy": "first_full_batch",
+        "parallel_duration": "max_item_processing_seconds",
+        "excludes": [
+          "quota_wait",
+          "retry_backoff",
+          "semaphore_queue",
+          "failed_attempts"
+        ],
+        "steps": [
+          {
+            "step": "evaluator.sections",
+            "seconds": 5.3115,
+            "batch_items": 2,
+            "batch_capacity": 5,
+            "unit": "requests",
+            "full_batch": false,
+            "status": "ok"
+          },
+          {
+            "step": "evaluator.paper_structure",
+            "seconds": 0.0001,
+            "batch_items": 1,
+            "batch_capacity": 1,
+            "unit": "papers",
+            "full_batch": true,
+            "status": "ok"
+          }
+        ]
+      }
+    }
+  ],
+  "approved_version_id": null,
+  "pending_proposal": null
+}

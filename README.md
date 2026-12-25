@@ -29,11 +29,37 @@ vẫn được giữ. Sau khi sửa code, chạy lại `docker compose up --buil
 
 ## Log thời gian và theo dõi lượt chạy
 
+UI có bảng **Thời gian xử lý theo batch** cho Assessment, Generator, Evaluator,
+đề xuất sửa và xử lý PDF mới. Số liệu do code đo, không do LLM ước lượng.
+Mỗi bước chỉ giữ batch đầu tiên đủ kích thước; nếu không đủ một batch thì giữ
+batch đầu với số phần tử thực tế. Với request chạy song song, dùng **max** thời
+gian xử lý từng request của batch đó, không cộng các request hay các batch sau.
+Loại thời gian chờ quota/cooldown, sleep retry, hàng đợi semaphore và HTTP attempt
+bị lỗi trước khi thử lại. Ví dụ 5 request mỗi request xử lý 10 giây, phải chia
+thành nhiều đợt quota mất 150 giây thực tế, thì bảng ghi **10 giây/batch 5 request**.
+Đây là số đo xử lý đã loại chờ, không phải độ trễ người dùng phải đợi cả lượt.
+
+API trả `processing_timings` riêng, không đưa trường này vào schema gửi LLM.
+Assessment lưu thêm `output/assessment/<run_id>/processing_timings.json`;
+đề sinh/sửa và báo cáo Evaluator giữ số liệu theo từng phiên bản trong phiên duyệt.
+Log `processing.timings` chứa một báo cáo cho mỗi thao tác.
+Các `latency_seconds` và log tổng thời gian cũ vẫn là dữ liệu chẩn đoán wall-clock,
+không dùng làm thống kê xử lý/batch và không được cộng vào bảng này.
+
 Backend ghi log ra console, mặc định `LOG_LEVEL=INFO`. Docker xem bằng
 `docker compose logs -f app`. Log có timestamp và `request_id`, `run_id`,
 `profile_id`, `question_id` hoặc `question_type` khi đang xử lý phần tương ứng.
 Generator gửi kèm mã lượt Assessment và học sinh để nối hai luồng trong log.
 Header `X-Request-ID` trên response dùng để đối chiếu request với log backend.
+
+Access log Nginx (gồm healthcheck và polling GET) ghi riêng vào
+`output/logs/access.log`, không in các request thành công ra console.
+Console giữ log xử lý backend và lỗi proxy HTTP 4xx/5xx. Theo dõi riêng:
+
+```powershell
+docker compose logs -f app
+Get-Content .\output\logs\access.log -Tail 50 -Wait
+```
 
 - `http.end`: toàn thời gian request, gồm nhận upload và trả đầy đủ response.
 - `assessment.total.end`: cả lượt nhiều học sinh, gồm chuẩn bị PDF, RAG, LLM và lưu artifact; có số học sinh thành công/thất bại.
@@ -57,8 +83,11 @@ dùng MEDIUM. Mỗi lượt tối đa 32768 token đầu ra, gồm cả thinking
 Log `llm.attempt` và Debug ghi thời gian, trạng thái và chi tiết lỗi của API.
 HTTP 503 tạm thời được thử lại tối đa 2 lần, chờ 2 rồi 5 giây; nếu có
 `Retry-After` thì dùng thời gian đó, tối đa 30 giây mỗi lượt. Hủy thao tác hủy
-cả thời gian chờ. Lỗi schema, 400/429 và timeout không tự gọi lại. Không tự
-chuyển model khi lỗi.
+cả thời gian chờ. Với 429 xác định là quota request/phút, đọc `RetryInfo` và
+`Retry-After`, đặt cooldown chung cho mọi agent rồi thử lại. Không có thời gian
+reset thì chờ 70 giây, lần kế tiếp tăng gấp đôi. Mỗi call tối đa 3 lần gửi,
+kể cả retry 503; quota ngày/giá trị 0/429 không rõ loại không tự gọi lại.
+Lỗi schema, 400 và timeout không tự gọi lại. Không tự chuyển model khi lỗi.
 
 ## Chạy dự án
 
@@ -157,6 +186,18 @@ Endpoint `/api/assessment/run` dùng Gemini với structured output từ schema 
 3. Chấm từng câu độc lập, thinking `MEDIUM`, mặc định tối đa 5 câu đồng thời. Context gồm câu đang chấm, bản chép bài làm tương ứng, khối lớp, nhận xét giáo viên nếu có, học liệu đã tìm và các trang đề chứa câu đó hoặc câu được tham chiếu. Hồ sơ năng lực và skill tree được bỏ khỏi lượt chấm. Dữ liệu cũ thiếu số trang vẫn dùng đề đầy đủ.
 4. Chính subagent tổng hợp thinking `LOW` nhận kết quả chấm, hồ sơ năng lực và cấu trúc đề giáo viên đã chọn để trả recommendation **và** `generation_plan` trong cùng một request. Kế hoạch gồm mục tiêu, câu sai cần luyện, độ khó mục tiêu/căn cứ và mức hỗ trợ cho từng câu mới. Không thêm một lượt LLM riêng để phân bổ.
 
+Tùy chọn **Chấm theo đáp án giáo viên** nhận thêm PDF đáp án, không yêu cầu bố cục
+cố định. Đề chung dùng một PDF đáp án chung; đề riêng có PDF đáp án cho từng đề.
+Khi bật, vẫn một lượt đọc nhưng nhận ba PDF để tách q–a1–a2: `questions` là đề,
+`readback[].student_answer` là bài làm học sinh, `readback[].reference_answer` là
+đáp án/lời giải/hướng dẫn chấm tương ứng. Mỗi lượt chấm dùng prompt riêng để đối chiếu
+với đáp án giáo viên. Không bật thì giữ nguyên chế độ tự chấm; schema `assessment`,
+recommendation, kế hoạch và luồng Generator/Evaluator không đổi. Debug hiển thị cả a1
+và a2; bản chép được lưu trong `readback.json` kể cả khi tắt Debug.
+Config thêm `use_answer_key: true`; multipart thêm `shared_answer_key` kèm
+`shared_answer_key_pages` trong config với đề chung, hoặc `answer_key_{profile_id}`
+kèm `students[].answer_key_pages` với đề riêng. Khoảng trang và giới hạn PDF như đề/bài làm.
+
 Trước Assessment, giáo viên chọn số câu trắc nghiệm, điền khuyết, trả lời ngắn và
 tự luận cho **cả đề của từng học sinh**, tổng tối đa 100. Mặc định 5 trắc nghiệm và 3
 tự luận cho cả đề. Đặt 0 để bỏ một dạng; tất cả bằng 0 để chỉ đánh giá. Số câu nằm
@@ -237,5 +278,10 @@ Giới hạn Flash Lite dùng chung mọi agent và retry: tối đa 15 lượt 
 trượt 70 giây (`GEMINI_REQUESTS_PER_WINDOW=15`). Tính từ thời điểm gửi từng request;
 chỉ chờ phần thời gian còn thiếu. Log `llm.rate_limit.wait` ghi thời gian chờ,
 Debug từng attempt có `rate_limit_wait_seconds`. Vẫn chạy tối đa 5 request song song
-trong hạn mức này. Bộ đếm nằm trong tiến trình backend, không tính lượt gọi từ
-ứng dụng khác dùng cùng key.
+trong hạn mức này. Các key cùng model/endpoint trong backend dùng chung bộ đếm
+và cooldown. Log `llm.rate_limit.reserved` ghi số slot đã dùng;
+`llm.rate_limit.cooldown` ghi thời gian chờ do Google trả về. Nếu phải chờ cả
+budget local và cooldown, chỉ chờ tới mốc muộn hơn, không cộng hai lần.
+Bộ đếm nằm trong tiến trình backend, mất khi restart và không tính lượt gọi từ
+ứng dụng khác. Google tính quota theo project; không thể suy ra quota project
+chỉ từ bộ đếm local.

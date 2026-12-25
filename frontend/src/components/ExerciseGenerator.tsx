@@ -8,6 +8,7 @@ import { registerNavigationGuard } from "@/lib/navigation-guard";
 import type { GeneratorInput, GeneratorResult, PracticeReview as Review } from "@/lib/types";
 import { PracticePaper } from "./PracticePaper";
 import { PracticeReview } from "./PracticeReview";
+import { ProcessingTimings } from "./ProcessingTimings";
 
 export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
   const [busy, setBusy] = useState(false);
@@ -84,6 +85,6 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
     {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
     {result && <p className="text-sm text-slate-600">Đã sinh {generatedCount}/{total} câu{result.complete ? "." : "; các phần hoàn tất được giữ bên dưới."}</p>}
     {review ? <PracticeReview key={review.review_id} initialReview={review} showLink />
-      : result && <PracticePaper paper={result} />}
+      : result && <><PracticePaper paper={result} /><ProcessingTimings data={result.processing_timings} /></>}
   </section>;
 }

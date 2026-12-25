@@ -127,7 +127,23 @@ interface GeneratedExercise extends Omit<PlannedExercise, "target_question_ids">
 
 type OptionLabel = "A" | "B" | "C" | "D";
 
+export interface ProcessingTimingReport {
+  policy: "first_full_batch";
+  parallel_duration: "max_item_processing_seconds";
+  excludes: string[];
+  steps: {
+    step: string;
+    seconds: number | null;
+    batch_items: number;
+    batch_capacity: number;
+    unit: string;
+    full_batch: boolean;
+    status: "ok" | "error";
+  }[];
+}
+
 export interface GeneratorResult {
+  processing_timings?: ProcessingTimingReport;
   sections: {
     question_type: QuestionType;
     reference_count: number;
@@ -162,6 +178,7 @@ export interface EvaluationReport {
 }
 
 export interface RevisionProposal {
+  processing_timings?: ProcessingTimingReport;
   proposal_id: string;
   version_id: string;
   instruction: string;
@@ -177,6 +194,7 @@ export interface PracticeReview {
     version_id: string;
     paper: GeneratorResult;
     evaluation: EvaluationReport | null;
+    evaluation_timings?: ProcessingTimingReport;
     revision: RevisionProposal | null;
   }[];
 }

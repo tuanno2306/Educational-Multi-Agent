@@ -10,6 +10,7 @@ import numpy as np
 
 from app.config import get_settings
 from app.observability import event, log_step
+from app.processing_timings import processing_step, exclude_time, exclude_duration
 
 
 _rate_lock = threading.Lock()
@@ -32,7 +33,8 @@ def _reserve(settings, items):
                 return
             delay = max(.1, 61 - (now - window[0][0]))
         event("embedding.rate_limit.wait", items=items, limit_per_minute=limit, seconds=round(delay, 3))
-        time.sleep(min(delay, 60))
+        with exclude_time():
+            time.sleep(min(delay, 60))
 
 
 def embedding_health(settings):
@@ -91,38 +93,42 @@ def embed_texts(texts: list[str], input_type: str) -> list[list[float]]:
             batch_size = min(settings.embedding_batch_size, settings.embedding_items_per_minute or settings.embedding_batch_size)
             for offset in range(0, len(texts), batch_size):
                 batch = texts[offset:offset + batch_size]
-                payload = {"requests": [{"model": f"models/{settings.embedding_model}",
-                    "content": {"parts": [{"text": prefix + text}]},
-                    "outputDimensionality": settings.embedding_dimensions} for text in batch]}
-                started = time.monotonic()
-                for attempt in range(1, 4):
-                    _reserve(settings, len(batch))
-                    response = client.post(
-                        f"{settings.gemini_base_url.rstrip('/')}/models/{settings.embedding_model}:batchEmbedContents",
-                        headers={"x-goog-api-key": settings.gemini_api_key}, json=payload,
-                    )
-                    if response.is_error:
-                        delay = _retry_delay(response, attempt)
-                        event("embedding.provider_error", level=logging.WARNING if delay is not None else logging.ERROR,
-                              http_status=response.status_code, attempt=attempt, detail=_error_detail(response),
-                              retry_seconds=delay)
-                        if delay is not None:
-                            time.sleep(delay)
-                            continue
-                    response.raise_for_status()
-                    break
-                try:
-                    data = response.json()
-                    array = np.asarray([item["values"] for item in data["embeddings"]], dtype=np.float32)
-                except (ValueError, KeyError, TypeError) as exc:
-                    raise RuntimeError("Gemini trả phản hồi embedding sai cấu trúc") from exc
-                if array.shape != (len(batch), settings.embedding_dimensions) or not np.all(np.isfinite(array)):
-                    raise RuntimeError("Gemini trả sai số lượng/kích thước vector embedding")
-                norms = np.linalg.norm(array, axis=1, keepdims=True)
-                if np.any(norms == 0):
-                    raise RuntimeError("Gemini trả vector embedding rỗng")
-                vectors.extend((array / norms).tolist())
-                event("embedding.batch", provider="gemini", first_item=offset + 1, items=len(batch), attempts=attempt,
-                      http_status=response.status_code, seconds=round(time.monotonic() - started, 3),
-                      tokens=(data.get("usageMetadata") or {}).get("totalTokenCount"))
+                with processing_step("embedding." + input_type, items=len(batch), capacity=batch_size, unit="nodes"):
+                    payload = {"requests": [{"model": f"models/{settings.embedding_model}",
+                        "content": {"parts": [{"text": prefix + text}]},
+                        "outputDimensionality": settings.embedding_dimensions} for text in batch]}
+                    started = time.monotonic()
+                    for attempt in range(1, 4):
+                        _reserve(settings, len(batch))
+                        http_started = time.monotonic()
+                        response = client.post(
+                            f"{settings.gemini_base_url.rstrip('/')}/models/{settings.embedding_model}:batchEmbedContents",
+                            headers={"x-goog-api-key": settings.gemini_api_key}, json=payload,
+                        )
+                        if response.is_error:
+                            exclude_duration(time.monotonic() - http_started)
+                            delay = _retry_delay(response, attempt)
+                            event("embedding.provider_error", level=logging.WARNING if delay is not None else logging.ERROR,
+                                  http_status=response.status_code, attempt=attempt, detail=_error_detail(response),
+                                  retry_seconds=delay)
+                            if delay is not None:
+                                with exclude_time():
+                                    time.sleep(delay)
+                                continue
+                        response.raise_for_status()
+                        break
+                    try:
+                        data = response.json()
+                        array = np.asarray([item["values"] for item in data["embeddings"]], dtype=np.float32)
+                    except (ValueError, KeyError, TypeError) as exc:
+                        raise RuntimeError("Gemini trả phản hồi embedding sai cấu trúc") from exc
+                    if array.shape != (len(batch), settings.embedding_dimensions) or not np.all(np.isfinite(array)):
+                        raise RuntimeError("Gemini trả sai số lượng/kích thước vector embedding")
+                    norms = np.linalg.norm(array, axis=1, keepdims=True)
+                    if np.any(norms == 0):
+                        raise RuntimeError("Gemini trả vector embedding rỗng")
+                    vectors.extend((array / norms).tolist())
+                    event("embedding.batch", provider="gemini", first_item=offset + 1, items=len(batch), attempts=attempt,
+                          http_status=response.status_code, seconds=round(time.monotonic() - started, 3),
+                          tokens=(data.get("usageMetadata") or {}).get("totalTokenCount"))
         return vectors

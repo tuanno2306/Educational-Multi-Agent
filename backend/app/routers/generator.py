@@ -14,6 +14,7 @@ from app.agents.gemini import model_error_detail
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS
 from app.assessment_results import AssessmentMaterials, load_incorrect_question_materials, select_question_materials
 from app.observability import bind_log_context, event, log_step
+from app.processing_timings import collect_timings, profile_step
 from app.config import get_settings
 from app.routers.vectors import retrieve_reference_exams_batch
 
@@ -57,13 +58,14 @@ async def run_until_disconnect(request, work, cancellation_message):
 
 async def _generate_practice(payload, settings, *, revisions=None, assessment_materials=None):
     context = {key: value for key, value in {"run_id": payload.assessment_run_id, "profile_id": payload.student_profile_id}.items() if value}
-    with bind_log_context(generation_id=uuid4().hex[:12], **context), log_step("generator.total") as metrics:
+    with collect_timings("generator", reuse=True) as timings, bind_log_context(generation_id=uuid4().hex[:12], **context), log_step("generator.total") as metrics:
         event("generator.config", groups=len(payload.groups), grade=payload.grade_level,
               requested_counts=_requested_counts(payload, revisions), concurrency=settings.generator_concurrency)
         result = await _generate_practice_impl(payload, settings, revisions=revisions, assessment_materials=assessment_materials)
         metrics.update(counts=result["counts"], complete=result["complete"], warnings=len(result["warnings"]),
                        retrieval_seconds=result["retrieval_seconds"])
         metrics["status"] = "ok" if result["complete"] and not result["warnings"] else "partial_error"
+        result["processing_timings"] = timings.report()
         return result
 
 
@@ -73,6 +75,7 @@ def _requested_counts(payload, revisions):
     return {kind: len(revisions[kind].indices) if kind in revisions else 0 for kind in QUESTION_TYPES}
 
 
+@profile_step("generator.load_assessment_materials", unit="files")
 async def read_assessment_materials(payload) -> tuple[AssessmentMaterials, str | None]:
     if payload.assessment_run_id and payload.student_profile_id:
         try:

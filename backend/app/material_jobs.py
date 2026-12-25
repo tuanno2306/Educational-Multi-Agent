@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from psycopg.types.json import Jsonb
 
 from app.observability import bind_log_context, event, log_step
+from app.processing_timings import collect_timings, processing_step, current_report
 from app.config import get_settings
 from app.db import get_conn
 from app.document_layout import LAYOUT_VERSION, parse_pdf
@@ -43,7 +44,7 @@ def start(data, payload, file_info):
 def get(job_id):
     with _lock:
         job = _jobs.get(str(job_id))
-        return {k: job[k] for k in ("id", "status", "message") } if job else None
+        return {k: job[k] for k in ("id", "status", "message", "processing_timings") if k in job} if job else None
 
 
 def cancel(job_id):
@@ -110,9 +111,11 @@ def _retry_cleanup(job):
 
 
 def _run(job, data, payload, file_info):
-    with bind_log_context(job_id=job["id"]), log_step("ingestion.total", bytes=len(data),
+    with collect_timings("indexing") as timings, bind_log_context(job_id=job["id"]), log_step("ingestion.total", bytes=len(data),
             queue_seconds=round(time.monotonic() - job.get("queued_at", time.monotonic()), 3)) as metrics:
         _run_impl(job, data, payload, file_info)
+        with _lock:
+            job["processing_timings"] = timings.report()
         metrics.update(job_status=job["status"], collection=job.get("collection_name"))
         metrics["status"] = "ok" if job["status"] == "ready" else job["status"]
 
@@ -164,12 +167,13 @@ def _run_impl(job, data, payload, file_info):
         # Coordinate the final publish with cancellation: never publish after a confirmed cancel.
         with _lock:
             _check(job)
-            with log_step("ingestion.database.publish"):
+            with processing_step("index.database.publish"), log_step("ingestion.database.publish"):
                 with get_conn() as conn, conn.cursor() as cur:
                     metadata = {**payload.metadata, "file_info": file_info}
                     cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb(metadata), now))
                     cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, collection, settings.embedding_model, len(points), warning))
                     conn.commit()
+            job["processing_timings"] = current_report()
             job.update(status="ready", message="Đã xử lý xong")
     except Exception as exc:
         failures = _cleanup(job)

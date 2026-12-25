@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Collection, TypedDict
 
 from app.observability import event, timed
+from app.processing_timings import profile_step
 
 
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "output" / "assessment"
@@ -61,6 +62,7 @@ def load_incorrect_question_materials(run_id: str, profile_id: str, root: Path =
     return {"node_ids_by_question": node_ids_by_question, "nodes_by_id": nodes_by_id}
 
 
+@profile_step("assessment.artifacts.save", unit="students")
 @timed("assessment.artifacts.save")
 def save_result(
     result, metadata, run_id, position, root=RESULTS_DIR, *,
@@ -122,3 +124,11 @@ def save_result(
         write_json(INCORRECT_QUESTION_MATERIALS_FILE, incorrect_question_materials)
     event("assessment.artifacts.saved", folder=str(folder.resolve()), images=image_index)
     return str(folder.resolve())
+
+
+def save_processing_report(run_id, report, root=RESULTS_DIR):
+    from uuid import UUID
+    UUID(run_id)
+    folder = root / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "processing_timings.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

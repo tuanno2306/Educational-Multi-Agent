@@ -20,32 +20,96 @@ import httpx
 from pydantic import BaseModel
 
 from app.observability import event, log_step
+from app.processing_timings import exclude_time, exclude_duration, mark_processing_error
 
 
 UNAVAILABLE_RETRY_DELAYS = (2.0, 5.0)
 RATE_WINDOW_SECONDS = 70.0
 _rate_lock = threading.Lock()
 _request_times = defaultdict(deque)
+_cooldown_until = {}
+
+
+def _budget_key(settings):
+    # Google's quota is project-scoped. Keys in this backend must not each get
+    # their own budget; conservatively share by endpoint and model.
+    return (settings.gemini_base_url.rstrip("/"), settings.assessment_model)
+
+
+def _set_cooldown(settings, seconds):
+    key = _budget_key(settings)
+    with _rate_lock:
+        deadline = time.monotonic() + seconds
+        _cooldown_until[key] = max(_cooldown_until.get(key, 0), deadline)
+    event("llm.rate_limit.cooldown", model=settings.assessment_model, seconds=seconds)
 
 
 async def _reserve_request(settings):
     """Share the rolling budget across agents, students, event loops and retries."""
     limit = min(15, max(1, getattr(settings, "gemini_requests_per_window", 15)))
-    key = (settings.gemini_base_url.rstrip("/"), settings.assessment_model, settings.gemini_api_key)
+    key = _budget_key(settings)
     while True:
         with _rate_lock:
             now = time.monotonic()
             window = _request_times[key]
             while window and now - window[0] >= RATE_WINDOW_SECONDS:
                 window.popleft()
-            if len(window) < limit:
+            remaining = max(0., _cooldown_until.get(key, 0) - now)
+            if len(window) >= limit:
+                remaining = max(remaining, window[0] + RATE_WINDOW_SECONDS - now)
+            if remaining <= 0:
                 window.append(now)
+                event("llm.rate_limit.reserved", model=settings.assessment_model,
+                      used=len(window), limit=limit, window_seconds=RATE_WINDOW_SECONDS)
                 return
-            remaining = max(.001, window[0] + RATE_WINDOW_SECONDS - now)
+            remaining = max(.05, remaining)
         event("llm.rate_limit.wait", model=settings.assessment_model, limit=limit,
               window_seconds=RATE_WINDOW_SECONDS, seconds=round(remaining, 3))
         # Sleep only the time remaining; cancellation never consumes a slot.
-        await asyncio.sleep(remaining)
+        with exclude_time():
+            await asyncio.sleep(remaining)
+
+
+def _rate_limit_delay(response, attempt):
+    """Retry known per-minute request limits, never daily/zero/unknown quotas."""
+    try:
+        error = response.json().get("error", {})
+        details = error.get("details", [])
+        message = str(error.get("message", "")).lower()
+    except (ValueError, AttributeError, TypeError):
+        return None
+    violations, hints = [], []
+    for detail in details if isinstance(details, list) else []:
+        if not isinstance(detail, dict):
+            continue
+        if str(detail.get("@type", "")).endswith("QuotaFailure"):
+            rows = detail.get("violations") or []
+            if isinstance(rows, list):
+                violations.extend(v for v in rows if isinstance(v, dict))
+        if str(detail.get("@type", "")).endswith("RetryInfo"):
+            try:
+                hints.append(float(str(detail["retryDelay"]).removesuffix("s")))
+            except (KeyError, TypeError, ValueError):
+                pass
+    ids = ["".join(str(v.get("quotaId", "")).lower().split()) for v in violations]
+    compact = "".join(message.split())
+    if any(str(v.get("quotaValue")) == "0" for v in violations) or any("perday" in q for q in [*ids, compact]):
+        return None
+    if not any("requestsperminute" in q for q in [*ids, compact]):
+        return None
+    header = response.headers.get("retry-after")
+    if header is not None:
+        try:
+            hints.append(float(header))
+        except ValueError:
+            try:
+                hints.append((parsedate_to_datetime(header) - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
+    hints = [value for value in hints if math.isfinite(value) and value >= 0]
+    # Server hints are remaining durations, not another full local window.
+    # Without a reset hint, progressively back off instead of hammering quota.
+    return max(1., max(hints) + 1.) if hints else RATE_WINDOW_SECONDS * (2 ** (attempt - 1))
 
 
 def _retry_delay(response, default):
@@ -168,6 +232,7 @@ async def generate_json(
                   text_chars=sum(len(part.get("text", "")) for part in parts)) as metrics:
         try:
             for number in range(1, len(UNAVAILABLE_RETRY_DELAYS) + 2):
+                shared_cooldown = False
                 attempt = {"attempt": number}
                 attempts.append(attempt)
                 attempt_started = time.monotonic()
@@ -178,6 +243,7 @@ async def generate_json(
                     queue_started = time.monotonic()
                     await _reserve_request(settings)
                     attempt["rate_limit_wait_seconds"] = round(time.monotonic() - queue_started, 3)
+                    http_started = time.monotonic()
                     response = await client.post(
                         f"{settings.gemini_base_url.rstrip('/')}/models/{settings.assessment_model}:generateContent",
                         headers={"x-goog-api-key": settings.gemini_api_key}, json=payload, **options,
@@ -187,10 +253,19 @@ async def generate_json(
                     attempt.update(status="ok", http_status=response.status_code, finish_reason=reply.finish_reason)
                     break
                 except httpx.HTTPStatusError as exc:
+                    exclude_duration(time.monotonic() - http_started)
                     attempt.update(status="error", http_status=exc.response.status_code, detail=model_error_detail(exc.response))
                     delay = _retry_delay(exc.response, UNAVAILABLE_RETRY_DELAYS[number - 1]) if (
                         exc.response.status_code == 503 and number <= len(UNAVAILABLE_RETRY_DELAYS)
                     ) else None
+                    if exc.response.status_code == 429:
+                        quota_delay = _rate_limit_delay(exc.response, number)
+                        if quota_delay is not None:
+                            _set_cooldown(settings, quota_delay)
+                            shared_cooldown = True
+                            attempt["quota_cooldown_seconds"] = quota_delay
+                            if number <= len(UNAVAILABLE_RETRY_DELAYS):
+                                delay = quota_delay
                     event("llm.provider_error", level=logging.WARNING if delay is not None else logging.ERROR,
                           **attempt, will_retry=delay is not None)
                     if delay is None:
@@ -201,8 +276,13 @@ async def generate_json(
                 finally:
                     attempt["seconds"] = round(time.monotonic() - attempt_started, 3)
                     event("llm.attempt.end", **attempt)
-                event("llm.retry.wait", next_attempt=number + 1, seconds=delay, reason="gemini_unavailable")
-                await asyncio.sleep(delay)
+                event("llm.retry.wait", next_attempt=number + 1, seconds=delay,
+                      reason="gemini_rate_limit" if shared_cooldown else "gemini_unavailable")
+                if not shared_cooldown:
+                    with exclude_time():
+                        await asyncio.sleep(delay)
+                # 429 retries re-enter the shared limiter, which waits for the
+                # later of the local budget and provider cooldown, only once.
             usage = reply.usage or {}
             metrics.update(finish_reason=reply.finish_reason, output_chars=len(reply.text),
                            prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"),
@@ -212,6 +292,9 @@ async def generate_json(
             if debug is not None:
                 debug.update(raw_output=reply.text, finish_reason=reply.finish_reason, usage=reply.usage, max_tokens=max_tokens)
             return reply
+        except BaseException:
+            mark_processing_error()
+            raise
         finally:
             if debug is not None:
                 debug["latency_seconds"] = round(time.monotonic() - started, 3)

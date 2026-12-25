@@ -9,6 +9,7 @@ export interface AssessmentDebugData {
     request?: AssessmentDebugData["request"];
     plan?: unknown;
     mode?: "questions_and_answers" | "answers_only";
+    use_answer_key?: boolean;
     raw_output?: string;
     latency_seconds?: number;
   };
@@ -37,6 +38,7 @@ export interface AssessmentDebugData {
     student_selection: string | null;
     selection_mark?: string | null;
     student_answer: string[];
+    reference_answer?: string[];
     answer_completion?: string;
     reading_status: string;
   }[];
@@ -57,6 +59,7 @@ export function AssessmentDebug({ data }: { data: AssessmentDebugData }) {
       <p>Thời gian: {data.answer_reader.latency_seconds ?? "—"} giây. Readback bên dưới lấy trực tiếp từ agent này; agent chấm không sinh lại readback.</p>
       <AttemptHistory attempts={data.answer_reader.attempts} />
       {data.answer_reader.mode === "questions_and_answers" && <p>Hệ thống tách câu hỏi từ PDF đề và ghép câu trả lời từ PDF bài làm trong cùng lượt đọc.</p>}
+      {data.answer_reader.use_answer_key && <p>Cùng lượt đọc có thêm PDF đáp án giáo viên: a1 là bài làm học sinh, a2 là phần đáp án tương ứng trong reference_answer.</p>}
       <details><summary>Output đọc gốc và danh sách câu/ý</summary><pre className="whitespace-pre-wrap">{data.answer_reader.raw_output}{"\n"}{JSON.stringify(data.answer_reader.plan, null, 2)}</pre></details>
       <details><summary>Input thực tế của agent đọc</summary>{data.answer_reader.request?.messages.map((m, i) => <div key={i}>
         <strong>{m.role}</strong>{typeof m.content === "string" ? <pre className="whitespace-pre-wrap">{m.content}</pre> : m.content.map((p, j) => p.type === "text" ? <pre key={j} className="whitespace-pre-wrap">{p.text}</pre> : p.image_url?.url.startsWith("data:image/") ? <details key={j}><summary>Ảnh đầu vào #{j + 1}</summary><img loading="lazy" className="h-auto max-w-full" src={p.image_url.url} alt={`Ảnh đầu vào ${j + 1}`} /></details> : null)}
@@ -89,6 +92,7 @@ export function AssessmentDebug({ data }: { data: AssessmentDebugData }) {
       {r.selection_mark && <p>Dấu chọn model nhìn thấy: {r.selection_mark}</p>}
       <p className="mt-2 font-medium">Đáp án / lời giải học sinh:</p>
       <pre className="whitespace-pre-wrap">{r.student_answer.join("\n") || "Không ghi nhận nội dung"}</pre>
+      {r.reference_answer && <><p className="mt-2 font-medium">Đáp án / hướng dẫn chấm giáo viên (a2):</p><MathMarkdown content={r.reference_answer.join("\n\n") || "Không đọc được đáp án tương ứng trong PDF"} /></>}
     </div>)}
     <AttemptHistory attempts={data.attempts} />
     <details className="my-3"><summary className="cursor-pointer">Input thực tế gửi LLM</summary>

@@ -25,6 +25,84 @@ class GeminiTests(unittest.IsolatedAsyncioTestCase):
         patcher = patch.object(gemini, "_request_times", defaultdict(deque))
         patcher.start()
         self.addCleanup(patcher.stop)
+        cooldown = patch.object(gemini, "_cooldown_until", {})
+        cooldown.start()
+        self.addCleanup(cooldown.stop)
+
+    def quota_response(self, *, quota="GenerateRequestsPerMinutePerProjectPerModel-FreeTier", retry="12.5s", header=None, value="15"):
+        details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                    "violations": [{"quotaId": quota, "quotaValue": value}]}]
+        if retry is not None:
+            details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry})
+        return httpx.Response(429, headers={"Retry-After": header} if header else {},
+                              json={"error": {"message": "Quota exceeded; check plan and billing details.", "details": details}})
+
+    async def test_minute_quota_retry_waits_for_later_of_budget_and_server_once(self):
+        clock, sent = [0.], []
+        async def advance(seconds):
+            clock[0] += seconds
+        def handler(request):
+            sent.append(clock[0])
+            if len(sent) == 1:
+                return self.quota_response()
+            return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "ok"}]}}]})
+        with patch.object(gemini.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(gemini.asyncio, "sleep", side_effect=advance) as sleep:
+            for _ in range(14):
+                await gemini._reserve_request(self.settings())
+            clock[0] = 50.
+            reply = await self.request(handler)
+        self.assertEqual(reply.text, "ok")
+        self.assertEqual(sent, [50., 70.])
+        self.assertEqual(sleep.await_args_list, [call(20.)])
+
+    async def test_provider_cooldown_blocks_other_agents_and_keys(self):
+        clock = [10.]
+        async def advance(seconds):
+            clock[0] += seconds
+        other = self.settings()
+        other.gemini_api_key = "another-key-in-the-same-project"
+        with patch.object(gemini.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(gemini.asyncio, "sleep", side_effect=advance) as sleep:
+            gemini._set_cooldown(self.settings(), 25.)
+            clock[0] = 20.
+            await gemini._reserve_request(other)
+        self.assertEqual(sleep.await_args_list, [call(15.)])
+        self.assertEqual(clock[0], 35.)
+
+    def test_quota_hints_and_non_retryable_limits(self):
+        self.assertEqual(gemini._rate_limit_delay(self.quota_response(), 1), 13.5)
+        self.assertEqual(gemini._rate_limit_delay(self.quota_response(header="80"), 1), 81.)
+        self.assertEqual(gemini._rate_limit_delay(self.quota_response(retry=None), 1), 70.)
+        self.assertEqual(gemini._rate_limit_delay(self.quota_response(retry=None), 2), 140.)
+        self.assertIsNone(gemini._rate_limit_delay(self.quota_response(quota="GenerateRequestsPerDayPerProject"), 1))
+        self.assertIsNone(gemini._rate_limit_delay(self.quota_response(value="0"), 1))
+
+    async def test_minute_quota_retries_are_bounded_and_cancellable(self):
+        clock = [0.]
+        async def advance(seconds):
+            clock[0] += seconds
+        sent = []
+        def handler(request):
+            sent.append(clock[0])
+            return self.quota_response(retry=None)
+        with patch.object(gemini.time, "monotonic", side_effect=lambda: clock[0]), \
+             patch.object(gemini.asyncio, "sleep", side_effect=advance):
+            with self.assertRaises(httpx.HTTPStatusError):
+                await self.request(handler)
+        self.assertEqual(sent, [0., 70., 210.])
+        # Another request is still held even when the failing call exhausts retries.
+        self.assertEqual(gemini._cooldown_until[gemini._budget_key(self.settings())], 490.)
+
+    async def test_cancel_during_429_cooldown_sends_no_retry(self):
+        sent = []
+        def handler(request):
+            sent.append(request)
+            return self.quota_response()
+        with patch.object(gemini.asyncio, "sleep", side_effect=asyncio.CancelledError):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.request(handler)
+        self.assertEqual(len(sent), 1)
 
     async def test_rolling_budget_waits_only_remaining_time(self):
         clock = [0.]

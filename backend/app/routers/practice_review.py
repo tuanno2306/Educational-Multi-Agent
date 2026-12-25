@@ -11,6 +11,7 @@ from app.agents.exercise_evaluator import EvaluationOutputError, evaluate_paper,
 from app.agents.exercise_generator import GeneratorRequest, NonEmptyText
 from app.agents.practice import PracticeModel
 from app.config import get_settings
+from app.processing_timings import collect_timings
 from app.practice_reviews import (
     load_review, merge_revision, new_version, public_review, revision_sections, save_review, start_review,
 )
@@ -87,19 +88,20 @@ async def _run_evaluator(request, operation, **inputs):
 
 @router.post("")
 async def create_review(payload: GeneratorRequest, request: Request):
-    materials, warning = await read_assessment_materials(payload)
-    paper = await generate_paper(payload, request, assessment_materials=materials)
-    if warning:
-        paper["warnings"].insert(0, warning)
-    if not paper["complete"] or not paper["sections"]:
-        return {"paper": paper, "review": None}
-    try:
-        review = start_review(payload, paper, materials)
-    except OSError as exc:
-        logger.error("Không tạo được phiên duyệt đề: %s", type(exc).__name__)
-        paper["warnings"].append("Không lưu được phiên duyệt đề. Hãy thử sinh đề lại để tiếp tục duyệt.")
-        return {"paper": paper, "review": None}
-    return {"paper": paper, "review": public_review(review)}
+    with collect_timings("generator"):
+        materials, warning = await read_assessment_materials(payload)
+        paper = await generate_paper(payload, request, assessment_materials=materials)
+        if warning:
+            paper["warnings"].insert(0, warning)
+        if not paper["complete"] or not paper["sections"]:
+            return {"paper": paper, "review": None}
+        try:
+            review = start_review(payload, paper, materials)
+        except OSError as exc:
+            logger.error("Không tạo được phiên duyệt đề: %s", type(exc).__name__)
+            paper["warnings"].append("Không lưu được phiên duyệt đề. Hãy thử sinh đề lại để tiếp tục duyệt.")
+            return {"paper": paper, "review": None}
+        return {"paper": paper, "review": public_review(review)}
 
 
 @router.get("/{review_id}")
@@ -109,7 +111,7 @@ async def get_review(review_id: UUID):
 
 @router.post("/{review_id}/versions/{version_id}/evaluate")
 async def evaluate_version(review_id: UUID, version_id: UUID, request: Request):
-    with _edit(review_id, version_id) as (review, version):
+    with collect_timings("evaluator") as timings, _edit(review_id, version_id) as (review, version):
         if version["evaluation"] is not None:
             return public_review(review)
         _require_open(review)
@@ -119,12 +121,13 @@ async def evaluate_version(review_id: UUID, version_id: UUID, request: Request):
             plan=original.generation_plan, learning_profile=original.learning_profile, materials=review["materials"],
         )
         version["evaluation"] = report.model_dump()
+        version["evaluation_timings"] = timings.report()
         return _commit(review)
 
 
 @router.post("/{review_id}/versions/{version_id}/proposal")
 async def propose_version_revision(review_id: UUID, version_id: UUID, payload: RevisionRequest, request: Request):
-    with _edit(review_id, version_id) as (review, version):
+    with collect_timings("revision_scope") as timings, _edit(review_id, version_id) as (review, version):
         _require_open(review)
         if version["evaluation"] is None:
             raise HTTPException(409, "Hãy đánh giá bản đề trước khi yêu cầu sửa.")
@@ -140,6 +143,7 @@ async def propose_version_revision(review_id: UUID, version_id: UUID, payload: R
         review["pending_proposal"] = {
             "proposal_id": uuid4().hex, "version_id": version["version_id"],
             "instruction": payload.instruction, **proposal.model_dump(),
+            "processing_timings": timings.report(),
         }
         return _commit(review)
 

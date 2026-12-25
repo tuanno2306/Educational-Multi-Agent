@@ -5,9 +5,12 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 def main():
+    # The output bind mount hides directories created in the Docker image.
+    Path("/app/output/logs").mkdir(parents=True, exist_ok=True)
     stopping = False
     children = []
 
