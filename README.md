@@ -120,4 +120,4 @@ Kết quả đánh giá được lưu cục bộ tại `output/assessment/<run_i
 | `assessment.json` | Kết quả chấm theo từng câu khi đánh giá thành công. |
 | `generation_plan.json` | Kế hoạch sinh bài luyện khi có dữ liệu. |
 
-Nếu cần kiểm tra hệ thống đã đọc gì, bật **Debug** trước khi chạy đánh giá. Giao diện cho xem dữ liệu gửi vào model và kết quả model trả về. Thư mục kết quả có thể chứa bài làm và thông tin học sinh, nên giữ riêng khi chia sẻ.
+Nếu cần kiểm tra hệ thống đã đọc gì, bật **Debug** trước khi chạy đánh giá. Giao diện cho xem dữ liệu gửi vào model và kết quả model trả về. Thư mục kết quả có chứa bài làm và thông tin học sinh.
