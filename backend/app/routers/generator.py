@@ -1,18 +1,21 @@
 import asyncio
 import logging
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout
 
+from app.access import require_profile
 from app.agents.exercise_generator import GeneratorOutputError, GeneratorRequest, SectionRevision, generate_section
 from app.agents.batches import bounded_map
 from app.agents.gemini import model_error_detail
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS
 from app.assessment_results import AssessmentMaterials, load_incorrect_question_materials, select_question_materials
+from app.auth import User, require_staff
+from app.db import get_conn
 from app.observability import bind_log_context, event, log_step
 from app.processing_timings import collect_timings, profile_step
 from app.config import get_settings
@@ -24,8 +27,26 @@ logger = logging.getLogger("eduagent")
 REFERENCE_TOP_K = 10
 
 
+def ensure_profile_access(payload: GeneratorRequest, user: User) -> dict:
+    raw_profile_id = (payload.student_profile_id or "").strip()
+    if not raw_profile_id:
+        raise HTTPException(400, "Thiếu hồ sơ học sinh cho đề luyện.")
+    try:
+        profile_id = UUID(raw_profile_id)
+    except ValueError as exc:
+        raise HTTPException(400, "Thiếu hồ sơ học sinh cho đề luyện.") from exc
+
+    with get_conn() as conn, conn.cursor() as cur:
+        return require_profile(cur, user, profile_id)
+
+
 @router.post("/run")
-async def run_generator(payload: GeneratorRequest, request: Request):
+async def run_generator(
+    payload: GeneratorRequest,
+    request: Request,
+    user: User = Depends(require_staff),
+):
+    await asyncio.to_thread(ensure_profile_access, payload, user)
     return await generate_paper(payload, request)
 
 

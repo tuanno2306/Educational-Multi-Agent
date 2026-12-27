@@ -1,20 +1,23 @@
+import asyncio
 import logging
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
 from app.agents.exercise_evaluator import EvaluationOutputError, evaluate_paper, propose_revision
 from app.agents.exercise_generator import GeneratorRequest, NonEmptyText
 from app.agents.practice import PracticeModel
+from app.auth import User, require_staff
 from app.config import get_settings
 from app.processing_timings import collect_timings
 from app.practice_reviews import (
     load_review, merge_revision, new_version, public_review, revision_sections, save_review, start_review,
 )
+from app.routers import generator as generator_router
 from app.routers.generator import _generate_practice, generate_paper, read_assessment_materials, run_until_disconnect
 
 
@@ -87,7 +90,12 @@ async def _run_evaluator(request, operation, **inputs):
 
 
 @router.post("")
-async def create_review(payload: GeneratorRequest, request: Request):
+async def create_review(
+    payload: GeneratorRequest,
+    request: Request,
+    user: User = Depends(require_staff),
+):
+    await asyncio.to_thread(generator_router.ensure_profile_access, payload, user)
     with collect_timings("generator"):
         materials, warning = await read_assessment_materials(payload)
         paper = await generate_paper(payload, request, assessment_materials=materials)
