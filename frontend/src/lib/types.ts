@@ -52,6 +52,9 @@ export interface DocumentItem {
   storage_path: string | null;
   extracted_text: string | null;
   metadata: Record<string, unknown>;
+  uploaded_by?: string | null;
+  uploaded_by_name?: string | null;
+  can_manage?: boolean;
   index_status?: "pending" | "indexing" | "ready" | "failed" | "needs_reindex" | null;
   index_error?: string | null;
   chunk_count?: number | null;

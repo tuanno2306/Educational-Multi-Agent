@@ -30,9 +30,17 @@ class Cancelled(Exception):
     pass
 
 
-def start(data, payload, file_info):
+def start(data, payload, file_info, *, owner_id=None):
     job_id = uuid.uuid4()
-    job = {"id": str(job_id), "status": "pending", "message": "Đang chờ xử lý", "cancel": threading.Event(), "done": threading.Event(), "queued_at": time.monotonic()}
+    job = {
+        "id": str(job_id),
+        "owner_id": owner_id,
+        "status": "pending",
+        "message": "Đang chờ xử lý",
+        "cancel": threading.Event(),
+        "done": threading.Event(),
+        "queued_at": time.monotonic(),
+    }
     with _lock:
         _jobs[str(job_id)] = job
     future = _workers.submit(_run, job, data, payload, file_info)
@@ -41,16 +49,25 @@ def start(data, payload, file_info):
     return str(job_id)
 
 
-def get(job_id):
-    with _lock:
-        job = _jobs.get(str(job_id))
-        return {k: job[k] for k in ("id", "status", "message", "processing_timings") if k in job} if job else None
+def _can_access(job, user) -> bool:
+    if user is None or user.role == "admin":
+        return True
+    owner_id = job.get("owner_id")
+    return owner_id is not None and owner_id == user.id
 
 
-def cancel(job_id):
+def get(job_id, user=None):
     with _lock:
         job = _jobs.get(str(job_id))
-        if not job:
+        if not job or not _can_access(job, user):
+            return None
+        return {k: job[k] for k in ("id", "status", "message", "processing_timings") if k in job}
+
+
+def cancel(job_id, user=None):
+    with _lock:
+        job = _jobs.get(str(job_id))
+        if not job or not _can_access(job, user):
             return None
         if job["status"] == "ready":
             return "ready"
@@ -170,7 +187,7 @@ def _run_impl(job, data, payload, file_info):
             with processing_step("index.database.publish"), log_step("ingestion.database.publish"):
                 with get_conn() as conn, conn.cursor() as cur:
                     metadata = {**payload.metadata, "file_info": file_info}
-                    cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, Jsonb(metadata), now))
+                    cur.execute("INSERT INTO public.documents (id, title, doc_type, grade_level, topic_name, storage_path, extracted_text, uploaded_by, metadata, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", (document_id, payload.title, payload.doc_type, payload.grade_level, payload.topic_name, key, payload.extracted_text, job.get("owner_id"), Jsonb(metadata), now))
                     cur.execute("INSERT INTO public.document_indexes (document_id, status, collection_name, embedding_model, chunk_count, error_message) VALUES (%s,'ready',%s,%s,%s,%s)", (document_id, collection, settings.embedding_model, len(points), warning))
                     conn.commit()
             job["processing_timings"] = current_report()

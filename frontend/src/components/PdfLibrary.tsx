@@ -285,15 +285,22 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
                     <h3 className="font-semibold text-slate-900">
                       {doc.title}
                     </h3>
+                    {doc.uploaded_by_name && (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Người tải lên: {doc.uploaded_by_name}
+                      </p>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Xóa ${documentLabel} ${doc.title}`}
-                    onClick={() => removeDocument(doc.id)}
-                    className="text-slate-400 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {doc.can_manage && (
+                    <button
+                      type="button"
+                      aria-label={`Xóa ${documentLabel} ${doc.title}`}
+                      onClick={() => removeDocument(doc.id)}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
                 {doc.extracted_text && (
                   <p className="line-clamp-4 whitespace-pre-line text-sm text-slate-600">
@@ -303,7 +310,7 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600" role="status">
                   {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} ${isReference ? "mục đã xử lý" : "mục tìm kiếm"}` : doc.index_status === "needs_reindex" ? "Cần lập chỉ mục lại" : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" ? "Đang chờ xử lý…" : doc.index_status === "indexing" ? `Đang xử lý ${documentLabel}…` : "Chưa được xử lý"}
                   {doc.index_error && <p className={`mt-1 whitespace-pre-line ${doc.index_status === "failed" ? "text-amber-700" : "text-slate-600"}`}>{doc.index_error}</p>}
-                  {(doc.index_status === "failed" || doc.index_status === "needs_reindex") && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">{doc.index_status === "needs_reindex" ? "Lập chỉ mục lại" : "Thử xử lý lại"}</button>}
+                  {doc.can_manage && (doc.index_status === "failed" || doc.index_status === "needs_reindex") && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">{doc.index_status === "needs_reindex" ? "Lập chỉ mục lại" : "Thử xử lý lại"}</button>}
                 </div>
                 {doc.storage_path && (
                   <Attachment path={doc.storage_path} name={isReference ? "Mở PDF" : "Mở tệp học liệu"} />
