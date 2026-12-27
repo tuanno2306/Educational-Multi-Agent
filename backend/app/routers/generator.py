@@ -98,9 +98,33 @@ def _requested_counts(payload, revisions):
     return {kind: len(revisions[kind].indices) if kind in revisions else 0 for kind in QUESTION_TYPES}
 
 
+def _is_submission_assessment(run_id: str, profile_id: str) -> bool:
+    try:
+        run_uuid = UUID(str(run_id))
+        profile_uuid = UUID(str(profile_id))
+    except (ValueError, TypeError):
+        return False
+    try:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT source
+                FROM public.assessment_results
+                WHERE run_id = %s AND profile_id = %s
+                """,
+                (run_uuid, profile_uuid),
+            )
+            row = cur.fetchone()
+    except (PostgresError, PoolTimeout, OSError, RuntimeError):
+        return False
+    return bool(row and row.get("source") == "submission")
+
+
 @profile_step("generator.load_assessment_materials", unit="files")
 async def read_assessment_materials(payload) -> tuple[AssessmentMaterials, str | None]:
     if payload.assessment_run_id and payload.student_profile_id:
+        if await asyncio.to_thread(_is_submission_assessment, payload.assessment_run_id, payload.student_profile_id):
+            return {"node_ids_by_question": {}, "nodes_by_id": {}}, None
         try:
             materials = await asyncio.to_thread(
                 load_incorrect_question_materials, payload.assessment_run_id, payload.student_profile_id,

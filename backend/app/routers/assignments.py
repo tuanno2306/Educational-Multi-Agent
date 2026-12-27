@@ -7,17 +7,30 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+import httpx
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, model_validator
 
 from app import grading_worker, paper_upload
 from app.access import require_assignment, require_classroom, require_profile, require_submission
+from app.agents.assessment_baseline import (
+    ASSESSMENT_TIMEOUT,
+    AssessmentOutputError,
+    recommend_and_plan,
+    validate_assessment,
+)
+from app.agents.practice import PracticeConfig
+from app.ai_usage import track_ai
 from app.auth import User, require_staff
 from app.config import get_settings
 from app.db import get_conn
+from app.learning_profile import build_learning_profile
+from app.next_plan import planning_input
 from app.papers import assignment_questions, option_fields, paper_questions, text_field
+from app.routers.generator import run_until_disconnect
+from app.routers.history import fetch_assessment_result
 from app.school_year import VN_TZ
 from app.storage import storage_service
 from app.submission_grading import result_questions, suggest_score
@@ -59,6 +72,18 @@ class SubmissionReview(BaseModel):
     questions: list[QuestionReview] = Field(default_factory=list, max_length=100)
     score: float | None = Field(default=None, ge=0, le=10, allow_inf_nan=False)
     teacher_comment: str | None = Field(default=None, max_length=2000)
+
+
+class NextPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    practice_config: PracticeConfig
+
+    @model_validator(mode="after")
+    def require_nonzero_total(self):
+        if sum(self.practice_config.model_dump().values()) <= 0:
+            raise ValueError("Hãy chọn ít nhất 1 câu hỏi cho đề luyện tiếp theo.")
+        return self
 
 
 UNKNOWN_RESULT = "Còn câu chưa rõ kết quả. Hãy quyết định đúng hay sai trước khi công bố."
@@ -837,6 +862,175 @@ def regrade_submission(submission_id: UUID, user: User = Depends(require_staff))
     grading_worker.wake()
     return _serialize_review(
         {**row, "status": "submitted", "result": None, "score": None, "error": None, "graded_at": None})
+
+
+def _load_next_plan_context(submission_id: UUID, user: User) -> tuple[dict[str, Any], dict[str, Any]]:
+    with get_conn() as conn, conn.cursor() as cur:
+        submission = require_submission(cur, user, submission_id)
+        if submission["status"] != "published":
+            raise HTTPException(409, "Hãy công bố kết quả trước khi tạo đề tiếp theo.")
+        profile_id = submission.get("profile_id")
+        if profile_id is None:
+            raise HTTPException(409, "Học sinh chưa có hồ sơ năng lực.")
+        cur.execute(
+            "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
+            (profile_id,),
+        )
+        profile_row = cur.fetchone()
+        if profile_row is None:
+            raise HTTPException(409, "Học sinh chưa có hồ sơ năng lực.")
+    return submission, profile_row
+
+
+def _plan_matches_config(plan: Any, config: PracticeConfig) -> bool:
+    if not isinstance(plan, dict):
+        return False
+    return all(
+        isinstance(plan.get(kind), list) and len(plan[kind]) == count
+        for kind, count in config.model_dump().items()
+    )
+
+
+def _submission_grading_mode(submission: dict[str, Any]) -> str:
+    if submission.get("kind") == "practice":
+        return "answer_key"
+    key = submission.get("answer_key_key")
+    return "answer_key" if (isinstance(key, str) and key.strip()) else "self"
+
+
+def _save_next_plan_result(
+    submission_id: UUID,
+    user: User,
+    expected_result: Any,
+    *,
+    profile_id: UUID,
+    classroom_id: UUID | None,
+    grading_mode: str,
+    assessment: dict[str, Any],
+    parsed_questions: list[dict[str, Any]],
+    generation_plan: dict[str, Any],
+    learning_profile: dict[str, Any],
+    practice_config: dict[str, Any],
+) -> dict[str, Any]:
+    dumps = lambda value: json.dumps(value, ensure_ascii=False, default=str)
+    with get_conn() as conn, conn.cursor() as cur:
+        locked = require_submission(cur, user, submission_id, lock=True)
+        if locked["status"] != "published" or locked["result"] != expected_result:
+            conn.rollback()
+            raise HTTPException(409, "Kết quả vừa thay đổi. Hãy thử lại.")
+        cur.execute(
+            """
+            INSERT INTO public.assessment_results (
+              run_id, submission_id, profile_id, classroom_id, created_by,
+              source, grading_mode, error,
+              assessment, parsed_questions, generation_plan,
+              learning_profile, practice_config, materials
+            )
+            VALUES (%s, %s, %s, %s, %s, 'submission', %s, NULL, %s, %s, %s, %s, %s, NULL)
+            ON CONFLICT (submission_id) DO UPDATE SET
+              profile_id = EXCLUDED.profile_id,
+              classroom_id = EXCLUDED.classroom_id,
+              created_by = EXCLUDED.created_by,
+              source = 'submission',
+              grading_mode = EXCLUDED.grading_mode,
+              error = NULL,
+              assessment = EXCLUDED.assessment,
+              parsed_questions = EXCLUDED.parsed_questions,
+              generation_plan = EXCLUDED.generation_plan,
+              learning_profile = EXCLUDED.learning_profile,
+              practice_config = EXCLUDED.practice_config,
+              materials = NULL,
+              created_at = now()
+            RETURNING id
+            """,
+            (
+                uuid4(),
+                submission_id,
+                profile_id,
+                classroom_id,
+                user.id,
+                grading_mode,
+                Jsonb(assessment, dumps=dumps),
+                Jsonb(parsed_questions, dumps=dumps),
+                Jsonb(generation_plan, dumps=dumps),
+                Jsonb(learning_profile, dumps=dumps),
+                Jsonb(practice_config, dumps=dumps),
+            ),
+        )
+        result_id = cur.fetchone()["id"]
+        saved = fetch_assessment_result(cur, user, result_id)
+        conn.commit()
+    return saved
+
+
+@router.post("/submissions/{submission_id}/next-plan")
+async def create_next_plan(
+    submission_id: UUID,
+    payload: NextPlanRequest,
+    request: Request,
+    user: User = Depends(require_staff),
+):
+    submission, profile_row = await asyncio.to_thread(_load_next_plan_context, submission_id, user)
+    questions, assessed, for_planning = planning_input(submission)
+    if not any(row["performance"]["correctness"] == "incorrect" for row in for_planning):
+        raise HTTPException(409, "Học sinh làm đúng hết, chưa có lỗi để luyện thêm.")
+
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+    profile_context = build_learning_profile(profile_row, settings)
+    teacher_feedback = submission.get("teacher_comment") or None
+
+    async def _plan():
+        with track_ai(user.id, "planning"):
+            async with httpx.AsyncClient(timeout=ASSESSMENT_TIMEOUT) as client:
+                return await recommend_and_plan(
+                    client,
+                    settings,
+                    questions=questions,
+                    outputs=for_planning,
+                    profile=profile_context,
+                    teacher_feedback=teacher_feedback,
+                    practice_config=payload.practice_config,
+                    warnings=[],
+                    debug=None,
+                )
+
+    grouped, plan = await run_until_disconnect(request, _plan(), "Đã hủy lập kế hoạch đề luyện.")
+    if plan is None or not _plan_matches_config(plan, payload.practice_config):
+        raise HTTPException(502, "AI chưa lập được kế hoạch. Hãy thử lại sau ít phút.")
+
+    test_id = str(submission["assignment_id"])
+    student_profile_id = str(submission["profile_id"])
+    try:
+        assessment = validate_assessment(
+            {
+                "test_id": test_id,
+                "student_id": student_profile_id,
+                "questions": assessed,
+                "recommendations": grouped,
+            },
+            test_id,
+            student_profile_id,
+            [question["id"] for question in questions],
+        )
+    except (ValidationError, AssessmentOutputError) as exc:
+        raise HTTPException(502, "AI chưa lập được kế hoạch. Hãy thử lại sau ít phút.") from exc
+
+    return await asyncio.to_thread(
+        _save_next_plan_result,
+        submission_id,
+        user,
+        submission["result"],
+        profile_id=submission["profile_id"],
+        classroom_id=submission["classroom_id"],
+        grading_mode=_submission_grading_mode(submission),
+        assessment=assessment,
+        parsed_questions=questions,
+        generation_plan=plan,
+        learning_profile=profile_context,
+        practice_config=payload.practice_config.model_dump(),
+    )
 
 
 _NOT_GRADED_REASONS = {

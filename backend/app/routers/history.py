@@ -67,30 +67,34 @@ def list_profile_assessments(profile_id: UUID, user: User = Depends(require_staf
         return {"items": cur.fetchall()}
 
 
+def fetch_assessment_result(cur, user: User, result_id: UUID) -> dict:
+    cur.execute(
+        """
+        SELECT id, run_id, profile_id, source, grading_mode, error,
+               assessment, parsed_questions, generation_plan,
+               learning_profile, practice_config, created_at
+        FROM public.assessment_results
+        WHERE id = %s
+        """,
+        (result_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "Không tìm thấy kết quả đánh giá.")
+    try:
+        profile = require_profile(cur, user, row["profile_id"])
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, "Không tìm thấy kết quả đánh giá.") from exc
+        raise
+    row["student_name"] = profile["full_name"]
+    return row
+
+
 @router.get("/assessments/{result_id}")
 def get_assessment_result(result_id: UUID, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT id, run_id, profile_id, source, grading_mode, error,
-                   assessment, parsed_questions, generation_plan,
-                   learning_profile, practice_config, created_at
-            FROM public.assessment_results
-            WHERE id = %s
-            """,
-            (result_id,),
-        )
-        row = cur.fetchone()
-        if row is None:
-            raise HTTPException(404, "Không tìm thấy kết quả đánh giá.")
-        try:
-            profile = require_profile(cur, user, row["profile_id"])
-        except HTTPException as exc:
-            if exc.status_code == 404:
-                raise HTTPException(404, "Không tìm thấy kết quả đánh giá.") from exc
-            raise
-        row["student_name"] = profile["full_name"]
-        return row
+        return fetch_assessment_result(cur, user, result_id)
 
 
 @router.get("/profiles/{profile_id}/practice-reviews")
