@@ -13,7 +13,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, model_validator
 
-from app import grading_worker, paper_upload
+from app import ability_jobs, grading_worker, paper_upload
 from app.access import require_assignment, require_classroom, require_profile, require_submission
 from app.agents.assessment_baseline import (
     ASSESSMENT_TIMEOUT,
@@ -821,7 +821,8 @@ def publish_submission(submission_id: UUID, user: User = Depends(require_staff))
         )
         updated = require_submission(cur, user, submission_id)
         conn.commit()
-        return _serialize_review(updated)
+    ability_jobs.enqueue([submission_id], user.id)
+    return _serialize_review(updated)
 
 
 @router.post("/submissions/{submission_id}/unpublish")
@@ -837,8 +838,32 @@ def unpublish_submission(submission_id: UUID, user: User = Depends(require_staff
             """,
             (submission_id,),
         )
+        cur.execute(
+            "DELETE FROM public.ability_proposals WHERE submission_id = %s AND status = 'pending'",
+            (submission_id,),
+        )
         conn.commit()
         return _serialize_review({**row, "status": "graded", "published_at": None})
+
+
+@router.post("/submissions/{submission_id}/propose-abilities", status_code=202)
+def propose_submission_abilities(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id)
+        if row["status"] != "published":
+            raise HTTPException(409, "Hãy công bố kết quả trước khi đề xuất điểm năng lực.")
+        if row.get("profile_id") is None:
+            raise HTTPException(409, "Học sinh chưa có hồ sơ năng lực.")
+        cur.execute(
+            "SELECT status FROM public.ability_proposals WHERE submission_id = %s",
+            (submission_id,),
+        )
+        existing = cur.fetchone()
+        if existing is not None and existing["status"] != "pending":
+            raise HTTPException(409, "Đề xuất của bài này đã được xử lý.")
+    if not ability_jobs.enqueue([submission_id], user.id):
+        raise HTTPException(503, "Hệ thống đề xuất điểm năng lực đang tạm dừng. Hãy thử lại sau.")
+    return {"queued": True}
 
 
 @router.post("/submissions/{submission_id}/regrade")
@@ -1093,4 +1118,6 @@ def publish_assignment(assignment_id: UUID, user: User = Depends(require_staff))
             (ready,),
         )
         conn.commit()
+    if ready:
+        ability_jobs.enqueue(ready, user.id)
     return {"published": len(ready), "skipped": skipped}
