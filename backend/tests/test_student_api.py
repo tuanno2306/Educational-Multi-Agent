@@ -331,8 +331,8 @@ class StudentApiTests(DatabaseTestCase):
         self.assertEqual(by_id[str(subs["published"])]["score"], 9.25)
         self.assertEqual(by_id[str(subs["assigned"])]["question_count"], 2)
         self.assertEqual(by_id[str(sid_bad_paper)]["question_count"], 0)
-        self.assertEqual(by_id[str(sid_exam_ok)]["question_count"], 3)
-        self.assertEqual(by_id[str(sid_exam_bad)]["question_count"], 0)
+        self.assertIsNone(by_id[str(sid_exam_ok)]["question_count"])
+        self.assertIsNone(by_id[str(sid_exam_bad)]["question_count"])
 
         # Student account without student_id -> empty list / 404, not 500
         with signed_in(self.app, role="student", user_id=uuid4(), student_id=None):
@@ -680,3 +680,154 @@ class StudentApiTests(DatabaseTestCase):
 
         self.assertEqual(resp2.status_code, 404, resp2.text)
         self.assertEqual(resp2.json()["detail"], "Không tìm thấy bài tập.")
+
+    def test_exam_result_hidden_before_publish_and_never_leaks_answer_key_or_read_answer(self):
+        exam_secret_1 = "DAP_AN_EXAM_BI_MAT_901"
+        exam_secret_2 = "LOI_GIAI_EXAM_BI_MAT_902"
+        stale_answer = "NHAP_EXAM_CU_903"
+        read_secret = "CHU_MAY_DOC_EXAM_904"
+        error_secret = "LOI_NOI_BO_EXAM_905"
+        parsed = [
+            {
+                "id": "q1",
+                "label": "Câu 1 (Phần I)",
+                "question_type": "multiple_choice",
+                "text": "2 + 2 = ?",
+                "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}],
+                "diagram_description": "",
+                "reference_answer": exam_secret_1,
+            },
+            {
+                "id": "q2",
+                "label": "Bài 1a",
+                "question_type": "written",
+                "text": "Tính chu vi hình vuông.",
+                "options": [],
+                "diagram_description": "Cạnh 4 cm",
+                "reference_answer": exam_secret_2,
+            },
+        ]
+        exam_result = {
+            "questions": [
+                {
+                    "exercise_id": "q1",
+                    "number": 1,
+                    "correctness": "correct",
+                    "completion": "complete",
+                    "errors": [],
+                    "feedback": "",
+                    "graded_by": "code",
+                    "read_answer": "B",
+                },
+                {
+                    "exercise_id": "q2",
+                    "number": 2,
+                    "correctness": "partially_correct",
+                    "completion": "complete",
+                    "errors": [{"error_type": "x", "description": error_secret, "severity": "low"}],
+                    "feedback": "Em tính lại $4 \\times 4$ nhé.",
+                    "graded_by": "ai",
+                    "read_answer": read_secret,
+                },
+            ]
+        }
+        _, sub_id = self._create_assignment_and_submission(
+            student_id=self.student1,
+            kind="exam",
+            title="Kiểm tra giữa kỳ",
+            parsed_questions=parsed,
+            status="graded",
+            mode="paper",
+            file_key="submissions/exam-hs.pdf",
+            answers={"q1": stale_answer},
+            result=exam_result,
+            score=7.5,
+            submitted_at=datetime.now(timezone.utc),
+            teacher_comment="Cố gắng thêm.",
+        )
+
+        def set_status(st: str):
+            with self.connect() as conn:
+                conn.execute(
+                    """
+                    UPDATE public.submissions
+                    SET status = %s,
+                        mode = CASE WHEN %s IN ('assigned', 'in_progress') THEN NULL ELSE 'paper' END,
+                        published_at = CASE WHEN %s = 'published' THEN now() ELSE NULL END
+                    WHERE id = %s
+                    """,
+                    (st, st, st, sub_id),
+                )
+
+        # Trước khi công bố: questions rỗng, không có result, question_count là null, không lộ gì từ parsed_questions hay đáp án.
+        for st in ("assigned", "in_progress", "submitted", "grading", "graded", "failed"):
+            set_status(st)
+            with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+                detail = self.client.get(f"/api/student/submissions/{sub_id}")
+                listing = self.client.get("/api/student/assignments")
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(listing.status_code, 200, listing.text)
+            body = detail.json()
+            self.assertEqual(body["questions"], [])
+            self.assertNotIn("result", body)
+            row_in_list = next(item for item in listing.json()["items"] if item["submission_id"] == str(sub_id))
+            self.assertIsNone(row_in_list["question_count"])
+            self.assertIsNone(row_in_list["score"])
+            for secret in (
+                exam_secret_1, exam_secret_2, stale_answer, read_secret, error_secret,
+                "Câu 1 (Phần I)", "Bài 1a", "reference_answer", "read_answer", "correct_answer", "graded_by",
+            ):
+                self.assertNotIn(secret, detail.text)
+                self.assertNotIn(secret, listing.text)
+
+        # Sau khi công bố: có điểm, nhận xét, result.questions đúng allowlist, tuyệt đối không có đáp án hay read_answer.
+        set_status("published")
+        with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            detail = self.client.get(f"/api/student/submissions/{sub_id}")
+            listing = self.client.get("/api/student/assignments")
+        self.assertEqual(detail.status_code, 200, detail.text)
+        body = detail.json()
+        self.assertEqual(body["questions"], [])
+        self.assertEqual(body["answers"], {})
+        self.assertEqual(set(body["result"]), {"score", "teacher_comment", "published_at", "questions"})
+        self.assertEqual((body["result"]["score"], body["result"]["teacher_comment"]), (7.5, "Cố gắng thêm."))
+        self.assertEqual(len(body["result"]["questions"]), 2)
+        for q_item in body["result"]["questions"]:
+            self.assertEqual(
+                set(q_item.keys()),
+                {"exercise_id", "number", "label", "question", "options", "correctness", "feedback"},
+            )
+        q1, q2 = body["result"]["questions"]
+        self.assertEqual(q1, {
+            "exercise_id": "q1",
+            "number": 1,
+            "label": "Câu 1 (Phần I)",
+            "question": "2 + 2 = ?",
+            "options": {"A": "3", "B": "4"},
+            "correctness": "correct",
+            "feedback": "",
+        })
+        self.assertEqual(q2, {
+            "exercise_id": "q2",
+            "number": 2,
+            "label": "Bài 1a",
+            "question": "Tính chu vi hình vuông.\nMô tả hình: Cạnh 4 cm",
+            "options": None,
+            "correctness": "partially_correct",
+            "feedback": "Em tính lại $4 \\times 4$ nhé.",
+        })
+        for forbidden in (
+            exam_secret_1, exam_secret_2, stale_answer, read_secret, error_secret,
+            "correct_answer", "solution", "reference_answer", "read_answer", "errors", "graded_by",
+        ):
+            self.assertNotIn(forbidden, detail.text)
+
+        row_in_list = next(item for item in listing.json()["items"] if item["submission_id"] == str(sub_id))
+        self.assertIsNone(row_in_list["question_count"])
+        self.assertEqual(row_in_list["score"], 7.5)
+
+        # Gỡ công bố: mất result ngay.
+        set_status("graded")
+        with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            after_unpub = self.client.get(f"/api/student/submissions/{sub_id}")
+        self.assertNotIn("result", after_unpub.json())

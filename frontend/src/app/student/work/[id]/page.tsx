@@ -11,7 +11,7 @@ import { QuestionCard, questionAnchor } from "@/components/student/QuestionCard"
 import { api, ApiError, studentSubmissionExamUrl, studentSubmissionFileUrl } from "@/lib/api";
 import { describeDue, formatDateTime, formatScore } from "@/lib/assignments";
 import { canNavigate } from "@/lib/navigation-guard";
-import type { StudentAnswers, StudentSubmission } from "@/lib/types";
+import type { StudentAnswers, StudentQuestion, StudentSubmission } from "@/lib/types";
 import { clearLocalDraft, readLocalDraft, useDraft, type DraftStatus, type LocalDraft } from "@/lib/useDraft";
 
 const isEditable = ({ status }: StudentSubmission) => status === "assigned" || status === "in_progress";
@@ -208,6 +208,16 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
   const results = new Map(result?.questions.map((item) => [item.exercise_id, item]));
   const right = result?.questions.filter(({ correctness }) => correctness === "correct").length ?? 0;
   const submittedAt = submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}. `;
+  const displayQuestions: StudentQuestion[] = submission.kind === "exam"
+    ? (result?.questions ?? []).map((item, index) => ({
+        exercise_id: item.exercise_id,
+        number: item.number ?? index + 1,
+        label: item.label,
+        question: item.question ?? "",
+        options: item.options ?? undefined,
+        hints: [],
+      }))
+    : submission.questions;
   return (
     <>
       {result ? (
@@ -220,7 +230,9 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
             <p>
               {right === result.questions.length ? `Em làm đúng cả ${right} câu, giỏi lắm!`
                 : right > 0 ? `Em làm đúng ${right}/${result.questions.length} câu. Em xem lại các câu còn lại nhé.`
-                : "Bài này hơi khó. Em xem lời giải từng câu rồi thử làm lại nhé."}
+                : submission.kind === "exam"
+                  ? "Bài này hơi khó. Em xem lại nhận xét từng câu rồi thử làm lại nhé."
+                  : "Bài này hơi khó. Em xem lời giải từng câu rồi thử làm lại nhé."}
             </p>
           )}
           {result.teacher_comment && (
@@ -261,7 +273,7 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
       )}
       <WorkHeader submission={submission} />
       <ExamPromptCard submission={submission} />
-      {(!isPaper || Boolean(result)) && submission.questions.map((question) => (
+      {(!isPaper || Boolean(result)) && displayQuestions.map((question) => (
         <QuestionCard
           key={question.exercise_id}
           question={question}

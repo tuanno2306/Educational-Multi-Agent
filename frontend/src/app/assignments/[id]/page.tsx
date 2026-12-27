@@ -236,7 +236,10 @@ export default function AssignmentDetailPage() {
       {confirming === "publish" && (
         <ConfirmDialog title="Công bố kết quả?" confirmLabel="Công bố" busyLabel="Đang công bố…"
           busy={publishing} error={publishError} onConfirm={publishAll} onCancel={() => setConfirming(null)}>
-          <p>Học sinh của {gradedCount} bài đã chấm sẽ thấy điểm, nhận xét, đáp án và lời giải.</p>
+          <p>
+            Học sinh của {gradedCount} bài đã chấm sẽ thấy điểm, nhận xét
+            {assignment?.kind === "exam" ? " và kết quả từng câu." : ", đáp án và lời giải."}
+          </p>
           <p>Bài còn câu chưa rõ đúng sai hoặc chưa có điểm sẽ được giữ lại.</p>
         </ConfirmDialog>
       )}

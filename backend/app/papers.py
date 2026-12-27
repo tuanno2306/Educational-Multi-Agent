@@ -96,6 +96,14 @@ def exam_questions(parsed: Any) -> list[PaperQuestion]:
     return questions
 
 
+def assignment_questions(kind: str | None, paper: Any, parsed_questions: Any) -> list[PaperQuestion]:
+    if kind == "exam":
+        return exam_questions(parsed_questions)
+    if kind == "practice":
+        return paper_questions(paper)
+    return []
+
+
 def text_field(exercise: dict[str, Any], key: str) -> str:
     value = exercise.get(key)
     return value if isinstance(value, str) else ""

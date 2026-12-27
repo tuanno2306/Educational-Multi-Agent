@@ -10,7 +10,7 @@ from pydantic import BaseModel, StrictStr
 from app import grading_worker, paper_upload
 from app.auth import User, require_student
 from app.db import get_conn
-from app.papers import option_fields, paper_questions, text_field
+from app.papers import assignment_questions, option_fields, paper_questions, text_field
 from app.storage import storage_service
 from app.submission_grading import result_questions
 
@@ -54,18 +54,32 @@ def _extract_student_questions(paper: Any) -> tuple[list[dict[str, Any]], dict[s
 def _student_result(row: dict[str, Any]) -> dict[str, Any]:
     """Kết quả đã công bố, dựng theo danh sách cho phép: không kèm lỗi nội bộ hay ai chấm."""
     graded = {item.get("exercise_id"): item for item in result_questions(row["result"])}
+    is_exam = row.get("kind") == "exam"
     questions = []
-    for exercise_id, _, _, exercise in paper_questions(row["paper"]):
+    for exercise_id, number, question_type, exercise in assignment_questions(
+        row.get("kind"), row.get("paper"), row.get("parsed_questions")
+    ):
         item = graded.get(exercise_id)
         if item is None:
             continue
-        questions.append({
-            "exercise_id": exercise_id,
-            "correctness": text_field(item, "correctness"),
-            "feedback": text_field(item, "feedback"),
-            "correct_answer": text_field(exercise, "answer"),
-            "solution": text_field(exercise, "solution"),
-        })
+        if is_exam:
+            questions.append({
+                "exercise_id": exercise_id,
+                "number": number,
+                "label": text_field(exercise, "label") or f"Câu {number}",
+                "question": text_field(exercise, "question"),
+                "options": (option_fields(exercise) or None) if question_type == "multiple_choice" else None,
+                "correctness": text_field(item, "correctness"),
+                "feedback": text_field(item, "feedback"),
+            })
+        else:
+            questions.append({
+                "exercise_id": exercise_id,
+                "correctness": text_field(item, "correctness"),
+                "feedback": text_field(item, "feedback"),
+                "correct_answer": text_field(exercise, "answer"),
+                "solution": text_field(exercise, "solution"),
+            })
     return {
         "score": float(row["score"]) if row["score"] is not None else None,
         "teacher_comment": row["teacher_comment"],
@@ -159,12 +173,7 @@ def list_student_assignments(
                          ),
                          0
                        )
-                     WHEN a.kind = 'exam' THEN
-                       CASE
-                         WHEN jsonb_typeof(a.parsed_questions) = 'array'
-                         THEN jsonb_array_length(a.parsed_questions)
-                         ELSE 0
-                       END
+                     WHEN a.kind = 'exam' THEN NULL
                      ELSE 0
                    END AS question_count,
                    CASE WHEN sub.status = 'published' THEN sub.score ELSE NULL END AS score
@@ -186,7 +195,7 @@ def list_student_assignments(
             "status": _student_status(row["status"]),
             "submitted_at": row["submitted_at"],
             "is_late": bool(row["is_late"]),
-            "question_count": int(row["question_count"] or 0),
+            "question_count": None if row["question_count"] is None else int(row["question_count"]),
             "score": (
                 float(row["score"])
                 if row["status"] == "published" and row["score"] is not None
@@ -227,7 +236,8 @@ def get_student_submission(
                    sub.score,
                    sub.teacher_comment,
                    sub.published_at,
-                   a.paper
+                   a.paper,
+                   a.parsed_questions
             FROM public.submissions sub
             JOIN public.assignments a ON a.id = sub.assignment_id
             WHERE sub.id = %s AND sub.student_id = %s
@@ -262,7 +272,7 @@ def get_student_submission(
         "answers": answers,
         "questions": questions,
     }
-    if row["status"] == "published" and row["kind"] == "practice":
+    if row["status"] == "published":
         detail["result"] = _student_result(row)
     return detail
 

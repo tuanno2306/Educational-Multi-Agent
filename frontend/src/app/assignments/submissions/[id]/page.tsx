@@ -203,6 +203,12 @@ function Review({ submission, siblings, onChange }: {
         </p>
       </header>
 
+      {submission.kind === "exam" && !submission.has_answer_key && (
+        <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Bài này không có tệp đáp án. Hãy kiểm tra kỹ kết quả AI chấm.</span>
+        </p>
+      )}
       {isBeingGraded(submission.status) && (
         <p role="status" className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-800">
           <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" />
@@ -330,7 +336,11 @@ function Review({ submission, siblings, onChange }: {
       {confirming === "publish" && score !== null && (
         <ConfirmDialog title="Công bố kết quả?" confirmLabel="Công bố" busyLabel="Đang công bố…" busy={busy !== null} error={error}
           onConfirm={() => run("publish")} onCancel={() => setConfirming(null)}>
-          <p>{submission.full_name} sẽ thấy điểm {formatScore(score)}, nhận xét, đáp án và lời giải.</p>
+          <p>
+            {submission.kind === "exam"
+              ? `${submission.full_name} sẽ thấy điểm ${formatScore(score)}, nhận xét và kết quả từng câu.`
+              : `${submission.full_name} sẽ thấy điểm ${formatScore(score)}, nhận xét, đáp án và lời giải.`}
+          </p>
         </ConfirmDialog>
       )}
       {confirming === "unpublish" && (

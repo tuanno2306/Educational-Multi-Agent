@@ -17,7 +17,7 @@ from app.access import require_assignment, require_classroom, require_profile, r
 from app.auth import User, require_staff
 from app.config import get_settings
 from app.db import get_conn
-from app.papers import option_fields, paper_questions, text_field
+from app.papers import assignment_questions, option_fields, paper_questions, text_field
 from app.school_year import VN_TZ
 from app.storage import storage_service
 from app.submission_grading import result_questions, suggest_score
@@ -680,7 +680,9 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
     results = {item.get("exercise_id"): item for item in result_questions(row["result"])}
     is_paper = row.get("mode") == "paper"
     questions = []
-    for exercise_id, number, question_type, exercise in paper_questions(row["paper"]):
+    for exercise_id, number, question_type, exercise in assignment_questions(
+        row.get("kind"), row.get("paper"), row.get("parsed_questions")
+    ):
         item_result = results.get(exercise_id)
         if is_paper:
             answer = item_result.get("read_answer") if isinstance(item_result, dict) else ""
@@ -689,6 +691,7 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
         questions.append({
             "exercise_id": exercise_id,
             "number": number,
+            "label": text_field(exercise, "label") or f"Câu {number}",
             "question_type": question_type,
             "question": text_field(exercise, "question"),
             "options": option_fields(exercise) if question_type == "multiple_choice" else None,
@@ -704,6 +707,7 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
             "teacher_comment", "error",
         )},
         "has_file": bool(row.get("file_key") and str(row["file_key"]).strip()),
+        "has_answer_key": bool(row.get("answer_key_key") and str(row["answer_key_key"]).strip()),
         "score": _score(row["score"]),
         "suggested_score": _score(suggest_score(row["result"])),
         "questions": questions,
@@ -744,7 +748,7 @@ def review_submission(submission_id: UUID, payload: SubmissionReview, user: User
             if change.correctness == "correct":
                 item["errors"] = []
             item.update(correctness=change.correctness, feedback=feedback, graded_by="teacher")
-        result = {**row["result"], "questions": questions}
+        result = {**(row["result"] if isinstance(row["result"], dict) else {}), "questions": questions}
 
         # Giữ điểm giáo viên đã nhập khi lần lưu này chỉ sửa nhận xét chung.
         score = row["score"]

@@ -32,6 +32,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
 }) {
   const { exercise_id: id, result } = question;
   const headingId = `question-${question.number}`;
+  const title = question.label?.trim() || `Câu ${question.number}`;
   const current = result && (edit ?? { correctness: result.correctness, feedback: result.feedback });
   const undecided = current?.correctness === "unknown";
   // Đổi thành "Đúng" thì máy chủ sẽ xóa các lỗi đã ghi, nên ẩn luôn từ lúc chọn.
@@ -47,10 +48,10 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
   return (
     <article aria-labelledby={headingId} className={`space-y-4 rounded-xl border bg-white p-4 text-sm ${undecided ? "border-violet-300 ring-1 ring-violet-200" : "border-slate-200"}`}>
       <header className="flex flex-wrap items-center gap-2">
-        <h2 id={headingId} className="font-semibold text-slate-900">Câu {question.number}</h2>
+        <h2 id={headingId} className="min-w-0 break-words font-semibold text-slate-900">{title}</h2>
         <span className="text-xs text-slate-500">{questionFormats.find(({ key }) => key === question.question_type)?.title}</span>
         {current && result && (
-          <span className="ml-auto flex items-center gap-2">
+          <span className="ml-auto flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500">Chấm bởi: {edit ? gradedByLabels.teacher : gradedByLabels[result.graded_by]}</span>
             <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${correctnessMeta[current.correctness].badgeClass}`}>{correctnessMeta[current.correctness].label}</span>
           </span>
@@ -82,13 +83,17 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
         </div>
         <div className="min-w-0 rounded-lg bg-slate-50 p-3">
           <h3 className="text-xs font-semibold text-slate-500">Đáp án</h3>
-          <MathMarkdown content={question.answer} className="mt-1 overflow-x-auto" />
+          {question.answer.trim()
+            ? <MathMarkdown content={question.answer} className="mt-1 overflow-x-auto" />
+            : <p className="mt-1 text-slate-500">Chưa có đáp án, AI tự giải để đối chiếu</p>}
         </div>
       </div>
-      <details>
-        <summary className="cursor-pointer font-medium text-blue-700">Lời giải</summary>
-        <MathMarkdown content={question.solution} className="mt-2 overflow-x-auto" />
-      </details>
+      {question.solution.trim() && (
+        <details>
+          <summary className="cursor-pointer font-medium text-blue-700">Lời giải</summary>
+          <MathMarkdown content={question.solution} className="mt-2 overflow-x-auto" />
+        </details>
+      )}
 
       {errors.length > 0 && (
         <section aria-label="Lỗi AI chỉ ra" className="space-y-3">
@@ -106,7 +111,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
       {current && editable && (
         <div className="space-y-3 border-t border-slate-100 pt-4">
           <fieldset>
-            <legend className="sr-only">Kết quả câu {question.number}</legend>
+            <legend className="sr-only">Kết quả {title}</legend>
             <div className="flex flex-wrap gap-2">
               {choices.map((choice) => (
                 <label key={choice} className={`cursor-pointer rounded-lg border px-3 py-1.5 font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${

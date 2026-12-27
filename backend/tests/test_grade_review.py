@@ -2,6 +2,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from app import auth
 from app.main import create_app
@@ -138,3 +139,157 @@ class GradeReviewTests(SubmissionTestCase):
         self.assertEqual((self.row(submission)["status"], float(self.row(submission)["score"])), ("graded", 7.5))
         self.call("GET", path, user=uuid4(), role="admin")
         self.call("GET", f"submissions/{uuid4()}", status=404)
+
+    def _add_exam_assignment(self, *, parsed_questions=None, answer_key_key=None):
+        with self.connect() as conn:
+            return conn.execute(
+                """
+                INSERT INTO public.assignments
+                  (classroom_id, created_by, kind, title, exam_key, answer_key_key, parsed_questions)
+                VALUES (%s, %s, 'exam', 'Đề kiểm tra', 'assignments/de.pdf', %s, %s)
+                RETURNING id
+                """,
+                (
+                    self.classroom,
+                    self.teacher,
+                    answer_key_key,
+                    Jsonb(parsed_questions) if parsed_questions is not None else None,
+                ),
+            ).fetchone()["id"]
+
+    def test_exam_review_lifecycle_labels_patch_publish_unpublish_regrade_and_access(self):
+        parsed = [
+            {
+                "id": "q1",
+                "label": "Câu 1 (Phần I)",
+                "question_type": "multiple_choice",
+                "text": "2 + 2 = ?",
+                "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}],
+                "diagram_description": "",
+                "reference_answer": "B",
+            },
+            {
+                "id": "q2",
+                "label": "Bài 1a",
+                "question_type": "written",
+                "text": "Tính chu vi hình vuông.",
+                "options": [],
+                "diagram_description": "Cạnh 4 cm",
+                "reference_answer": None,
+            },
+        ]
+        exam_result = {
+            "questions": [
+                {
+                    "exercise_id": "q1",
+                    "number": 1,
+                    "correctness": "correct",
+                    "completion": "complete",
+                    "errors": [],
+                    "feedback": "",
+                    "graded_by": "code",
+                    "read_answer": "B",
+                },
+                {
+                    "exercise_id": "q2",
+                    "number": 2,
+                    "correctness": "unknown",
+                    "completion": "unknown",
+                    "errors": [],
+                    "feedback": "",
+                    "graded_by": "code",
+                    "read_answer": "Chu vi = 16 cm",
+                },
+            ]
+        }
+        exam_asg = self._add_exam_assignment(parsed_questions=parsed, answer_key_key=None)
+        sub = self.add(
+            "graded",
+            assignment=exam_asg,
+            mode="paper",
+            file_key="submissions/exam-1.pdf",
+            result=exam_result,
+            score=None,
+            name="Bé Minh",
+        )
+        path = f"submissions/{sub}"
+
+        # Giáo viên lớp khác 404 trên mọi thao tác với bài exam.
+        for method, url, payload in (
+            ("GET", path, None),
+            ("PATCH", path, {"score": 8}),
+            ("POST", f"{path}/publish", None),
+            ("POST", f"{path}/unpublish", None),
+            ("POST", f"{path}/regrade", None),
+        ):
+            self.call(method, url, payload, user=self.other_teacher, status=404)
+
+        body = self.call("GET", path)
+        self.assertEqual((body["kind"], body["has_file"], body["has_answer_key"]), ("exam", True, False))
+        self.assertNotIn("answer_key_key", body)
+        self.assertNotIn("file_key", body)
+        q1, q2 = body["questions"]
+        self.assertEqual((q1["label"], q1["answer"], q1["solution"], q1["student_answer"], q1["options"]),
+                         ("Câu 1 (Phần I)", "B", "", "B", {"A": "3", "B": "4"}))
+        self.assertEqual((q2["label"], q2["answer"], q2["solution"], q2["student_answer"], q2["options"]),
+                         ("Bài 1a", "", "", "Chu vi = 16 cm", None))
+        self.assertIn("Mô tả hình: Cạnh 4 cm", q2["question"])
+
+        # Đề luyện vẫn có nhãn mặc định "Câu 1", "Câu 2".
+        practice_body = self.call("GET", f"submissions/{self.add('graded', result=graded(), score=7.5)}")
+        self.assertEqual([q["label"] for q in practice_body["questions"]], ["Câu 1", "Câu 2"])
+
+        # Bài exam có tệp đáp án -> has_answer_key = True, không lộ answer_key_key.
+        keyed_asg = self._add_exam_assignment(parsed_questions=parsed, answer_key_key="assignments/k/answer-key.pdf")
+        keyed_sub = self.add("graded", assignment=keyed_asg, mode="paper", file_key="submissions/k.pdf", result=exam_result)
+        keyed_body = self.call("GET", f"submissions/{keyed_sub}")
+        self.assertTrue(keyed_body["has_answer_key"])
+        self.assertNotIn("answer-key.pdf", str(keyed_body))
+
+        # Sửa kết quả câu unknown -> giữ read_answer, tính lại điểm.
+        patched = self.call("PATCH", path, {
+            "questions": [{"exercise_id": "q2", "correctness": "partially_correct", "feedback": "Đúng phép tính $4 \\times 4$."}],
+            "teacher_comment": "Cố gắng nhé.",
+        })
+        self.assertEqual((patched["score"], patched["teacher_comment"]), (7.5, "Cố gắng nhé."))
+        self.assertEqual(patched["questions"][1]["student_answer"], "Chu vi = 16 cm")
+        self.assertEqual(patched["questions"][1]["result"]["read_answer"], "Chu vi = 16 cm")
+
+        # Công bố, gỡ công bố, rồi chấm lại.
+        pub = self.call("POST", f"{path}/publish")
+        self.assertEqual(pub["status"], "published")
+        unpub = self.call("POST", f"{path}/unpublish")
+        self.assertEqual((unpub["status"], unpub["published_at"]), ("graded", None))
+        with patch.object(assignments.grading_worker, "wake") as wake:
+            regraded = self.call("POST", f"{path}/regrade")
+            wake.assert_called_once_with()
+        self.assertEqual((regraded["status"], regraded["score"]), ("submitted", None))
+
+    def test_exam_with_null_parsed_questions_and_publish_all_skips_unknown(self):
+        unparsed_exam = self._add_exam_assignment(parsed_questions=None)
+        waiting = self.add("submitted", assignment=unparsed_exam, mode="paper", file_key="submissions/wait.pdf")
+        body = self.call("GET", f"submissions/{waiting}")
+        self.assertEqual((body["kind"], body["questions"], body["score"], body["suggested_score"], body["has_file"]),
+                         ("exam", [], None, None, True))
+
+        parsed = [{"id": "q1", "label": "Câu 1", "question_type": "written", "text": "Tính 2 + 2", "options": [],
+                   "diagram_description": "", "reference_answer": "4"}]
+        exam_asg = self._add_exam_assignment(parsed_questions=parsed)
+        ready_res = {"questions": [{"exercise_id": "q1", "number": 1, "correctness": "correct", "completion": "complete",
+                                    "errors": [], "feedback": "Tốt", "graded_by": "ai", "read_answer": "4"}]}
+        unknown_res = {"questions": [{"exercise_id": "q1", "number": 1, "correctness": "unknown", "completion": "unknown",
+                                      "errors": [], "feedback": "", "graded_by": "code", "read_answer": ""}]}
+        s_ready = self.add("graded", assignment=exam_asg, mode="paper", file_key="submissions/r.pdf",
+                           result=ready_res, score=10, name="An")
+        s_unknown = self.add("graded", assignment=exam_asg, mode="paper", file_key="submissions/u.pdf",
+                             result=unknown_res, score=None, name="Bình")
+        s_wait = self.add("submitted", assignment=exam_asg, mode="paper", file_key="submissions/w.pdf", name="Chi")
+
+        res = self.call("POST", f"{exam_asg}/publish")
+        self.assertEqual(res["published"], 1)
+        self.assertEqual([(item["full_name"], item["reason"]) for item in res["skipped"]], [
+            ("Bình", assignments.UNKNOWN_RESULT),
+            ("Chi", "Đang chờ chấm."),
+        ])
+        self.assertEqual([self.row(s)["status"] for s in (s_ready, s_unknown, s_wait)],
+                         ["published", "graded", "submitted"])

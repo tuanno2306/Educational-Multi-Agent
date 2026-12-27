@@ -453,6 +453,7 @@ export interface QuestionGrade {
 export interface SubmissionQuestion {
   exercise_id: string;
   number: number;
+  label: string;
   question_type: QuestionType;
   question: string;
   options: Partial<Record<OptionLabel, string>> | null;
@@ -477,6 +478,7 @@ export interface SubmissionDetail {
   status: SubmissionStatus;
   mode: "online" | "paper" | null;
   has_file: boolean;
+  has_answer_key: boolean;
   submitted_at: string | null;
   is_late: boolean;
   graded_at: string | null;
@@ -511,14 +513,15 @@ export interface StudentAssignmentItem {
   status: StudentWorkStatus;
   submitted_at: string | null;
   is_late: boolean;
-  question_count: number;
+  question_count: number | null;
   score: number | null;
 }
 
 export interface StudentQuestion {
   exercise_id: string;
   number: number;
-  question_type: QuestionType;
+  label?: string;
+  question_type?: QuestionType;
   question: string;
   hints: string[];
   options?: Partial<Record<OptionLabel, string>>;
@@ -557,8 +560,12 @@ export interface StudentQuestionResult {
   exercise_id: string;
   correctness: Correctness;
   feedback: string;
-  correct_answer: string;
-  solution: string;
+  correct_answer?: string;
+  solution?: string;
+  number?: number;
+  label?: string;
+  question?: string;
+  options?: Partial<Record<OptionLabel, string>> | null;
 }
 
 export interface StudentResult {

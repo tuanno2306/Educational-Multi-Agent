@@ -125,7 +125,7 @@ function TodoCard({ item, now }: { item: StudentAssignmentItem; now: number }) {
   const due = item.due_at ? describeDue(item.due_at, now) : null;
   return (
     <WorkCard item={item} action={item.kind === "exam" ? "Xem bài" : item.status === "in_progress" ? "Làm tiếp" : "Bắt đầu làm"}>
-      {item.question_count > 0 && <p className="text-slate-600">{item.question_count} câu</p>}
+      {item.question_count !== null && item.question_count > 0 && <p className="text-slate-600">{item.question_count} câu</p>}
       {due && item.due_at ? (
         <p className={due.overdue ? "text-rose-700" : due.soon ? "text-amber-800" : "text-slate-600"}>
           <strong className="font-semibold">{due.text}</strong> · hạn {formatDateTime(item.due_at)}

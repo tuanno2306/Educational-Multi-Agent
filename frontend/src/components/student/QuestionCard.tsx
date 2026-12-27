@@ -3,12 +3,12 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { CheckCircle2, CircleDashed, RotateCcw } from "lucide-react";
 import { MathMarkdown } from "@/components/MathMarkdown";
-import type { Correctness, OptionLabel, StudentQuestion, StudentQuestionResult } from "@/lib/types";
+import type { Correctness, OptionLabel, QuestionType, StudentQuestion, StudentQuestionResult } from "@/lib/types";
 import { MathToolbar } from "./MathToolbar";
 
 const MAX_ANSWER_LENGTH = 5000;
 const optionLabels: OptionLabel[] = ["A", "B", "C", "D"];
-const typeHints: Record<StudentQuestion["question_type"], string> = {
+const typeHints: Record<QuestionType, string> = {
   multiple_choice: "Chọn một đáp án",
   fill_blank: "Điền vào chỗ trống",
   short_answer: "Trả lời ngắn gọn",
@@ -37,6 +37,9 @@ interface QuestionCardProps {
 
 export const QuestionCard = memo(function QuestionCard({ question, value, readOnly = false, hideAnswer = false, disabled = false, result, onChange }: QuestionCardProps) {
   const headingId = `${questionAnchor(question.number)}-de`;
+  const heading = question.label?.trim() || `Câu ${question.number}`;
+  const typeHint = question.question_type ? typeHints[question.question_type] : null;
+  const hasOptions = Boolean(question.options && optionLabels.some((label) => question.options?.[label] !== undefined));
   const change = (next: string) => onChange?.(question.exercise_id, next);
   return (
     <section
@@ -47,16 +50,20 @@ export const QuestionCard = memo(function QuestionCard({ question, value, readOn
     >
       <div id={headingId} className="space-y-2">
         <h2 className="flex flex-wrap items-baseline gap-x-3 text-lg font-semibold text-slate-900">
-          Câu {question.number}
-          <span className="text-base font-normal text-slate-500">{typeHints[question.question_type]}</span>
+          <span className="min-w-0 break-words">{heading}</span>
+          {typeHint && <span className="text-base font-normal text-slate-500">{typeHint}</span>}
         </h2>
-        <MathMarkdown content={question.question} className="overflow-x-auto !text-base sm:!text-lg" />
+        {question.question.trim() && (
+          <MathMarkdown content={question.question} className="overflow-x-auto !text-base sm:!text-lg" />
+        )}
       </div>
 
-      {question.question_type === "multiple_choice"
-        ? <Options question={question} value={hideAnswer ? "" : value} headingId={headingId} locked={readOnly || disabled} readOnly={readOnly} hideAnswer={hideAnswer} onChange={change} />
-        : hideAnswer
-          ? null
+      {hideAnswer
+        ? (hasOptions
+          ? <Options question={question} heading={heading} value="" headingId={headingId} locked readOnly hideAnswer onChange={change} />
+          : null)
+        : question.question_type === "multiple_choice"
+          ? <Options question={question} heading={heading} value={value} headingId={headingId} locked={readOnly || disabled} readOnly={readOnly} hideAnswer={false} onChange={change} />
           : readOnly
             ? <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-4 py-3 text-base text-slate-900">
                 {value.trim() ? value : <span className="text-slate-500">Em để trống câu này.</span>}
@@ -79,35 +86,37 @@ export const QuestionCard = memo(function QuestionCard({ question, value, readOn
 
 function QuestionResult({ question, result }: { question: StudentQuestion; result: StudentQuestionResult }) {
   const { label, icon: Icon, className } = resultMeta[result.correctness] ?? resultMeta.unknown;
-  const option = question.options?.[result.correct_answer as OptionLabel];
+  const answerText = result.correct_answer?.trim() ?? "";
+  const solutionText = result.solution?.trim() ?? "";
+  const option = answerText ? question.options?.[answerText as OptionLabel] : undefined;
   return (
     <div className="space-y-3 border-t border-slate-200 pt-4">
       <p className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 font-semibold ${className}`}>
         <Icon aria-hidden className="h-5 w-5 shrink-0" />{label}
       </p>
-      {result.feedback && <MathMarkdown content={result.feedback} className="!text-base" />}
-      {result.correct_answer && (
+      {result.feedback?.trim() && <MathMarkdown content={result.feedback} className="!text-base" />}
+      {answerText && (
         <div className="flex flex-wrap items-baseline gap-x-2">
           <strong className="font-semibold text-slate-900">Đáp án:</strong>
-          <MathMarkdown content={option ? `${result.correct_answer}. ${option}` : result.correct_answer} className="min-w-0 overflow-x-auto !text-base" />
+          <MathMarkdown content={option ? `${answerText}. ${option}` : answerText} className="min-w-0 overflow-x-auto !text-base" />
         </div>
       )}
-      {result.solution && (
+      {solutionText && (
         <details open={result.correctness !== "correct"}>
           <summary className="flex min-h-11 cursor-pointer items-center font-medium text-blue-700">Xem lời giải</summary>
-          <MathMarkdown content={result.solution} className="overflow-x-auto rounded-xl bg-slate-50 px-4 py-3 !text-base" />
+          <MathMarkdown content={solutionText} className="overflow-x-auto rounded-xl bg-slate-50 px-4 py-3 !text-base" />
         </details>
       )}
     </div>
   );
 }
 
-function Options({ question, value, headingId, locked, readOnly, hideAnswer, onChange }: {
-  question: StudentQuestion; value: string; headingId: string; locked: boolean; readOnly: boolean; hideAnswer: boolean; onChange: (value: string) => void;
+function Options({ question, heading, value, headingId, locked, readOnly, hideAnswer, onChange }: {
+  question: StudentQuestion; heading: string; value: string; headingId: string; locked: boolean; readOnly: boolean; hideAnswer: boolean; onChange: (value: string) => void;
 }) {
   if (hideAnswer) {
     return (
-      <ul aria-label={`Các phương án câu ${question.number}`} className="space-y-2">
+      <ul aria-label={`Các phương án ${heading}`} className="space-y-2">
         {optionLabels.filter((label) => question.options?.[label] !== undefined).map((label) => (
           <li
             key={label}
@@ -122,7 +131,7 @@ function Options({ question, value, headingId, locked, readOnly, hideAnswer, onC
   }
   return (
     <fieldset disabled={locked} aria-labelledby={headingId} className="space-y-2">
-      <legend className="sr-only">Đáp án câu {question.number}</legend>
+      <legend className="sr-only">Đáp án {heading}</legend>
       {optionLabels.filter((label) => question.options?.[label] !== undefined).map((label) => (
         <label
           key={label}
