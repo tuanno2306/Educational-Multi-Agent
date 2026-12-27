@@ -1,5 +1,7 @@
+import re
 import secrets
 
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz"
 DIGITS = "23456789"
 ALPHABET = LETTERS + DIGITS

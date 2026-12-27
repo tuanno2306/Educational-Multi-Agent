@@ -1,4 +1,3 @@
-import re
 from typing import Any
 from uuid import UUID
 
@@ -8,11 +7,10 @@ from pydantic import BaseModel
 
 from app.auth import User, delete_user_sessions, hash_password, require_admin
 from app.db import get_conn
-from app.passwords import generate_password
+from app.passwords import USERNAME_RE, generate_password
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
 _USER_SELECT = """
 SELECT u.id,
        u.username,

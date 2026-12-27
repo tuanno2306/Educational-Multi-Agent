@@ -1,14 +1,16 @@
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg import errors
 from psycopg.types.json import Jsonb
 
 from app.access import require_classroom, require_profile
-from app.auth import User, require_staff
+from app.auth import User, delete_user_sessions, hash_password, require_staff
 from app.db import get_conn
+from app.passwords import generate_password
 from app.schemas import ClassroomCreate, StudentCreate, TeacherProfileUpdate
+from app.student_accounts import create_classroom_student_accounts
 
 router = APIRouter(prefix="/api", tags=["classrooms"])
 logger = logging.getLogger("eduagent")
@@ -116,14 +118,95 @@ def list_classroom_students(classroom_id: UUID, user: User = Depends(require_sta
         require_classroom(cur, user, classroom_id)
         cur.execute(
             """
-            SELECT *
-            FROM public.v_student_assessment_context
-            WHERE classroom_id = %s
-            ORDER BY student_code NULLS LAST, full_name
+            SELECT v.*, u.username, u.is_active AS account_active
+            FROM public.v_student_assessment_context v
+            LEFT JOIN public.users u ON u.student_id = v.student_id
+            WHERE v.classroom_id = %s
+            ORDER BY v.student_code NULLS LAST, v.full_name
             """,
             (classroom_id,),
         )
         return {"items": cur.fetchall()}
+
+
+@router.post("/classrooms/{classroom_id}/student-accounts")
+def create_student_accounts(
+    classroom_id: UUID,
+    response: Response,
+    user: User = Depends(require_staff),
+):
+    result = create_classroom_student_accounts(classroom_id, user)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/students/{student_id}/reset-password")
+def reset_student_password(
+    student_id: UUID,
+    response: Response,
+    user: User = Depends(require_staff),
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        if user.role == "admin":
+            cur.execute(
+                "SELECT id, full_name FROM public.students WHERE id = %s",
+                (student_id,),
+            )
+        elif user.role == "teacher":
+            cur.execute(
+                """
+                SELECT s.id, s.full_name
+                FROM public.students s
+                JOIN public.classrooms c ON c.id = s.classroom_id
+                WHERE s.id = %s AND c.teacher_id = %s
+                """,
+                (student_id, user.id),
+            )
+        else:
+            raise HTTPException(404, "Không tìm thấy học sinh.")
+
+        student = cur.fetchone()
+        if student is None:
+            raise HTTPException(404, "Không tìm thấy học sinh.")
+
+        cur.execute(
+            "SELECT id, username FROM public.users WHERE student_id = %s",
+            (student_id,),
+        )
+        account = cur.fetchone()
+        if account is None:
+            raise HTTPException(404, "Học sinh chưa có tài khoản đăng nhập.")
+
+    temp_password = generate_password()
+    pw_hash = hash_password(temp_password)
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, username FROM public.users WHERE student_id = %s FOR UPDATE",
+            (student_id,),
+        )
+        account = cur.fetchone()
+        if account is None:
+            raise HTTPException(404, "Học sinh chưa có tài khoản đăng nhập.")
+
+        cur.execute(
+            """
+            UPDATE public.users
+            SET password_hash = %s, must_change_password = true, updated_at = now()
+            WHERE id = %s
+            """,
+            (pw_hash, account["id"]),
+        )
+        delete_user_sessions(conn, account["id"])
+        conn.commit()
+
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "student_id": student["id"],
+        "full_name": student["full_name"],
+        "username": account["username"],
+        "temporary_password": temp_password,
+    }
 
 
 @router.post("/students", status_code=201)

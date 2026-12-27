@@ -1,6 +1,5 @@
 import argparse
 import getpass
-import re
 import sys
 from typing import Any
 from uuid import UUID
@@ -13,8 +12,7 @@ from app.auth import MIN_PASSWORD_LENGTH, hash_password
 from app.config import get_settings
 from app.db import close_pool, get_conn
 from app.migrate import is_local
-
-USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
+from app.passwords import USERNAME_RE
 
 
 def _validate_identity(username: str, full_name: str) -> tuple[str, str]:
