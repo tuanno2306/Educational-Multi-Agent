@@ -2,15 +2,18 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, Sparkles } from "lucide-react";
+import { AssessmentRunCard } from "@/components/AssessmentRunCard";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { GradedQuestion, type QuestionEdit } from "@/components/GradedQuestion";
+import { PracticeConfigFields, isValidPracticeConfig, practiceConfigTotal } from "@/components/PracticeConfigFields";
 import { api, assignmentSubmissionFileUrl } from "@/lib/api";
 import { formatDateTime, formatScore, hasWork, isBeingGraded, submissionStatusMeta } from "@/lib/assignments";
+import { defaultPracticeConfig } from "@/lib/generator";
 import { parseScore, suggestScore } from "@/lib/grading";
 import { canNavigate, registerNavigationGuard } from "@/lib/navigation-guard";
-import type { AssignmentSubmission, SubmissionDetail, SubmissionReviewInput } from "@/lib/types";
+import type { AssessmentRunResult, AssignmentSubmission, PracticeConfig, SubmissionDetail, SubmissionReviewInput } from "@/lib/types";
 import { usePolling } from "@/lib/usePolling";
 
 type Action = "save" | "publish" | "unpublish" | "regrade";
@@ -333,6 +336,10 @@ function Review({ submission, siblings, onChange }: {
       </div>
       )}
 
+      {submission.status === "published" && (
+        <NextPlanSection submission={submission} onNavigate={go} />
+      )}
+
       {confirming === "publish" && score !== null && (
         <ConfirmDialog title="Công bố kết quả?" confirmLabel="Công bố" busyLabel="Đang công bố…" busy={busy !== null} error={error}
           onConfirm={() => run("publish")} onCancel={() => setConfirming(null)}>
@@ -362,4 +369,108 @@ function Review({ submission, siblings, onChange }: {
 /** Điểm khác điểm gợi ý nghĩa là giáo viên đã nhập tay. */
 function savedManualScore({ score, suggested_score }: SubmissionDetail): string | null {
   return score === null || score === suggested_score ? null : formatScore(score);
+}
+
+function NextPlanSection({ submission, onNavigate }: {
+  submission: SubmissionDetail;
+  onNavigate: (event: React.MouseEvent, href: string) => void;
+}) {
+  const [config, setConfig] = useState<PracticeConfig>(() => defaultPracticeConfig());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [planResult, setPlanResult] = useState<AssessmentRunResult | null>(null);
+  const [planVersion, setPlanVersion] = useState(0);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const abort = () => request.current?.abort();
+    window.addEventListener("pagehide", abort);
+    return () => {
+      window.removeEventListener("pagehide", abort);
+      abort();
+    };
+  }, []);
+
+  const total = practiceConfigTotal(config);
+  const valid = total > 0 && isValidPracticeConfig(config);
+
+  async function createPlan() {
+    if (request.current || !valid) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await api.createNextPlan(submission.id, config, controller.signal);
+      if (!controller.signal.aborted) {
+        setPlanResult(next);
+        setPlanVersion((n) => n + 1);
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        setError(messageOf(e, "Chưa lập được kế hoạch. Hãy thử lại sau ít phút."));
+      }
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="next-plan-heading" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1">
+          <h2 id="next-plan-heading" className="text-base font-semibold text-slate-900">Tạo đề tiếp theo</h2>
+          <p className="text-sm text-slate-600">Dựa trên các câu sai và đúng một phần đã công bố.</p>
+        </div>
+        {submission.profile_id && (
+          <Link
+            href={`/students/${submission.profile_id}`}
+            onClick={(event) => onNavigate(event, `/students/${submission.profile_id}`)}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline"
+          >
+            Xem các đề luyện và kế hoạch trước
+            <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+          </Link>
+        )}
+      </div>
+
+      <PracticeConfigFields value={config} onChange={setConfig} disabled={busy} />
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={busy || !valid}
+          onClick={createPlan}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {busy ? <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" /> : <Sparkles aria-hidden className="h-4 w-4" />}
+          {busy ? "Đang lập kế hoạch…" : "Lập kế hoạch"}
+        </button>
+        <span aria-live="polite" className="text-sm text-slate-600">
+          {busy
+            ? "Đang lập kế hoạch…"
+            : total === 0
+              ? "Chọn ít nhất 1 câu để lập kế hoạch."
+              : total > 100
+                ? "Tổng số câu tối đa là 100."
+                : ""}
+        </span>
+        {error && (
+          <p role="alert" className="w-full rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 sm:w-auto">
+            {error}
+          </p>
+        )}
+      </div>
+
+      {planResult && (
+        <AssessmentRunCard
+          key={`${planResult.id ?? planResult.run_id ?? ""}:${planVersion}`}
+          result={planResult}
+          showStudentName={false}
+          className="border-t border-slate-200 pt-4"
+        />
+      )}
+    </section>
+  );
 }

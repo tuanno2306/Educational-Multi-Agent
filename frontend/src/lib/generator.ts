@@ -1,4 +1,4 @@
-import type { AssessmentData, GeneratorInput, ParsedExamQuestion, PracticeConfig, QuestionType } from "./types";
+import type { AssessmentData, GenerationPlan, GeneratorInput, ParsedExamQuestion, PracticeConfig, QuestionType } from "./types";
 
 export const questionFormats: { key: QuestionType; title: string }[] = [
   { key: "multiple_choice", title: "Trắc nghiệm" },
@@ -43,14 +43,22 @@ function buildQuery(questions: ParsedExamQuestion[], recommendation?: Assessment
   }).join(separator);
 }
 
-export function buildGeneratorGroups(assessment: AssessmentData, questions: ParsedExamQuestion[]): GeneratorInput["groups"] {
+export function buildGeneratorGroups(
+  assessment: AssessmentData,
+  questions: ParsedExamQuestion[],
+  plan?: GenerationPlan | null,
+): GeneratorInput["groups"] {
   const assessmentsById = new Map<string, AssessmentData["questions"][number][]>();
   for (const item of assessment.questions) {
     const matches = assessmentsById.get(item.question_id) ?? [];
     matches.push(item);
     assessmentsById.set(item.question_id, matches);
   }
-  const incorrect = questions.filter(({ id }) => {
+  const plannedIds = new Set(
+    plan ? Object.values(plan).flatMap((slots) => slots.flatMap((slot) => slot.target_question_ids)) : [],
+  );
+  const targets = questions.filter(({ id }) => {
+    if (plannedIds.has(id)) return true;
     const matches = assessmentsById.get(id);
     return matches?.some((item) => item.performance.correctness === "incorrect");
   });
@@ -74,11 +82,11 @@ export function buildGeneratorGroups(assessment: AssessmentData, questions: Pars
   }
 
   for (const recommendation of assessment.recommendations) {
-    const targets = new Set(recommendation.target_question_ids);
-    const source = incorrect.filter(({ id }) => targets.has(id));
+    const recTargets = new Set(recommendation.target_question_ids);
+    const source = targets.filter(({ id }) => recTargets.has(id));
     if (source.length) addGroup(source, recommendation);
   }
-  for (const question of incorrect) {
+  for (const question of targets) {
     if (!covered.has(question.id)) addGroup([question]);
   }
   return groups;

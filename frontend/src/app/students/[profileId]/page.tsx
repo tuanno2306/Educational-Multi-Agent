@@ -412,6 +412,17 @@ export default function StudentProfilePage() {
                         <span className="text-sm font-semibold text-slate-900">
                           {formatDateTime(item.created_at)}
                         </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            item.source === "submission"
+                              ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          {item.source === "submission"
+                            ? "Từ bài đã giao"
+                            : "Từ bài tải lên"}
+                        </span>
                         <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
                           {item.grading_mode === "answer_key"
                             ? "Chấm theo đáp án"

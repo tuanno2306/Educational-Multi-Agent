@@ -50,12 +50,12 @@ export function AssessmentRunCard({
         r.learning_profile &&
         r.practice_config && (
           <ExerciseGenerator
-            key={r.run_id}
+            key={`${r.run_id ?? ""}:${r.created_at ?? ""}`}
             input={{
               assessment_run_id: r.run_id,
               student_profile_id: r.profile_id,
               grade_level: gradeLevel,
-              groups: buildGeneratorGroups(r.assessment, r.parsed_questions),
+              groups: buildGeneratorGroups(r.assessment, r.parsed_questions, r.generation_plan),
               learning_profile: r.learning_profile,
               practice_config: r.practice_config,
               generation_plan: r.generation_plan,

@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { api, authFetch } from "@/lib/api";
-import { defaultPracticeConfig, questionFormats } from "@/lib/generator";
+import { defaultPracticeConfig } from "@/lib/generator";
 import { AssessmentRunCard } from "@/components/AssessmentRunCard";
+import { PracticeConfigFields } from "@/components/PracticeConfigFields";
 import type { AssessmentRunResult, Classroom, DocumentItem, PracticeConfig, StudentProfile } from "@/lib/types";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 
@@ -160,12 +161,16 @@ export default function AssessmentPage() {
       <p className="mt-2 text-xs text-slate-500">Chọn số câu cho toàn bộ đề trước khi đánh giá. Đặt 0 để bỏ một dạng; tất cả bằng 0 để chỉ đánh giá bài làm. Kế hoạch được lập cùng các đề xuất sau khi chấm.</p>
       <div className="mt-4 space-y-4">{students.filter((student) => selected[student.student_profile_id]).map((student) => {
         const id = student.student_profile_id;
-        const config = selected[id].practiceConfig;
-        return <fieldset key={id} disabled={busy} className="rounded-xl border border-slate-200 p-4">
-          <legend className="px-1 text-sm font-semibold">{student.full_name}</legend>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{questionFormats.map(({ key, title }) => <label key={key} className="space-y-1 text-xs font-medium text-slate-600">{title}<input className={input} aria-label={`${title} cho ${student.full_name}`} type="number" min="0" max="100" step="1" value={config[key]} onChange={(event) => update(id, { practiceConfig: { ...config, [key]: Number(event.target.value) } })} /></label>)}</div>
-          <p className="mt-3 text-xs text-slate-500">Tổng: {Object.values(config).reduce((sum, count) => sum + count, 0)} câu · tối đa 100 câu/đề.</p>
-        </fieldset>;
+        return (
+          <PracticeConfigFields
+            key={id}
+            legend={student.full_name}
+            labelSuffix={`cho ${student.full_name}`}
+            value={selected[id].practiceConfig}
+            disabled={busy}
+            onChange={(practiceConfig) => update(id, { practiceConfig })}
+          />
+        );
       })}</div>
     </section>}
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={debug} disabled={busy} onChange={(e) => setDebug(e.target.checked)} />Debug: xem lượt đọc bài, các lượt chấm từng câu và lượt tổng hợp đề xuất</label>

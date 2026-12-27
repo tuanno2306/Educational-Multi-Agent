@@ -19,6 +19,7 @@ import type {
   GeneratorResult,
   HealthStatus,
   PaperSubmissionResult,
+  PracticeConfig,
   PracticeReview,
   PracticeReviewHistoryItem,
   PublishAllResult,
@@ -403,6 +404,12 @@ export const api = {
     apiFetch<SubmissionDetail>(`/api/assignments/submissions/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   changeSubmission: (id: string, action: "publish" | "unpublish" | "regrade") =>
     apiFetch<SubmissionDetail>(`/api/assignments/submissions/${id}/${action}`, { method: "POST" }),
+  createNextPlan: (id: string, practice_config: PracticeConfig, signal?: AbortSignal) =>
+    apiFetch<AssessmentRunResult>(`/api/assignments/submissions/${id}/next-plan`, {
+      method: "POST",
+      body: JSON.stringify({ practice_config }),
+      signal,
+    }),
 
   listStudentAssignments: (signal?: AbortSignal) =>
     apiFetch<{ items: StudentAssignmentItem[] }>("/api/student/assignments", { signal }),
