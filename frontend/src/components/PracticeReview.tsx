@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { PracticeReview as Review } from "@/lib/types";
+import { AssignPractice } from "./AssignPractice";
 import { PracticePaper } from "./PracticePaper";
 
 type ReviewAction = (signal: AbortSignal) => Promise<void>;
@@ -161,6 +162,9 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
         </>}
       </div>}
     </section>}
-    {review.approved_version_id === version.version_id && <p role="status" className="text-sm font-medium text-emerald-700">Giáo viên đã duyệt phiên bản này.</p>}
+    {review.approved_version_id === version.version_id && <>
+      <p role="status" className="text-sm font-medium text-emerald-700">Giáo viên đã duyệt phiên bản này.</p>
+      <AssignPractice reviewId={review.review_id} />
+    </>}
   </section>;
 }

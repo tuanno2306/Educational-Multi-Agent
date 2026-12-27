@@ -371,3 +371,54 @@ export interface HealthStatus {
     embeddings: { ok: boolean; provider: string; model: string; dimensions: number; base_url: string; message: string };
   };
 }
+
+export type SubmissionStatus =
+  | "assigned"
+  | "in_progress"
+  | "submitted"
+  | "grading"
+  | "graded"
+  | "published"
+  | "failed";
+
+export interface AssignmentListItem {
+  id: string;
+  title: string;
+  kind: "practice" | "exam";
+  classroom_id: string;
+  classroom_name: string;
+  due_at: string | null;
+  created_at: string;
+  total_submissions: number;
+  status_counts: Record<SubmissionStatus, number>;
+  student_name: string | null;
+}
+
+export interface AssignmentSubmission {
+  id: string;
+  student_id: string;
+  full_name: string;
+  status: SubmissionStatus;
+  mode: "online" | "paper" | null;
+  submitted_at: string | null;
+  is_late: boolean;
+  has_file: boolean;
+  score: number | null;
+}
+
+export interface AssignmentDetail {
+  id: string;
+  classroom_id: string;
+  classroom_name: string;
+  kind: "practice" | "exam";
+  title: string;
+  instructions: string | null;
+  due_at: string | null;
+  review_id: string | null;
+  version_id: string | null;
+  /** Bản chụp đề lúc giao; máy chủ đã bỏ `warnings` và số liệu thời gian xử lý. */
+  paper: Omit<GeneratorResult, "warnings"> | null;
+  has_answer_key: boolean;
+  created_at: string;
+  submissions: AssignmentSubmission[];
+}

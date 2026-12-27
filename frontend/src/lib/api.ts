@@ -6,6 +6,8 @@ import type {
   AdminUserWithPassword,
   AssessmentHistoryItem,
   AssessmentRunResult,
+  AssignmentDetail,
+  AssignmentListItem,
   AuthUser,
   BulkStudentAccountsResult,
   Classroom,
@@ -255,6 +257,18 @@ export const api = {
     }),
   approvePracticeVersion: (id: string, version: string, signal?: AbortSignal) =>
     apiFetch<PracticeReview>(`/api/practice-reviews/${id}/versions/${version}/approve`, { method: "POST", signal }),
+
+  assignPractice: (body: { review_id: string; title?: string; instructions?: string; due_at?: string }) =>
+    apiFetch<AssignmentDetail>("/api/assignments/practice", { method: "POST", body: JSON.stringify(body) }),
+  listAssignments: (classroomId?: string, signal?: AbortSignal) =>
+    apiFetch<{ items: AssignmentListItem[] }>(
+      `/api/assignments${classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : ""}`,
+      { signal }
+    ),
+  getAssignment: (id: string, signal?: AbortSignal) =>
+    apiFetch<AssignmentDetail>(`/api/assignments/${id}`, { signal }),
+  revokeAssignment: (id: string) => apiFetch<void>(`/api/assignments/${id}`, { method: "DELETE" }),
+
   createDocument: (body: {
     title: string;
     doc_type: string;

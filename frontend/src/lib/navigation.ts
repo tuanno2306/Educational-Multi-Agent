@@ -7,6 +7,7 @@ import {
   Files,
   LayoutDashboard,
   School,
+  Send,
   TrendingUp,
   UserCog,
   Users,
@@ -56,6 +57,12 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
       label: "Đánh giá bài làm",
       desc: "Đề, bài làm và hồ sơ năng lực",
       icon: Cpu,
+    },
+    {
+      href: "/assignments",
+      label: "Giao bài",
+      desc: "Bài đã giao và tình trạng nộp",
+      icon: Send,
     },
   ],
   admin: [
