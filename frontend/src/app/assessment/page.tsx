@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
-import { API_BASE, api } from "@/lib/api";
+import { api, authFetch } from "@/lib/api";
 import { buildGeneratorGroups, defaultPracticeConfig, questionFormats } from "@/lib/generator";
 import { AssessmentResult } from "@/components/AssessmentResult";
 import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
@@ -108,7 +108,7 @@ export default function AssessmentPage() {
           if (useAnswerKey && selected[id].answerKey) form.append(`answer_key_${id}`, selected[id].answerKey!);
         }
       });
-      const response = await fetch(`${API_BASE}/api/assessment/run`, { method: "POST", body: form, signal: controller.signal });
+      const response = await authFetch("/api/assessment/run", { method: "POST", body: form, signal: controller.signal });
       const body = await response.json();
       if (!response.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không thể chạy đánh giá");
       setResults(body.results); setWarnings(body.warnings || []);

@@ -1,3 +1,14 @@
+export type Role = "admin" | "teacher" | "student";
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  full_name: string;
+  role: Role;
+  student_id: string | null;
+  must_change_password: boolean;
+}
+
 export type DifferentiationBand = "can_ho_tro" | "dat_chuan" | "kha" | "gioi";
 
 export interface AbilityItem {

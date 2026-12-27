@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Trash2, Upload, X } from "lucide-react";
-import { API_BASE, api, fileProxyUrl } from "@/lib/api";
+import { API_BASE, api, authFetch, fileProxyUrl } from "@/lib/api";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 import type { DocumentItem, DocumentLibrary } from "@/lib/types";
 
@@ -14,7 +14,7 @@ type MaterialJob = { id: string; status: string; message: string; title: string 
 const activeJob = (job: MaterialJob) => ["pending", "indexing", "cleanup_failed"].includes(job.status);
 
 async function jobRequest(path: string, options?: RequestInit) {
-  const response = await fetch(`${API_BASE}/api/material-jobs${path}`, options);
+  const response = await authFetch(`/api/material-jobs${path}`, options);
   const result = await response.json();
   if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Không xử lý được học liệu");
   return result;

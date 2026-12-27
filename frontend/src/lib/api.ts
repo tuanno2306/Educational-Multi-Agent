@@ -1,4 +1,5 @@
 import type {
+  AuthUser,
   Classroom,
   DifferentiationBand,
   DocumentItem,
@@ -62,14 +63,37 @@ export function fileProxyUrl(pathOrUrl?: string | null): string | null {
   return `${API_BASE}/api/files/${pathOrUrl}`;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export const UNAUTHORIZED_EVENT = "eduagent:unauthorized";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (res.status === 401 && !path.startsWith("/api/auth/") && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  return res;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await authFetch(path, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers || {}),
     },
-    cache: "no-store",
   });
   if (!res.ok) {
     let msg = `Lỗi API (${res.status})`;
@@ -79,12 +103,26 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
 export const api = {
+  login: (username: string, password: string) =>
+    apiFetch<AuthUser>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => apiFetch<void>("/api/auth/logout", { method: "POST" }),
+  me: () => apiFetch<AuthUser>("/api/auth/me"),
+  changePassword: (current_password: string, new_password: string) =>
+    apiFetch<AuthUser>("/api/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
   getHealth: () => apiFetch<HealthStatus>("/api/health"),
 
   listClassrooms: () => apiFetch<{ items: Classroom[] }>("/api/classrooms"),
