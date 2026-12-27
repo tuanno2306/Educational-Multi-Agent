@@ -91,6 +91,7 @@ class RouteProtectionTests(unittest.TestCase):
             ("GET", "/api/classrooms"),
             ("GET", "/api/documents"),
             ("GET", "/api/vector/status"),
+            ("GET", "/api/student/assignments"),
         ):
             with self.subTest(method=method, path=path):
                 resp = client.request(method, path)
@@ -100,6 +101,7 @@ class RouteProtectionTests(unittest.TestCase):
             self.assertEqual(client.get("/api/health").status_code, 403)
             self.assertEqual(client.get("/api/vector/status").status_code, 403)
             self.assertEqual(client.get("/api/admin/users").status_code, 403)
+            self.assertEqual(client.get("/api/student/assignments").status_code, 403)
 
         with signed_in(self.app, role="student"):
             self.assertEqual(client.get("/api/classrooms").status_code, 403)

@@ -5,11 +5,11 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import ai_usage
-from app.auth import require_admin, require_staff
+from app.auth import require_admin, require_staff, require_student
 from app.config import get_settings
 from app.db import close_pool, init_pool
 from app.observability import RequestTimingMiddleware, configure_logging, event, log_step
-from app.routers import admin, assessment, assignments, auth, classrooms, generator, health, history, materials, practice_review, vectors
+from app.routers import admin, assessment, assignments, auth, classrooms, generator, health, history, materials, practice_review, student, vectors
 
 
 @asynccontextmanager
@@ -55,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(generator.router, dependencies=[Depends(require_staff)])
     app.include_router(practice_review.router, dependencies=[Depends(require_staff)])
     app.include_router(assignments.router, dependencies=[Depends(require_staff)])
+    app.include_router(student.router, dependencies=[Depends(require_student)])
     app.include_router(history.router, dependencies=[Depends(require_staff)])
     app.include_router(admin.router, dependencies=[Depends(require_admin)])
     app.include_router(vectors.router, dependencies=[Depends(require_admin)])
