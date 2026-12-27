@@ -37,8 +37,6 @@ Hướng dẫn cho từng vai trò: [docs/HUONG_DAN.md](docs/HUONG_DAN.md). Danh
 │   │   └── migrate.py, create_admin.py  # Lệnh cài đặt
 │   ├── schema/, migrations/             # Schema gốc và các thay đổi
 │   └── tests/
-├── archive/
-│   └── demo_data/                       # PDF SGK, đề và bài làm mẫu
 ├── docker/                              # Nginx, khởi động và health check
 ├── scripts/                             # Chạy cục bộ, sao lưu
 ├── docs/                                # Hướng dẫn sử dụng, danh sách việc
@@ -184,7 +182,7 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 ## Đánh giá bài làm và sinh đề luyện
 
 1. Mở **Lớp học & Hồ sơ HS** để chọn hoặc tạo lớp và hồ sơ học sinh.
-2. Nếu muốn dùng tài liệu tham khảo, tải sách hoặc tài liệu PDF lên **Học liệu**. Tải đề mẫu lên **Kho đề tham khảo** để dùng khi sinh bài luyện. Chờ tài liệu lập chỉ mục xong. Có thể thử với các tệp trong [archive/demo_data](archive/demo_data).
+2. Nếu muốn dùng tài liệu tham khảo, tải sách hoặc tài liệu PDF lên **Học liệu**. Tải đề mẫu lên **Kho đề tham khảo** để dùng khi sinh bài luyện. Chờ tài liệu lập chỉ mục xong.
 3. Mở **Đánh giá bài làm**, chọn học sinh và tải đề chung hoặc đề riêng cùng bài làm tương ứng. Mỗi tệp PDF tối đa 50 MB. Với tệp dài, chọn tối đa 20 trang cần đọc.
 4. Chọn học liệu nếu cần và đặt số câu luyện cho từng học sinh. Có bốn dạng bài gồm trắc nghiệm, điền khuyết, trả lời ngắn và tự luận. Mặc định mỗi đề luyện có 5 câu trắc nghiệm và 3 câu tự luận. Đặt tất cả về 0 nếu chỉ muốn đánh giá.
 5. Chạy đánh giá. Đối chiếu đề và bài làm mà hệ thống đã đọc với PDF gốc, rồi xem nhận xét, lỗi và đề xuất theo từng câu. Kết quả do AI tạo cần được giáo viên kiểm tra, nhất là với chữ viết tay và công thức.
