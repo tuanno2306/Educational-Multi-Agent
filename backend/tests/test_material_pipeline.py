@@ -19,6 +19,7 @@ from app.assessment_results import select_question_materials
 from app.routers import assessment
 from app.main import app
 from app.storage import SupabaseStorageService
+from tests.auth_helpers import signed_in
 
 
 class MaterialPipelineTests(unittest.TestCase):
@@ -177,7 +178,8 @@ class MaterialPipelineTests(unittest.TestCase):
 
     def test_material_upload_creates_only_a_temporary_job(self):
         with patch("app.routers.materials.inspect_upload", return_value={"filename": "test.pdf", "kind": "pdf", "page_count": 1}), \
-             patch.object(material_jobs, "start", return_value="test-job") as start:
+             patch.object(material_jobs, "start", return_value="test-job") as start, \
+             signed_in(app):
             response = TestClient(app).post("/api/material-jobs", data={"title": "Test", "doc_type": "reference", "grade_level": "5", "library": "reference_exams"}, files={"file": ("test.pdf", b"fake PDF", "application/pdf")})
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json()["id"], "test-job")

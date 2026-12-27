@@ -17,6 +17,7 @@ from app import practice_reviews
 from app.agents import gemini
 from app.assessment_results import INCORRECT_QUESTION_MATERIALS_FILE, load_incorrect_question_materials, save_result
 from app.routers import generator, practice_review
+from tests.auth_helpers import signed_in
 
 
 def generator_input():
@@ -104,7 +105,8 @@ class GeneratorTests(unittest.TestCase):
              patch.object(generator, "get_settings", return_value=settings), \
              patch.object(generator, "retrieve_reference_exams_batch", side_effect=lambda queries, **_: [[] for _ in queries]), \
              patch.object(gemini, "_reserve_request"), \
-             patch.object(httpx, "AsyncClient", side_effect=lambda **_: model_client(transport=httpx.MockTransport(handler))):
+             patch.object(httpx, "AsyncClient", side_effect=lambda **_: model_client(transport=httpx.MockTransport(handler))), \
+             signed_in(app):
             client = TestClient(app)
             response = client.post("/api/practice-reviews", json=body)
             self.assertEqual(response.status_code, 200, response.text)
@@ -197,7 +199,8 @@ class GeneratorTests(unittest.TestCase):
         settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test/v1", assessment_model="gemini-3.5-flash-lite", generator_concurrency=2)
         with patch.object(generator, "get_settings", return_value=settings), \
              patch.object(generator, "retrieve_reference_exams_batch") as lookup, \
-             patch.object(generator.httpx, "AsyncClient", return_value=model_client):
+             patch.object(generator.httpx, "AsyncClient", return_value=model_client), \
+             signed_in(app):
             if lookup_error:
                 lookup.side_effect = HTTPException(503, "Kho đề không khả dụng")
             else:
@@ -339,7 +342,7 @@ class GeneratorTests(unittest.TestCase):
             if invalid == "too_many": body["practice_config"]["written"] = 100
             if invalid == "mismatch": body["generation_plan"]["written"] = []
             if invalid == "unknown_question": body["generation_plan"]["written"][0]["target_question_ids"] = ["q99"]
-            with self.subTest(invalid=invalid), patch.object(generator, "get_settings") as settings:
+            with self.subTest(invalid=invalid), patch.object(generator, "get_settings") as settings, signed_in(app):
                 response = TestClient(app).post("/api/generator/run", json=body)
             self.assertEqual(response.status_code, 422, response.text)
             settings.assert_not_called()
@@ -351,7 +354,7 @@ class GeneratorTests(unittest.TestCase):
             else:
                 body["practice_config"] = {kind: 0 for kind in body["practice_config"]}
                 body["generation_plan"] = {kind: [] for kind in body["generation_plan"]}
-            with patch.object(generator, "get_settings") as settings:
+            with patch.object(generator, "get_settings") as settings, signed_in(app):
                 response = TestClient(app).post("/api/generator/run", json=body)
             self.assertEqual(response.status_code, 200, response.text)
             settings.assert_not_called()

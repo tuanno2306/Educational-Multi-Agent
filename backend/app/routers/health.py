@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.auth import require_admin
 from app.config import get_settings
 from app.db import check_db_health
 from app.embeddings import embedding_health
@@ -13,7 +14,7 @@ def liveness():
     return {"status": "alive"}
 
 
-@router.get("/health")
+@router.get("/health", dependencies=[Depends(require_admin)])
 def health_check():
     settings = get_settings()
     db_ok, db_msg = check_db_health()
