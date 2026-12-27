@@ -42,6 +42,43 @@ export interface StudentProfile {
   last_updated_source: string;
   updated_at: string;
   abilities: AbilityItem[];
+  username?: string | null;
+  account_active?: boolean | null;
+}
+
+export interface AdminUserItem {
+  id: string;
+  username: string;
+  full_name: string;
+  role: Role;
+  is_active: boolean;
+  must_change_password: boolean;
+  created_at: string;
+  student_id: string | null;
+  classroom_name: string | null;
+  classroom_count: number | null;
+}
+
+export interface AdminUserListResponse {
+  items: AdminUserItem[];
+  total: number;
+}
+
+export interface AdminUserWithPassword {
+  user: AdminUserItem;
+  temporary_password: string;
+}
+
+export interface StudentAccountCredential {
+  student_id: string;
+  full_name: string;
+  username: string;
+  temporary_password: string;
+}
+
+export interface BulkStudentAccountsResult {
+  created: StudentAccountCredential[];
+  skipped: number;
 }
 
 export interface Classroom {

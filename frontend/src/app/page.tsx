@@ -1,16 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  KeyRound,
   Plus,
   RefreshCw,
   Save,
+  UserCheck,
   UserPlus,
   X,
 } from "lucide-react";
 import { AbilityRadarChart } from "@/components/AbilityRadarChart";
+import {
+  TemporaryPasswords,
+  type TemporaryPasswordEntry,
+} from "@/components/TemporaryPasswords";
 import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
 import type {
   Classroom,
@@ -46,6 +52,19 @@ export default function ClassroomsPage() {
   const [newStudentCode, setNewStudentCode] = useState("");
   const [newStudentNote, setNewStudentNote] = useState("");
 
+  // Student accounts
+  const [issuingAccounts, setIssuingAccounts] = useState(false);
+  const [confirmResetStudent, setConfirmResetStudent] = useState<StudentProfile | null>(null);
+  const [resettingStudent, setResettingStudent] = useState(false);
+  const [resetStudentError, setResetStudentError] = useState("");
+  const [tempPasswords, setTempPasswords] = useState<{
+    title: string;
+    subtitle?: string;
+    entries: TemporaryPasswordEntry[];
+  } | null>(null);
+  const selectedClassIdRef = useRef(selectedClassId);
+  selectedClassIdRef.current = selectedClassId;
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
@@ -71,6 +90,7 @@ export default function ClassroomsPage() {
     if (!classId) return;
     try {
       const res = await api.listClassroomStudents(classId);
+      if (selectedClassIdRef.current !== classId) return;
       setStudents(res.items);
       if (res.items.length > 0) {
         setSelectedProfileId((prev) =>
@@ -82,6 +102,7 @@ export default function ClassroomsPage() {
         setSelectedProfileId(null);
       }
     } catch (e) {
+      if (selectedClassIdRef.current !== classId) return;
       setError(e instanceof Error ? e.message : "Không thể tải danh sách học sinh");
     }
   }, []);
@@ -198,6 +219,77 @@ export default function ClassroomsPage() {
     }
   };
 
+  const handleIssueStudentAccounts = async () => {
+    if (!activeClass || issuingAccounts) return;
+    const targetClass = {
+      id: activeClass.id,
+      name: activeClass.name,
+      grade_level: activeClass.grade_level,
+    };
+    setIssuingAccounts(true);
+    setError(null);
+    try {
+      const res = await api.createClassroomStudentAccounts(targetClass.id);
+      if (res.created.length > 0) {
+        setTempPasswords({
+          title: `Đã cấp ${res.created.length} tài khoản học sinh`,
+          subtitle: `${targetClass.name} (Lớp ${targetClass.grade_level})`,
+          entries: res.created.map((item) => ({
+            full_name: item.full_name,
+            username: item.username,
+            temporary_password: item.temporary_password,
+          })),
+        });
+        if (selectedClassIdRef.current === targetClass.id) {
+          void loadStudents(targetClass.id);
+        }
+      } else {
+        notify(
+          res.skipped > 0
+            ? `Cả ${res.skipped} học sinh trong lớp đều đã có tài khoản.`
+            : "Lớp chưa có học sinh nào để cấp tài khoản."
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể cấp tài khoản học sinh");
+    } finally {
+      setIssuingAccounts(false);
+    }
+  };
+
+  const handleConfirmResetStudentPassword = async () => {
+    if (!confirmResetStudent || resettingStudent) return;
+    const targetStudentId = confirmResetStudent.student_id;
+    const targetSubtitle = confirmResetStudent.classroom_name
+      ? `${confirmResetStudent.classroom_name} (Lớp ${confirmResetStudent.grade_level})`
+      : activeClass
+      ? `${activeClass.name} (Lớp ${activeClass.grade_level})`
+      : undefined;
+    setResettingStudent(true);
+    setResetStudentError("");
+    try {
+      const res = await api.resetStudentPassword(targetStudentId);
+      setConfirmResetStudent(null);
+      setTempPasswords({
+        title: "Đã đặt lại mật khẩu học sinh",
+        subtitle: targetSubtitle,
+        entries: [
+          {
+            full_name: res.full_name,
+            username: res.username,
+            temporary_password: res.temporary_password,
+          },
+        ],
+      });
+    } catch (err) {
+      setResetStudentError(
+        err instanceof Error ? err.message : "Không thể đặt lại mật khẩu học sinh"
+      );
+    } finally {
+      setResettingStudent(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
       {/* Header */}
@@ -241,6 +333,16 @@ export default function ClassroomsPage() {
           >
             <UserPlus className="h-4 w-4" />
             Thêm HS
+          </button>
+
+          <button
+            type="button"
+            onClick={handleIssueStudentAccounts}
+            disabled={!activeClass || issuingAccounts}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 transition"
+          >
+            <UserCheck className="h-4 w-4" />
+            {issuingAccounts ? "Đang cấp tài khoản..." : "Cấp tài khoản học sinh"}
           </button>
 
           <Link
@@ -372,7 +474,20 @@ export default function ClassroomsPage() {
                               </span>
                             )}
                           </div>
-
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                            {st.username ? (
+                              <>
+                                <span className="font-mono text-slate-500">@{st.username}</span>
+                                {st.account_active === false && (
+                                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                                    Đã khóa
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-slate-400">Chưa có tài khoản</span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -461,7 +576,7 @@ export default function ClassroomsPage() {
                   )}
                 </div>
 
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Link
                     href={`/students/${selectedStudent.student_profile_id}`}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 transition"
@@ -469,6 +584,26 @@ export default function ClassroomsPage() {
                     Xem hồ sơ
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
+                  {selectedStudent.username ? (
+                    <>
+                      <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-600">
+                        @{selectedStudent.username}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetStudentError("");
+                          setConfirmResetStudent(selectedStudent);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Đặt lại mật khẩu
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-slate-400">Chưa có tài khoản đăng nhập</span>
+                  )}
                 </div>
 
                 {/* Radar Chart */}
@@ -677,33 +812,138 @@ export default function ClassroomsPage() {
           </form>
         </Modal>
       )}
+
+      {/* Modal: Xác nhận đặt lại mật khẩu học sinh */}
+      {confirmResetStudent && (
+        <Modal
+          title="Xác nhận đặt lại mật khẩu học sinh"
+          busy={resettingStudent}
+          onClose={() => setConfirmResetStudent(null)}
+        >
+          <div className="space-y-4">
+            {resetStudentError && (
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              >
+                {resetStudentError}
+              </p>
+            )}
+            <p className="text-sm text-slate-700">
+              Tạo mật khẩu tạm mới cho học sinh <strong>{confirmResetStudent.full_name}</strong> (
+              <span className="font-mono">@{confirmResetStudent.username}</span>)? Phiên đăng nhập
+              cũ của học sinh sẽ bị đăng xuất ngay.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={resettingStudent}
+                onClick={() => setConfirmResetStudent(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={resettingStudent}
+                onClick={handleConfirmResetStudentPassword}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {resettingStudent ? "Đang tạo..." : "Đặt lại mật khẩu"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Hộp thoại mật khẩu tạm (chỉ hiện một lần) */}
+      {tempPasswords && (
+        <TemporaryPasswords
+          title={tempPasswords.title}
+          subtitle={tempPasswords.subtitle}
+          entries={tempPasswords.entries}
+          onClose={() => setTempPasswords(null)}
+        />
+      )}
     </div>
   );
 }
 
 function Modal({
   title,
+  busy = false,
   onClose,
   children,
 }: {
   title: string;
+  busy?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const titleId = useId();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const frame = window.requestAnimationFrame(() => {
+      const box = boxRef.current;
+      if (!box) return;
+      const target =
+        box.querySelector<HTMLElement>(
+          "input:not([disabled]), select:not([disabled]), textarea:not([disabled])"
+        ) ??
+        box.querySelector<HTMLElement>("[data-dialog-body] button:not([disabled])") ??
+        box;
+      target.focus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      previousFocus?.focus?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[1px]"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        ref={boxRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl outline-none"
+      >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+          <h3 id={titleId} className="text-sm font-semibold text-slate-900">
+            {title}
+          </h3>
           <button
             type="button"
+            disabled={busy}
+            aria-label="Đóng"
             onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-40"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div data-dialog-body className="p-5">{children}</div>
       </div>
     </div>
   );

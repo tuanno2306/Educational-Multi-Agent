@@ -1,7 +1,11 @@
 import type {
+  AdminUserItem,
+  AdminUserListResponse,
+  AdminUserWithPassword,
   AssessmentHistoryItem,
   AssessmentRunResult,
   AuthUser,
+  BulkStudentAccountsResult,
   Classroom,
   DifferentiationBand,
   DocumentItem,
@@ -11,6 +15,8 @@ import type {
   HealthStatus,
   PracticeReview,
   PracticeReviewHistoryItem,
+  Role,
+  StudentAccountCredential,
   StudentProfile,
 } from "./types";
 
@@ -134,6 +140,46 @@ export const api = {
 
   listClassroomStudents: (classroomId: string) =>
     apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`),
+
+  createClassroomStudentAccounts: (classroomId: string) =>
+    apiFetch<BulkStudentAccountsResult>(`/api/classrooms/${classroomId}/student-accounts`, {
+      method: "POST",
+    }),
+
+  resetStudentPassword: (studentId: string) =>
+    apiFetch<StudentAccountCredential>(`/api/students/${studentId}/reset-password`, {
+      method: "POST",
+    }),
+
+  listAdminUsers: (
+    params?: { role?: Role | ""; q?: string; limit?: number; offset?: number },
+    signal?: AbortSignal
+  ) => {
+    const query = new URLSearchParams();
+    if (params?.role) query.set("role", params.role);
+    if (params?.q) query.set("q", params.q);
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.offset !== undefined) query.set("offset", String(params.offset));
+    const qs = query.toString();
+    return apiFetch<AdminUserListResponse>(`/api/admin/users${qs ? `?${qs}` : ""}`, { signal });
+  },
+
+  createAdminUser: (body: { username: string; full_name: string; role: "teacher" | "admin" }) =>
+    apiFetch<AdminUserWithPassword>("/api/admin/users", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  updateAdminUser: (userId: string, body: { full_name?: string; is_active?: boolean }) =>
+    apiFetch<AdminUserItem>(`/api/admin/users/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  resetAdminUserPassword: (userId: string) =>
+    apiFetch<AdminUserWithPassword>(`/api/admin/users/${userId}/reset-password`, {
+      method: "POST",
+    }),
 
   getProfile: (profileId: string, signal?: AbortSignal) =>
     apiFetch<StudentProfile>(`/api/profiles/${profileId}`, { signal }),
