@@ -7,8 +7,9 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.access import require_classroom
 from app.agents.assessment_baseline import (
     ANSWER_READER_MAX_TOKENS, ANSWER_READER_THINKING_LEVEL, ASSESSMENT_MAX_TOKENS,
     ASSESSMENT_READ_TIMEOUT_SECONDS, ASSESSMENT_THINKING_LEVEL, RECOMMENDATION_THINKING_LEVEL, AnswerReaderError,
@@ -18,6 +19,7 @@ from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.gemini import model_error_detail
 from app.agents.practice import PracticeConfig
 from app.assessment_results import AssessmentMaterials, save_result, select_question_materials, save_processing_report
+from app.auth import User, require_staff
 from app.observability import bind_log_context, event, log_step, timed
 from app.processing_timings import collect_timings, processing_step, profile_step
 from app.config import get_settings
@@ -116,10 +118,27 @@ def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UU
 
 
 
+def _check_classroom_access(form, user: User) -> None:
+    raw_config = form.get("config")
+    if not raw_config:
+        raise HTTPException(400, "Thiếu cấu hình đánh giá.")
+    try:
+        config = json.loads(str(raw_config))
+        if not isinstance(config, dict) or "classroom_id" not in config:
+            raise ValueError("Thiếu classroom_id")
+        classroom_id = UUID(str(config["classroom_id"]))
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(400, "Cấu hình lớp học không hợp lệ.") from exc
+
+    with get_conn() as conn, conn.cursor() as cur:
+        require_classroom(cur, user, classroom_id)
+
+
 @router.post("/run")
-async def run_assessment(request: Request):
+async def run_assessment(request: Request, user: User = Depends(require_staff)):
     with log_step("assessment.upload.receive"):
         form = await request.form()
+    await asyncio.to_thread(_check_classroom_access, form, user)
     cancelled = threading.Event()
     task = asyncio.create_task(_run_assessment(form, cancelled))
     try:

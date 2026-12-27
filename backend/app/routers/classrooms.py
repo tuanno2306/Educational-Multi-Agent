@@ -1,12 +1,17 @@
+import logging
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from psycopg import errors
 from psycopg.types.json import Jsonb
 
+from app.access import require_classroom, require_profile
+from app.auth import User, require_staff
 from app.db import get_conn
 from app.schemas import ClassroomCreate, StudentCreate, TeacherProfileUpdate
 
 router = APIRouter(prefix="/api", tags=["classrooms"])
+logger = logging.getLogger("eduagent")
 
 
 @router.get("/ability-tree")
@@ -55,31 +60,50 @@ def get_active_ability_tree():
 
 
 @router.get("/classrooms")
-def list_classrooms():
+def list_classrooms(user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
-                   COUNT(s.id) AS student_count
-            FROM public.classrooms c
-            LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
-            GROUP BY c.id
-            ORDER BY c.created_at DESC
-            """
-        )
+        if user.role == "admin":
+            cur.execute(
+                """
+                SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
+                       c.teacher_id, u.full_name AS teacher_name,
+                       COUNT(s.id) AS student_count
+                FROM public.classrooms c
+                LEFT JOIN public.users u ON u.id = c.teacher_id
+                LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+                GROUP BY c.id, u.full_name
+                ORDER BY c.created_at DESC
+                """
+            )
+        else:
+            cur.execute(
+                """
+                SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
+                       c.teacher_id, u.full_name AS teacher_name,
+                       COUNT(s.id) AS student_count
+                FROM public.classrooms c
+                LEFT JOIN public.users u ON u.id = c.teacher_id
+                LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+                WHERE c.teacher_id = %s
+                GROUP BY c.id, u.full_name
+                ORDER BY c.created_at DESC
+                """,
+                (user.id,),
+            )
         return {"items": cur.fetchall()}
 
 
 @router.post("/classrooms", status_code=201)
-def create_classroom(payload: ClassroomCreate):
+def create_classroom(payload: ClassroomCreate, user: User = Depends(require_staff)):
+    teacher_id = user.id if user.role == "teacher" else None
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO public.classrooms (name, grade_level, academic_year)
-            VALUES (%s, %s, %s)
-            RETURNING id, name, grade_level, school_level, academic_year, created_at
+            INSERT INTO public.classrooms (teacher_id, name, grade_level, academic_year)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id, teacher_id, name, grade_level, school_level, academic_year, created_at
             """,
-            (payload.name, payload.grade_level, payload.academic_year),
+            (teacher_id, payload.name, payload.grade_level, payload.academic_year),
         )
         row = cur.fetchone()
         conn.commit()
@@ -87,8 +111,9 @@ def create_classroom(payload: ClassroomCreate):
 
 
 @router.get("/classrooms/{classroom_id}/students")
-def list_classroom_students(classroom_id: UUID):
+def list_classroom_students(classroom_id: UUID, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
+        require_classroom(cur, user, classroom_id)
         cur.execute(
             """
             SELECT *
@@ -102,8 +127,9 @@ def list_classroom_students(classroom_id: UUID):
 
 
 @router.post("/students", status_code=201)
-def create_student(payload: StudentCreate):
+def create_student(payload: StudentCreate, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
+        require_classroom(cur, user, payload.classroom_id)
         cur.execute(
             "SELECT id FROM public.ability_trees WHERE is_active = true ORDER BY created_at DESC LIMIT 1"
         )
@@ -165,27 +191,43 @@ def create_student(payload: StudentCreate):
             created = cur.fetchone()
             conn.commit()
             return created
+        except HTTPException:
+            conn.rollback()
+            raise
+        except errors.UniqueViolation as exc:
+            conn.rollback()
+            if exc.diag.constraint_name == "students_student_code_key":
+                raise HTTPException(status_code=409, detail="Mã học sinh đã tồn tại.") from exc
+            logger.warning("Không thể tạo học sinh (%s)", type(exc).__name__)
+            raise HTTPException(status_code=409, detail="Dữ liệu học sinh bị trùng lặp.") from exc
         except Exception as exc:
             conn.rollback()
-            raise HTTPException(status_code=400, detail=f"Không thể tạo học sinh: {exc}") from exc
+            logger.warning("Không thể tạo học sinh (%s)", type(exc).__name__)
+            raise HTTPException(status_code=400, detail="Không thể tạo học sinh.") from exc
 
 
 @router.get("/profiles/{profile_id}")
-def get_student_profile(profile_id: UUID):
+def get_student_profile(profile_id: UUID, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
+        require_profile(cur, user, profile_id)
         cur.execute(
             "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
             (profile_id,),
         )
         profile = cur.fetchone()
         if not profile:
-            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ học sinh")
+            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ học sinh.")
         return profile
 
 
 @router.patch("/profiles/{profile_id}/teacher-update")
-def teacher_update_profile(profile_id: UUID, payload: TeacherProfileUpdate):
+def teacher_update_profile(
+    profile_id: UUID,
+    payload: TeacherProfileUpdate,
+    user: User = Depends(require_staff),
+):
     with get_conn() as conn, conn.cursor() as cur:
+        require_profile(cur, user, profile_id)
         try:
             cur.execute(
                 """
@@ -208,6 +250,10 @@ def teacher_update_profile(profile_id: UUID, payload: TeacherProfileUpdate):
             updated = cur.fetchone()
             conn.commit()
             return updated
+        except HTTPException:
+            conn.rollback()
+            raise
         except Exception as exc:
             conn.rollback()
-            raise HTTPException(status_code=400, detail=f"Lỗi cập nhật hồ sơ: {exc}") from exc
+            logger.warning("Không thể cập nhật hồ sơ học sinh (%s)", type(exc).__name__)
+            raise HTTPException(status_code=400, detail="Không thể cập nhật hồ sơ học sinh.") from exc

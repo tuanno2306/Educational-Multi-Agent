@@ -617,9 +617,10 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             async def form(self): return {}
             async def is_disconnected(self): return True
 
-        with patch.object(assessment, "_run_assessment", side_effect=run):
+        with patch.object(assessment, "_check_classroom_access"), \
+             patch.object(assessment, "_run_assessment", side_effect=run):
             with self.assertRaises(HTTPException) as error:
-                await assessment.run_assessment(Request())
+                await assessment.run_assessment(Request(), user=SimpleNamespace(id=uuid4(), role="teacher"))
         self.assertEqual(error.exception.status_code, 499)
         self.assertTrue(event.is_set())
 
