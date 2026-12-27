@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # Frontend CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # Phiên đăng nhập
+    session_hours: int = Field(default=168, ge=1, le=720)
+    cookie_secure: bool = False
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
