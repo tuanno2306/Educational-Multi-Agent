@@ -1,16 +1,24 @@
+import asyncio
+from collections.abc import Iterable
 import io
+import logging
+from typing import Any
 import warnings
 
+from fastapi import HTTPException, Response, UploadFile
 import pypdfium2 as pdfium
 # PDFium không an toàn đa luồng; dùng chung khóa của docling để tránh đụng khi chạy song song.
 from docling.utils.locks import pypdfium2_lock
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader, PdfWriter
 
-from app.multimodal import MAX_PDF_PAGES
+from app.multimodal import MAX_PDF_PAGES, inspect_upload
+
+logger = logging.getLogger("eduagent")
 
 MAX_UPLOAD_FILES = MAX_PDF_PAGES
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+UPLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_IMAGE_EDGE = 2200
 JPEG_QUALITY = 85
@@ -153,7 +161,7 @@ def _append_pdf_pages(
     return page_count
 
 
-def _verify_pdf_pages(data: bytes, expected_pages: int) -> None:
+def verify_pdf_pages(data: bytes, expected_pages: int, *, error_message: str = _MERGE_ERROR) -> None:
     try:
         with pypdfium2_lock:
             pdf = pdfium.PdfDocument(data)
@@ -162,9 +170,154 @@ def _verify_pdf_pages(data: bytes, expected_pages: int) -> None:
             finally:
                 pdf.close()
     except Exception as exc:
-        raise ValueError(_MERGE_ERROR) from exc
+        raise ValueError(error_message) from exc
     if actual_pages != expected_pages:
-        raise ValueError(_MERGE_ERROR)
+        raise ValueError(error_message)
+
+
+_verify_pdf_pages = verify_pdf_pages
+
+
+def validate_pdf_document(data: bytes, label: str) -> int:
+    """Kiểm tra tệp PDF (đề hoặc đáp án): ≤ 50 MB, ≤ 20 trang, không mật khẩu, mở được bằng pdfium."""
+    if not data:
+        raise ValueError(f"Tệp {label} bị rỗng.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"Tệp {label} vượt quá giới hạn 50 MB.")
+    if not _is_pdf_bytes(data):
+        raise ValueError(f"Tệp {label} không phải PDF hợp lệ.")
+
+    try:
+        info = inspect_upload(data, "document.pdf")
+    except ValueError as exc:
+        if "mật khẩu" in str(exc).lower():
+            raise ValueError(f"Tệp {label} là PDF có mật khẩu, chưa được hỗ trợ.") from exc
+        raise ValueError(f"Tệp {label} là PDF bị hỏng hoặc không đọc được.") from exc
+    except Exception as exc:
+        raise ValueError(f"Tệp {label} là PDF bị hỏng hoặc không đọc được.") from exc
+
+    page_count = int(info.get("page_count") or 0)
+    if page_count <= 0:
+        raise ValueError(f"Tệp {label} là PDF trống, không có trang nào.")
+    if page_count > MAX_PDF_PAGES:
+        raise ValueError(f"Tệp {label} vượt quá giới hạn {MAX_PDF_PAGES} trang.")
+
+    verify_pdf_pages(
+        data,
+        page_count,
+        error_message=f"Tệp {label} là PDF bị hỏng hoặc không đọc được.",
+    )
+    return page_count
+
+
+async def close_uploads(files: Iterable[UploadFile | None]) -> None:
+    for upload in files:
+        if upload is not None:
+            await upload.close()
+
+
+async def read_upload_limited(
+    upload: UploadFile,
+    *,
+    label: str,
+    max_bytes: int | None = None,
+) -> bytes:
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        while True:
+            remaining = limit - total
+            chunk = await upload.read(min(UPLOAD_CHUNK_BYTES, remaining + 1))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > limit:
+                raise HTTPException(413, f"Tệp {label} vượt quá giới hạn 50 MB.")
+            chunks.append(chunk)
+    finally:
+        await upload.close()
+    if total == 0:
+        raise HTTPException(400, f"Tệp {label} bị rỗng.")
+    return b"".join(chunks)
+
+
+async def read_uploads_limited(files: list[UploadFile]) -> list[tuple[str, bytes]]:
+    max_files = MAX_UPLOAD_FILES
+    max_bytes = MAX_UPLOAD_BYTES
+    try:
+        if not files:
+            raise HTTPException(400, "Hãy chọn ít nhất một ảnh hoặc tệp PDF để nộp bài.")
+        if len(files) > max_files:
+            raise HTTPException(400, f"Chỉ được tải lên tối đa {max_files} tệp.")
+        items: list[tuple[str, bytes]] = []
+        total_bytes = 0
+        for index, upload in enumerate(files, start=1):
+            chunks: list[bytes] = []
+            file_size = 0
+            while True:
+                remaining = max_bytes - total_bytes
+                chunk = await upload.read(min(UPLOAD_CHUNK_BYTES, remaining + 1))
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(413, "Tổng dung lượng các tệp vượt quá 50 MB.")
+                file_size += len(chunk)
+                chunks.append(chunk)
+            if file_size == 0:
+                raise HTTPException(400, f"Tệp thứ {index} bị rỗng.")
+            items.append((upload.filename or f"tep-{index}", b"".join(chunks)))
+        return items
+    finally:
+        await close_uploads(files)
+
+
+def pdf_response(data: bytes) -> Response:
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+def fetch_pdf_response(
+    storage: Any,
+    file_key: str | None,
+    *,
+    not_found_detail: str = "Không tìm thấy tệp bài nộp.",
+    read_error_detail: str = "Không thể đọc tệp bài nộp.",
+) -> Response:
+    if not (file_key and str(file_key).strip()):
+        raise HTTPException(404, not_found_detail)
+    try:
+        data, _ = storage.get_object_bytes(str(file_key).strip())
+    except FileNotFoundError as exc:
+        raise HTTPException(404, not_found_detail) from exc
+    except Exception as exc:
+        raise HTTPException(503, read_error_detail) from exc
+    return pdf_response(data)
+
+
+def delete_storage_keys(storage: Any, keys: Iterable[str | None], *, context: str) -> None:
+    cleaned = list(dict.fromkeys(str(k).strip() for k in keys if k and str(k).strip()))
+    if not cleaned:
+        return
+    try:
+        storage.delete_objects(cleaned)
+    except Exception:
+        logger.warning("Không thể xóa tệp (%s)", context, exc_info=True)
+
+
+async def delete_storage_keys_async(storage: Any, keys: Iterable[str | None], *, context: str) -> None:
+    cleaned = list(dict.fromkeys(str(k).strip() for k in keys if k and str(k).strip()))
+    if not cleaned:
+        return
+    await asyncio.to_thread(delete_storage_keys, storage, cleaned, context=context)
 
 
 def build_submission_pdf(files: list[tuple[str, bytes]]) -> bytes:

@@ -20,7 +20,6 @@ logger = logging.getLogger("eduagent")
 _EDITABLE_STATUSES = frozenset({"assigned", "in_progress"})
 _MC_CHOICES = frozenset({"A", "B", "C", "D"})
 _MAX_ANSWER_LEN = 5000
-_UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
 class StudentAnswersPayload(BaseModel):
@@ -217,6 +216,7 @@ def get_student_submission(
                    a.title,
                    a.instructions,
                    a.due_at,
+                   (a.exam_key IS NOT NULL AND btrim(a.exam_key) <> '') AS has_exam_file,
                    sub.status,
                    sub.mode,
                    (sub.file_key IS NOT NULL AND btrim(sub.file_key) <> '') AS has_file,
@@ -249,6 +249,7 @@ def get_student_submission(
         "title": row["title"],
         "instructions": row["instructions"],
         "due_at": row["due_at"],
+        "has_exam_file": bool(row["has_exam_file"]),
         "status": _student_status(row["status"]),
         "mode": row["mode"],
         "has_file": bool(row["has_file"]),
@@ -287,7 +288,7 @@ def save_student_answers(
         if row is None:
             raise HTTPException(404, "Không tìm thấy bài tập.")
         if row["kind"] != "practice":
-            raise HTTPException(409, "Bài kiểm tra này chưa hỗ trợ làm trực tuyến.")
+            raise HTTPException(409, "Bài kiểm tra chỉ nhận nộp bài giấy.")
         if row["status"] not in _EDITABLE_STATUSES:
             raise HTTPException(409, "Bài đã nộp, không thể sửa.")
 
@@ -354,7 +355,7 @@ def submit_student_answers(
         if row is None:
             raise HTTPException(404, "Không tìm thấy bài tập.")
         if row["kind"] != "practice":
-            raise HTTPException(409, "Bài kiểm tra này chưa hỗ trợ làm trực tuyến.")
+            raise HTTPException(409, "Bài kiểm tra chỉ nhận nộp bài giấy.")
         if row["status"] not in _EDITABLE_STATUSES:
             raise HTTPException(409, "Bài đã nộp, không thể sửa.")
 
@@ -423,38 +424,6 @@ def _check_paper_submittable(submission_id: UUID, student_id: UUID) -> dict[str,
     return row
 
 
-async def _read_uploaded_files(files: list[UploadFile]) -> list[tuple[str, bytes]]:
-    max_files = paper_upload.MAX_UPLOAD_FILES
-    max_bytes = paper_upload.MAX_UPLOAD_BYTES
-    try:
-        if not files:
-            raise HTTPException(400, "Hãy chọn ít nhất một ảnh hoặc tệp PDF để nộp bài.")
-        if len(files) > max_files:
-            raise HTTPException(400, f"Chỉ được tải lên tối đa {max_files} tệp.")
-        items: list[tuple[str, bytes]] = []
-        total_bytes = 0
-        for index, upload in enumerate(files, start=1):
-            chunks: list[bytes] = []
-            file_size = 0
-            while True:
-                remaining = max_bytes - total_bytes
-                chunk = await upload.read(min(_UPLOAD_CHUNK_BYTES, remaining + 1))
-                if not chunk:
-                    break
-                total_bytes += len(chunk)
-                if total_bytes > max_bytes:
-                    raise HTTPException(413, "Tổng dung lượng các tệp vượt quá 50 MB.")
-                file_size += len(chunk)
-                chunks.append(chunk)
-            if file_size == 0:
-                raise HTTPException(400, f"Tệp thứ {index} bị rỗng.")
-            items.append((upload.filename or f"tep-{index}", b"".join(chunks)))
-        return items
-    finally:
-        for upload in files:
-            await upload.close()
-
-
 def _commit_paper_submission(
     submission_id: UUID,
     student_id: UUID,
@@ -489,13 +458,6 @@ def _commit_paper_submission(
         return updated, True
 
 
-async def _cleanup_uploaded_file(file_key: str) -> None:
-    try:
-        await asyncio.to_thread(storage_service.delete_objects, [file_key])
-    except Exception:
-        logger.warning("Không thể xóa tệp bài nộp dư thừa %s", file_key, exc_info=True)
-
-
 @router.post("/submissions/{submission_id}/paper")
 async def submit_student_paper(
     submission_id: UUID,
@@ -505,18 +467,16 @@ async def submit_student_paper(
 ):
     response.headers["Cache-Control"] = "no-store"
     if user.student_id is None:
-        for upload in files:
-            await upload.close()
+        await paper_upload.close_uploads(files)
         raise HTTPException(404, "Không tìm thấy bài tập.")
 
     try:
         row = await asyncio.to_thread(_check_paper_submittable, submission_id, user.student_id)
     except BaseException:
-        for upload in files:
-            await upload.close()
+        await paper_upload.close_uploads(files)
         raise
 
-    uploaded_items = await _read_uploaded_files(files)
+    uploaded_items = await paper_upload.read_uploads_limited(files)
     try:
         pdf_bytes = await asyncio.to_thread(paper_upload.build_submission_pdf, uploaded_items)
     except ValueError as exc:
@@ -542,11 +502,15 @@ async def submit_student_paper(
             file_key,
         )
     except Exception:
-        await _cleanup_uploaded_file(file_key)
+        await paper_upload.delete_storage_keys_async(
+            storage_service, [file_key], context=f"submission {submission_id}"
+        )
         raise
 
     if updated is None:
-        await _cleanup_uploaded_file(file_key)
+        await paper_upload.delete_storage_keys_async(
+            storage_service, [file_key], context=f"submission {submission_id}"
+        )
         if not exists:
             raise HTTPException(404, "Không tìm thấy bài tập.")
         raise HTTPException(409, "Bài đã nộp, không thể sửa.")
@@ -586,22 +550,36 @@ def get_student_submission_file(
         )
         row = cur.fetchone()
 
-    if row is None or not (row["file_key"] and str(row["file_key"]).strip()):
+    if row is None:
         raise HTTPException(404, "Không tìm thấy tệp bài nộp.")
+    return paper_upload.fetch_pdf_response(storage_service, row["file_key"])
 
-    try:
-        data, _ = storage_service.get_object_bytes(row["file_key"])
-    except FileNotFoundError as exc:
-        raise HTTPException(404, "Không tìm thấy tệp bài nộp.") from exc
-    except Exception as exc:
-        raise HTTPException(503, "Không thể đọc tệp bài nộp.") from exc
 
-    return Response(
-        content=data,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-        },
+@router.get("/submissions/{submission_id}/exam")
+def get_student_submission_exam(
+    submission_id: UUID,
+    user: User = Depends(require_student),
+):
+    if user.student_id is None:
+        raise HTTPException(404, "Không tìm thấy bài tập.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT a.exam_key
+            FROM public.submissions sub
+            JOIN public.assignments a ON a.id = sub.assignment_id
+            WHERE sub.id = %s AND sub.student_id = %s
+            """,
+            (submission_id, user.student_id),
+        )
+        row = cur.fetchone()
+
+    if row is None:
+        raise HTTPException(404, "Không tìm thấy tệp đề kiểm tra.")
+    return paper_upload.fetch_pdf_response(
+        storage_service,
+        row["exam_key"],
+        not_found_detail="Không tìm thấy tệp đề kiểm tra.",
+        read_error_detail="Không thể đọc tệp đề kiểm tra.",
     )

@@ -377,6 +377,7 @@ class StudentApiTests(DatabaseTestCase):
                 "title",
                 "instructions",
                 "due_at",
+                "has_exam_file",
                 "status",
                 "mode",
                 "has_file",
@@ -386,6 +387,7 @@ class StudentApiTests(DatabaseTestCase):
                 "questions",
             },
         )
+        self.assertFalse(body["has_exam_file"])
         self.assertEqual(body["status"], "submitted")
         self.assertEqual(body["mode"], "online")
         self.assertTrue(body["has_file"])

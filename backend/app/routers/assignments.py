@@ -1,18 +1,21 @@
+import asyncio
 import copy
+import json
 import logging
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError
 
-from app import grading_worker
+from app import grading_worker, paper_upload
 from app.access import require_assignment, require_classroom, require_profile, require_submission
 from app.auth import User, require_staff
+from app.config import get_settings
 from app.db import get_conn
 from app.papers import option_fields, paper_questions, text_field
 from app.school_year import VN_TZ
@@ -33,6 +36,17 @@ class AssignPracticeRequest(BaseModel):
     title: str | None = None
     instructions: str | None = None
     due_at: datetime | None = None
+
+
+class AssignExamConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    classroom_id: UUID
+    title: StrictStr
+    instructions: StrictStr | None = None
+    due_at: datetime | None = None
+    student_ids: list[UUID] | None = None
+    document_ids: list[UUID] | None = None
 
 
 class QuestionReview(BaseModel):
@@ -127,6 +141,7 @@ def _serialize_assignment_detail(
     assignment: dict[str, Any],
     submissions: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    exam_key = assignment.get("exam_key")
     answer_key_key = assignment.get("answer_key_key")
     return {
         "id": assignment["id"],
@@ -139,6 +154,7 @@ def _serialize_assignment_detail(
         "review_id": assignment["review_id"],
         "version_id": assignment["version_id"],
         "paper": assignment["paper"],
+        "has_exam_file": bool(exam_key and str(exam_key).strip()),
         "has_answer_key": bool(answer_key_key and str(answer_key_key).strip()),
         "created_at": assignment["created_at"],
         "submissions": [_serialize_submission(row) for row in submissions],
@@ -245,6 +261,279 @@ def assign_practice(
     return _serialize_assignment_detail(assignment, [submission_row])
 
 
+def _parse_exam_config(raw: str) -> tuple[AssignExamConfig, str, str | None, datetime | None, list[UUID] | None, list[UUID]]:
+    try:
+        loaded = json.loads(raw)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(400, "Cấu hình giao đề không phải JSON hợp lệ.") from exc
+    if not isinstance(loaded, dict):
+        raise HTTPException(400, "Cấu hình giao đề phải là đối tượng JSON.")
+    try:
+        parsed = AssignExamConfig.model_validate(loaded)
+    except ValidationError as exc:
+        has_extra = any(err.get("type") == "extra_forbidden" for err in exc.errors())
+        detail = (
+            "Cấu hình giao đề chứa trường không hợp lệ."
+            if has_extra
+            else "Cấu hình giao đề không hợp lệ."
+        )
+        raise HTTPException(400, detail) from exc
+
+    title = _clean_title(parsed.title)
+    instructions = _clean_instructions(parsed.instructions)
+    due_at = _validate_due_at(parsed.due_at)
+    student_ids: list[UUID] | None = None
+    if parsed.student_ids is not None:
+        if len(parsed.student_ids) == 0:
+            raise HTTPException(400, "Hãy chọn ít nhất một học sinh.")
+        student_ids = list(dict.fromkeys(parsed.student_ids))
+    doc_ids = list(dict.fromkeys(parsed.document_ids or []))
+    return parsed, title, instructions, due_at, student_ids, doc_ids
+
+
+def _validate_exam_targets(
+    user: User,
+    classroom_id: UUID,
+    requested_student_ids: list[UUID] | None,
+    doc_ids: list[UUID],
+) -> dict[str, Any]:
+    with get_conn() as conn, conn.cursor() as cur:
+        classroom = require_classroom(cur, user, classroom_id)
+        if requested_student_ids is None:
+            cur.execute(
+                """
+                SELECT id
+                FROM public.students
+                WHERE classroom_id = %s AND is_active = true
+                LIMIT 1
+                """,
+                (classroom_id,),
+            )
+            if cur.fetchone() is None:
+                raise HTTPException(409, "Lớp chưa có học sinh đang theo học để giao đề.")
+        else:
+            cur.execute(
+                """
+                SELECT id, is_active
+                FROM public.students
+                WHERE classroom_id = %s AND id = ANY(%s)
+                """,
+                (classroom_id, requested_student_ids),
+            )
+            found = cur.fetchall()
+            if len(found) != len(requested_student_ids):
+                raise HTTPException(400, "Có học sinh không thuộc lớp đã chọn hoặc không tồn tại.")
+            if any(not row["is_active"] for row in found):
+                raise HTTPException(400, "Có học sinh đã nghỉ học, không thể giao đề.")
+
+        if doc_ids:
+            cur.execute(
+                """
+                SELECT id
+                FROM public.documents
+                WHERE id = ANY(%s)
+                  AND COALESCE(metadata->>'library', 'materials') = 'materials'
+                """,
+                (doc_ids,),
+            )
+            if len(cur.fetchall()) != len(doc_ids):
+                raise HTTPException(400, "Có học liệu không tồn tại hoặc không thuộc kho học liệu.")
+            settings = get_settings()
+            cur.execute(
+                """
+                SELECT document_id
+                FROM public.document_indexes
+                WHERE document_id = ANY(%s)
+                  AND status = 'ready'
+                  AND collection_name = %s
+                  AND embedding_model = %s
+                """,
+                (doc_ids, settings.qdrant_materials_collection, settings.embedding_model),
+            )
+            if len(cur.fetchall()) != len(doc_ids):
+                raise HTTPException(
+                    400,
+                    "Có học liệu chưa lập chỉ mục xong. Hãy lập chỉ mục trước khi giao đề.",
+                )
+    return classroom
+
+
+def _insert_exam_assignment(
+    assignment_id: UUID,
+    user: User,
+    classroom_id: UUID,
+    title: str,
+    instructions: str | None,
+    due_at: datetime | None,
+    exam_key: str,
+    answer_key_key: str | None,
+    doc_ids: list[UUID],
+    requested_student_ids: list[UUID] | None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    with get_conn() as conn, conn.cursor() as cur:
+        classroom = require_classroom(cur, user, classroom_id)
+        if requested_student_ids is None:
+            cur.execute(
+                """
+                SELECT id, full_name
+                FROM public.students
+                WHERE classroom_id = %s AND is_active = true
+                ORDER BY full_name ASC, id ASC
+                FOR SHARE
+                """,
+                (classroom_id,),
+            )
+            students = cur.fetchall()
+            if not students:
+                raise HTTPException(409, "Lớp chưa có học sinh đang theo học để giao đề.")
+        else:
+            cur.execute(
+                """
+                SELECT id, full_name, is_active
+                FROM public.students
+                WHERE classroom_id = %s AND id = ANY(%s)
+                ORDER BY full_name ASC, id ASC
+                FOR SHARE
+                """,
+                (classroom_id, requested_student_ids),
+            )
+            students = cur.fetchall()
+            if len(students) != len(requested_student_ids):
+                raise HTTPException(400, "Có học sinh không thuộc lớp đã chọn hoặc không tồn tại.")
+            if any(not row["is_active"] for row in students):
+                raise HTTPException(400, "Có học sinh đã nghỉ học, không thể giao đề.")
+
+        cur.execute(
+            """
+            INSERT INTO public.assignments
+              (id, classroom_id, created_by, kind, title, instructions, due_at,
+               exam_key, answer_key_key, document_ids)
+            VALUES (%s, %s, %s, 'exam', %s, %s, %s, %s, %s, %s)
+            RETURNING id, classroom_id, created_by, kind, title, instructions,
+                      due_at, review_id, version_id, paper, exam_key, answer_key_key, created_at
+            """,
+            (
+                assignment_id,
+                classroom_id,
+                user.id,
+                title,
+                instructions,
+                due_at,
+                exam_key,
+                answer_key_key,
+                doc_ids,
+            ),
+        )
+        assignment = cur.fetchone()
+        assignment["classroom_name"] = classroom["name"]
+
+        submissions: list[dict[str, Any]] = []
+        for student in students:
+            cur.execute(
+                """
+                INSERT INTO public.submissions (assignment_id, student_id)
+                VALUES (%s, %s)
+                RETURNING id, student_id, status, mode, submitted_at, score
+                """,
+                (assignment["id"], student["id"]),
+            )
+            sub = cur.fetchone()
+            submissions.append({
+                **sub,
+                "full_name": student["full_name"],
+                "is_late": False,
+                "has_file": False,
+            })
+        conn.commit()
+    return assignment, submissions
+
+
+@router.post("/exam", status_code=201)
+async def assign_exam(
+    config: str = Form(...),
+    exam: UploadFile = File(...),
+    answer_key: UploadFile | None = File(default=None),
+    user: User = Depends(require_staff),
+):
+    try:
+        parsed, title, instructions, due_at, student_ids, doc_ids = _parse_exam_config(config)
+        classroom = await asyncio.to_thread(
+            _validate_exam_targets,
+            user,
+            parsed.classroom_id,
+            student_ids,
+            doc_ids,
+        )
+    except BaseException:
+        await paper_upload.close_uploads((exam, answer_key))
+        raise
+
+    try:
+        exam_bytes = await paper_upload.read_upload_limited(exam, label="đề")
+    except BaseException:
+        await paper_upload.close_uploads((answer_key,))
+        raise
+
+    answer_key_bytes: bytes | None = None
+    if answer_key is not None:
+        answer_key_bytes = await paper_upload.read_upload_limited(answer_key, label="đáp án")
+
+    try:
+        await asyncio.to_thread(paper_upload.validate_pdf_document, exam_bytes, "đề")
+        if answer_key_bytes is not None:
+            await asyncio.to_thread(paper_upload.validate_pdf_document, answer_key_bytes, "đáp án")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    assignment_id = uuid4()
+    exam_key = f"assignments/{assignment_id}/exam.pdf"
+    answer_key_key = f"assignments/{assignment_id}/answer-key.pdf" if answer_key_bytes is not None else None
+    uploaded_keys: list[str] = []
+
+    try:
+        await asyncio.to_thread(
+            storage_service.put_object_bytes, exam_key, exam_bytes, "application/pdf"
+        )
+        uploaded_keys.append(exam_key)
+        if answer_key_key is not None and answer_key_bytes is not None:
+            await asyncio.to_thread(
+                storage_service.put_object_bytes,
+                answer_key_key,
+                answer_key_bytes,
+                "application/pdf",
+            )
+            uploaded_keys.append(answer_key_key)
+    except Exception as exc:
+        await paper_upload.delete_storage_keys_async(
+            storage_service, uploaded_keys, context=f"exam upload {assignment_id}"
+        )
+        logger.exception("Không thể lưu tệp đề kiểm tra %s", assignment_id)
+        raise HTTPException(503, "Không thể lưu tệp đề kiểm tra. Vui lòng thử lại.") from exc
+
+    try:
+        assignment, submissions = await asyncio.to_thread(
+            _insert_exam_assignment,
+            assignment_id,
+            user,
+            classroom["id"],
+            title,
+            instructions,
+            due_at,
+            exam_key,
+            answer_key_key,
+            doc_ids,
+            student_ids,
+        )
+    # Không bắt CancelledError: lúc đó luồng database có thể vẫn ghi xong, xóa tệp sẽ làm bài giao mất đề.
+    except Exception:
+        await paper_upload.delete_storage_keys_async(
+            storage_service, uploaded_keys, context=f"exam insert {assignment_id}"
+        )
+        raise
+
+    return _serialize_assignment_detail(assignment, submissions)
+
+
 @router.get("")
 def list_assignments(
     classroom_id: UUID | None = None,
@@ -274,6 +563,8 @@ def list_assignments(
                    c.name AS classroom_name,
                    a.due_at,
                    a.created_at,
+                   (a.exam_key IS NOT NULL AND btrim(a.exam_key) <> '') AS has_exam_file,
+                   (a.answer_key_key IS NOT NULL AND btrim(a.answer_key_key) <> '') AS has_answer_key,
                    COUNT(sub.id)::int AS total_submissions,
                    jsonb_build_object(
                      'assigned', COUNT(*) FILTER (WHERE sub.status = 'assigned')::int,
@@ -338,7 +629,7 @@ def delete_assignment(
     user: User = Depends(require_staff),
 ):
     with get_conn() as conn, conn.cursor() as cur:
-        require_assignment(cur, user, assignment_id)
+        assignment = require_assignment(cur, user, assignment_id)
         cur.execute(
             """
             SELECT id, status, file_key
@@ -357,11 +648,11 @@ def delete_assignment(
                 "Đã có học sinh nộp bài nên không thể thu hồi.",
             )
 
-        file_keys = list(dict.fromkeys(
-            str(row["file_key"]).strip()
-            for row in submissions
-            if row.get("file_key") and str(row["file_key"]).strip()
-        ))
+        file_keys = [
+            assignment.get("exam_key"),
+            assignment.get("answer_key_key"),
+            *(row.get("file_key") for row in submissions),
+        ]
         cur.execute(
             "DELETE FROM public.assignments WHERE id = %s RETURNING id",
             (assignment_id,),
@@ -370,15 +661,7 @@ def delete_assignment(
             conn.rollback()
             raise HTTPException(404, "Không tìm thấy bài giao.")
         conn.commit()
-    if file_keys:
-        try:
-            storage_service.delete_objects(file_keys)
-        except Exception:
-            logger.warning(
-                "Không thể xóa tệp bài nộp sau khi xóa bài giao %s",
-                assignment_id,
-                exc_info=True,
-            )
+    paper_upload.delete_storage_keys(storage_service, file_keys, context=f"assignment {assignment_id}")
     return Response(status_code=204)
 
 
@@ -432,27 +715,7 @@ def get_submission(submission_id: UUID, user: User = Depends(require_staff)):
 def get_submission_file(submission_id: UUID, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
         row = require_submission(cur, user, submission_id)
-
-    file_key = row.get("file_key")
-    if not (file_key and str(file_key).strip()):
-        raise HTTPException(404, "Không tìm thấy tệp bài nộp.")
-
-    try:
-        data, _ = storage_service.get_object_bytes(file_key)
-    except FileNotFoundError as exc:
-        raise HTTPException(404, "Không tìm thấy tệp bài nộp.") from exc
-    except Exception as exc:
-        raise HTTPException(503, "Không thể đọc tệp bài nộp.") from exc
-
-    return Response(
-        content=data,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, no-store",
-        },
-    )
+    return paper_upload.fetch_pdf_response(storage_service, row.get("file_key"))
 
 
 @router.patch("/submissions/{submission_id}")
@@ -570,6 +833,30 @@ def regrade_submission(submission_id: UUID, user: User = Depends(require_staff))
 _NOT_GRADED_REASONS = {
     "submitted": "Đang chờ chấm.", "grading": "Đang chấm.", "failed": "Chấm bị lỗi. Hãy mở bài để chấm lại.",
 }
+
+
+@router.get("/{assignment_id}/exam")
+def get_assignment_exam(assignment_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        assignment = require_assignment(cur, user, assignment_id)
+    return paper_upload.fetch_pdf_response(
+        storage_service,
+        assignment.get("exam_key"),
+        not_found_detail="Không tìm thấy tệp đề kiểm tra.",
+        read_error_detail="Không thể đọc tệp đề kiểm tra.",
+    )
+
+
+@router.get("/{assignment_id}/answer-key")
+def get_assignment_answer_key(assignment_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        assignment = require_assignment(cur, user, assignment_id)
+    return paper_upload.fetch_pdf_response(
+        storage_service,
+        assignment.get("answer_key_key"),
+        not_found_detail="Không tìm thấy tệp đáp án.",
+        read_error_detail="Không thể đọc tệp đáp án.",
+    )
 
 
 @router.post("/{assignment_id}/publish")
