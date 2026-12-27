@@ -9,7 +9,7 @@ from app.auth import require_admin, require_staff, require_student
 from app.config import get_settings
 from app.db import close_pool, init_pool
 from app.observability import RequestTimingMiddleware, configure_logging, event, log_step
-from app.routers import admin, assessment, assignments, auth, classrooms, generator, health, history, materials, practice_review, student, vectors
+from app.routers import admin, assessment, assignments, auth, classrooms, generator, health, history, materials, overview, practice_review, student, vectors
 
 
 @asynccontextmanager
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(classrooms.router, dependencies=[Depends(require_staff)])
+    app.include_router(overview.router, dependencies=[Depends(require_staff)])
     app.include_router(materials.router, dependencies=[Depends(require_staff)])
     app.include_router(assessment.router, dependencies=[Depends(require_staff)])
     app.include_router(generator.router, dependencies=[Depends(require_staff)])
