@@ -413,20 +413,14 @@ support mô tả giàn giáo hoặc gợi ý cần có, chuỗi rỗng nếu kh�
 """
 
 
-@timed("assessment.grade_and_plan.total")
-async def run_baseline(client, settings, *, test_id, student_id, questions, profile, teacher_feedback,
-                       materials, exam, readback, debug=None, warnings=None, practice_config: PracticeConfig | None = None,
-                       use_answer_key=False):
-    """Grade without ability profiles; one shared subagent recommends and plans."""
-    warnings = warnings if warnings is not None else []
-    started = time.monotonic()
+async def grade_questions(client, settings, *, questions, profile, teacher_feedback, materials, exam, readback,
+                          question_debug, use_answer_key=False, warnings) -> list[dict]:
     by_id = {question["id"]: question for question in questions}
-    question_debug = [{"question_id": question["id"]} for question in questions]
-    recommendation_debug = {}
+    if question_debug is None:
+        question_debug = [{"question_id": question["id"]} for question in questions]
+    elif not question_debug:
+        question_debug.extend({"question_id": question["id"]} for question in questions)
     grading_instruction = ASSESSMENT_WITH_ANSWER_KEY_INSTRUCTION if use_answer_key else ASSESSMENT_INSTRUCTION
-    if debug is not None:
-        debug["question_assessments"] = question_debug
-        debug["recommendation_agent"] = recommendation_debug
 
     async def grade(item):
         with bind_log_context(question_id=item[0]["id"]):
@@ -479,7 +473,12 @@ async def run_baseline(client, settings, *, test_id, student_id, questions, prof
     warnings.extend(log["error"] for log in question_debug if log.get("error"))
     if not outputs:
         raise AssessmentOutputError("Agent chấm chưa hoàn tất câu nào. Bản đọc bài đã được lưu.")
+    return outputs
 
+
+async def recommend_and_plan(client, settings, *, questions, outputs, profile, teacher_feedback,
+                             practice_config: PracticeConfig | None, warnings, debug) -> tuple[list, dict | None]:
+    recommendation_debug = debug if debug is not None else {}
     grouped = []
     plan = GenerationPlan().model_dump() if practice_config is not None else None
     incorrect_ids = [row["question_id"] for row in outputs if row["performance"]["correctness"] == "incorrect"]
@@ -512,10 +511,36 @@ async def run_baseline(client, settings, *, test_id, student_id, questions, prof
         recommendation_debug["error"] = type(exc).__name__
         plan = None
         warnings.append("Chưa hoàn tất tổng hợp đề xuất/kế hoạch bài luyện. Kết quả chấm từng câu đã được giữ lại.")
+    return grouped, plan
+
+
+@timed("assessment.grade_and_plan.total")
+async def run_baseline(client, settings, *, test_id, student_id, questions, profile, teacher_feedback,
+                       materials, exam, readback, debug=None, warnings=None, practice_config: PracticeConfig | None = None,
+                       use_answer_key=False):
+    """Grade without ability profiles; one shared subagent recommends and plans."""
+    warnings = warnings if warnings is not None else []
+    started = time.monotonic()
+    question_debug = []
+    recommendation_debug = {}
+    if debug is not None:
+        debug["question_assessments"] = question_debug
+        debug["recommendation_agent"] = recommendation_debug
+
+    outputs = await grade_questions(
+        client, settings, questions=questions, profile=profile, teacher_feedback=teacher_feedback,
+        materials=materials, exam=exam, readback=readback, question_debug=question_debug,
+        use_answer_key=use_answer_key, warnings=warnings,
+    )
+    grouped, plan = await recommend_and_plan(
+        client, settings, questions=questions, outputs=outputs, profile=profile,
+        teacher_feedback=teacher_feedback, practice_config=practice_config,
+        warnings=warnings, debug=recommendation_debug,
+    )
 
     result = validate_assessment({
         "test_id": test_id, "student_id": student_id, "questions": outputs, "recommendations": grouped,
-    }, test_id, student_id, list(by_id), readback=readback)
+    }, test_id, student_id, list(dict.fromkeys(question["id"] for question in questions)), readback=readback)
     usage = {
         "questions": [{"question_id": log["question_id"], "usage": log.get("usage"),
                        "latency_seconds": log.get("latency_seconds"), "error": log.get("error")} for log in question_debug],
