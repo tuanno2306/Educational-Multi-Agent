@@ -1,4 +1,4 @@
-"""Hàng chờ chấm bài nộp (bài online và bài giấy của đề luyện), dùng chính bảng submissions làm hàng chờ.
+"""Hàng chờ chấm bài nộp (bài online, bài giấy đề luyện và đề kiểm tra), dùng chính bảng submissions làm hàng chờ.
 
 Chạy trong tiến trình backend, mỗi lần một bài vì Gemini giới hạn số lượt theo phút.
 Giả định chỉ có MỘT tiến trình backend: `recover` coi mọi bài đang chấm lúc khởi động là bị bỏ dở.
@@ -14,13 +14,23 @@ from psycopg.types.json import Jsonb
 import pypdfium2 as pdfium
 
 from app.agents.assessment_baseline import AnswerReaderError
+from app.agents.exam_reader import read_exam
 from app.agents.submission_grader import GradingOutputError
 from app.ai_usage import track_ai
 from app.config import get_settings
 from app.db import get_conn
 from app.observability import bind_log_context, event, log_step
 from app.storage import storage_service
-from app.submission_grading import PaperFileError, grade_online, grade_paper_practice, suggest_score
+from app.submission_grading import (
+    ANSWER_KEY_PDF_ERROR,
+    EXAM_PDF_ERROR,
+    PaperFileError,
+    grade_online,
+    grade_paper_exam,
+    grade_paper_practice,
+    pdf_parts,
+    suggest_score,
+)
 
 MAX_ATTEMPTS = 3
 IDLE_SECONDS = 5.0
@@ -31,6 +41,8 @@ GEMINI_TIMEOUT = httpx.Timeout(connect=30, read=600, write=60, pool=30)
 BUSY_MESSAGE = "Dịch vụ AI đang quá tải hoặc không phản hồi. Hãy bấm Chấm lại sau ít phút."
 OUTPUT_MESSAGE = "AI chưa trả được kết quả chấm hợp lệ. Hãy bấm Chấm lại."
 MISSING_FILE_MESSAGE = "Không tìm thấy tệp bài làm. Hãy kiểm tra lại với học sinh."
+MISSING_EXAM_MESSAGE = "Không tìm thấy tệp đề kiểm tra. Hãy kiểm tra lại bài giao."
+MISSING_ANSWER_KEY_MESSAGE = "Không tìm thấy tệp đáp án. Hãy kiểm tra lại bài giao."
 STORAGE_MESSAGE = "Không thể đọc tệp bài làm lúc này. Hãy bấm Chấm lại sau ít phút."
 PDF_ERROR_MESSAGE = "Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh."
 INTERRUPTED_MESSAGE = "Việc chấm bị gián đoạn nhiều lần. Hãy bấm Chấm lại."
@@ -39,6 +51,10 @@ UNEXPECTED_MESSAGE = "Không chấm được bài này do lỗi hệ thống. H�
 
 class _StorageReadError(RuntimeError):
     """Lỗi tạm thời khi đọc tệp từ kho lưu trữ."""
+
+
+class _MissingFileError(FileNotFoundError):
+    """Thiếu tệp trong kho lưu trữ với thông báo tiếng Việt an toàn."""
 
 _loop: asyncio.AbstractEventLoop | None = None
 _wake: asyncio.Event | None = None
@@ -76,20 +92,52 @@ def claim_next(conn: Any) -> dict[str, Any] | None:
                     s.mode = 'online'
                     OR (
                       s.mode = 'paper'
-                      AND a2.kind = 'practice'
                       AND s.file_key IS NOT NULL
                       AND btrim(s.file_key) <> ''
+                      AND (
+                        a2.kind = 'practice'
+                        OR (
+                          a2.kind = 'exam'
+                          AND a2.exam_key IS NOT NULL
+                          AND btrim(a2.exam_key) <> ''
+                        )
+                      )
                     )
                   )
                 ORDER BY s.submitted_at, s.id
                 LIMIT 1
                 FOR UPDATE OF s SKIP LOCKED
               )
-            RETURNING sub.id, sub.attempts, sub.mode, sub.answers, sub.file_key,
-                      a.kind, a.created_by, a.paper, c.grade_level
+            RETURNING sub.id, sub.assignment_id, sub.attempts, sub.mode, sub.answers, sub.file_key,
+                      a.kind, a.created_by, a.paper, a.exam_key, a.answer_key_key, a.parsed_questions,
+                      c.grade_level
             """
         )
         return cur.fetchone()
+
+
+def save_parsed_questions(conn: Any, assignment_id: Any, questions: list[dict[str, Any]]) -> Any:
+    """Lưu danh sách câu hỏi đề kiểm tra nếu chưa có; nếu lượt khác đã lưu thì trả lại bản đã lưu."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE public.assignments
+            SET parsed_questions = %s
+            WHERE id = %s
+              AND (parsed_questions IS NULL OR parsed_questions = '[]'::jsonb)
+            RETURNING parsed_questions
+            """,
+            (Jsonb(questions), assignment_id),
+        )
+        row = cur.fetchone()
+        if row is not None:
+            return row["parsed_questions"]
+        cur.execute(
+            "SELECT parsed_questions FROM public.assignments WHERE id = %s",
+            (assignment_id,),
+        )
+        existing = cur.fetchone()
+        return existing["parsed_questions"] if existing is not None else questions
 
 
 def recover(conn: Any) -> int:
@@ -182,25 +230,29 @@ async def _wait(seconds: float, *signals: asyncio.Event) -> None:
             waiter.cancel()
 
 
-async def _load_paper_file(file_key: str) -> bytes:
+async def _load_file(file_key: str, *, missing_message: str = MISSING_FILE_MESSAGE) -> bytes:
     try:
         data, _ = await asyncio.to_thread(storage_service.get_object_bytes, file_key)
         return data
-    except FileNotFoundError:
-        raise
+    except FileNotFoundError as exc:
+        raise _MissingFileError(missing_message) from exc
     except Exception as exc:
-        raise _StorageReadError("Không thể đọc tệp bài làm.") from exc
+        raise _StorageReadError("Không thể đọc tệp từ kho lưu trữ.") from exc
 
 
 def _failure(exc: Exception) -> tuple[bool, str]:
     """(có nên thử lại, thông báo cho giáo viên không kèm chi tiết nội bộ)."""
     if isinstance(exc, (GradingOutputError, AnswerReaderError)):
         return True, OUTPUT_MESSAGE
+    if isinstance(exc, _MissingFileError):
+        return False, str(exc)
     if isinstance(exc, FileNotFoundError):
         return False, MISSING_FILE_MESSAGE
     if isinstance(exc, _StorageReadError):
         return True, STORAGE_MESSAGE
-    if isinstance(exc, (PaperFileError, pdfium.PdfiumError)):
+    if isinstance(exc, PaperFileError):
+        return False, str(exc) or PDF_ERROR_MESSAGE
+    if isinstance(exc, pdfium.PdfiumError):
         return False, PDF_ERROR_MESSAGE
     if isinstance(exc, httpx.HTTPStatusError):
         temporary = exc.response.status_code == 429 or exc.response.status_code >= 500
@@ -210,18 +262,44 @@ def _failure(exc: Exception) -> tuple[bool, str]:
     return False, UNEXPECTED_MESSAGE
 
 
+async def _grade_exam_submission(job: dict[str, Any], settings, client: httpx.AsyncClient) -> dict[str, Any]:
+    exam_bytes = await _load_file(job["exam_key"], missing_message=MISSING_EXAM_MESSAGE)
+    parsed = job.get("parsed_questions")
+    answer_key_key = (job.get("answer_key_key") or "").strip() if isinstance(job.get("answer_key_key"), str) else ""
+    answer_key_bytes: bytes | None = None
+    if not parsed and answer_key_key:
+        answer_key_bytes = await _load_file(answer_key_key, missing_message=MISSING_ANSWER_KEY_MESSAGE)
+    pdf_bytes = await _load_file(job["file_key"], missing_message=MISSING_FILE_MESSAGE)
+
+    exam_parts = await pdf_parts(exam_bytes, "de-kiem-tra.pdf", "Đề kiểm tra", error_message=EXAM_PDF_ERROR)
+    if not parsed:
+        answer_key_parts = (
+            await pdf_parts(answer_key_bytes, "dap-an.pdf", "Đáp án giáo viên", error_message=ANSWER_KEY_PDF_ERROR)
+            if answer_key_bytes is not None
+            else None
+        )
+        read_questions = await read_exam(client, settings, exam=exam_parts, answer_key=answer_key_parts)
+        parsed = await _save(save_parsed_questions, job["assignment_id"], read_questions)
+
+    assignment = {"parsed_questions": parsed, "grade_level": job["grade_level"]}
+    return await grade_paper_exam(assignment, pdf_bytes, exam_bytes, settings, client, exam_parts=exam_parts)
+
+
 async def _grade(job: dict[str, Any], client: httpx.AsyncClient) -> float:
     """Chấm một bài đã nhận. Trả số giây nên nghỉ trước bài tiếp theo."""
     submission_id, attempts = job["id"], job["attempts"]
     try:
         try:
-            with log_step("grading.submission", attempt=attempts, mode=job.get("mode")), track_ai(job["created_by"], "grading"):
-                if job.get("mode") == "paper":
-                    pdf_bytes = await _load_paper_file(job["file_key"])
+            with log_step("grading.submission", attempt=attempts, mode=job.get("mode"), kind=job.get("kind")), track_ai(job["created_by"], "grading"):
+                settings = get_settings()
+                if job.get("mode") == "paper" and job.get("kind") == "exam":
+                    result = await _grade_exam_submission(job, settings, client)
+                elif job.get("mode") == "paper":
+                    pdf_bytes = await _load_file(job["file_key"], missing_message=MISSING_FILE_MESSAGE)
                     assignment = {"paper": job["paper"], "grade_level": job["grade_level"]}
-                    result = await grade_paper_practice(assignment, pdf_bytes, get_settings(), client)
+                    result = await grade_paper_practice(assignment, pdf_bytes, settings, client)
                 else:
-                    result = await grade_online(job, job, get_settings(), client)
+                    result = await grade_online(job, job, settings, client)
         except Exception as exc:
             temporary, message = _failure(exc)
             if temporary and attempts < MAX_ATTEMPTS:

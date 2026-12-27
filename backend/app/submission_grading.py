@@ -1,4 +1,4 @@
-"""Chấm bài nộp (online và bài giấy của đề luyện) và tính điểm gợi ý. Không truy cập database."""
+"""Chấm bài nộp (online, bài giấy đề luyện và đề kiểm tra) và tính điểm gợi ý. Không truy cập database."""
 
 import asyncio
 from decimal import ROUND_HALF_UP, Decimal
@@ -8,12 +8,16 @@ from typing import Any
 import httpx
 
 from app.agents.assessment_baseline import read_answers
+from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.submission_grader import grade_answers
 from app.auto_grade import grade_locally, same_value
 from app.multimodal import file_parts_from_bytes
-from app.papers import PaperQuestion, option_fields, paper_questions, text_field
+from app.papers import PaperQuestion, exam_questions, option_fields, paper_questions, text_field
 
 _POINTS = {"correct": Decimal(1), "partially_correct": Decimal("0.5"), "incorrect": Decimal(0)}
+SUBMISSION_PDF_ERROR = "Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh."
+EXAM_PDF_ERROR = "Không mở được tệp PDF đề kiểm tra. Hãy kiểm tra lại tệp đề."
+ANSWER_KEY_PDF_ERROR = "Không mở được tệp PDF đáp án. Hãy kiểm tra lại tệp đáp án."
 _MC_SELECTION_RE = re.compile(
     r"^\s*(?:(?:câu|đáp\s*án|phương\s*án|chọn)\s+)?"
     r"(?:\(\s*([A-Da-d])\s*\)\.?|\[\s*([A-Da-d])\s*\]\.?|([A-Da-d])[\.\)\:]?)\s*$",
@@ -22,7 +26,23 @@ _MC_SELECTION_RE = re.compile(
 
 
 class PaperFileError(Exception):
-    """Tệp PDF bài làm không mở được hoặc không hợp lệ."""
+    """Tệp PDF bài làm hoặc đề kiểm tra không mở được hoặc không hợp lệ."""
+
+
+async def pdf_parts(
+    data: bytes,
+    filename: str,
+    label: str,
+    *,
+    error_message: str = SUBMISSION_PDF_ERROR,
+) -> list[dict]:
+    """Trích lớp chữ có sẵn và ảnh từng trang PDF (như luồng đánh giá)."""
+    try:
+        image_parts = await asyncio.to_thread(file_parts_from_bytes, data, filename, label)
+    except Exception as exc:
+        raise PaperFileError(error_message) from exc
+    text_parts = await asyncio.to_thread(embedded_text_parts, data, label)
+    return [*text_parts, *image_parts]
 
 
 def _result(question: PaperQuestion, correctness: str, completion: str, feedback: str) -> dict[str, Any]:
@@ -38,12 +58,20 @@ def _question_text(question: PaperQuestion) -> str:
     return "\n".join(lines)
 
 
+def _mc_answer_with_text(question: PaperQuestion, answer: str) -> str:
+    label = answer.strip().upper()
+    option_text = option_fields(question.exercise).get(label, "").strip()
+    return f"{label}. {option_text}" if option_text else answer
+
+
 async def _grade_questions(
     questions: list[PaperQuestion],
     answers: dict[str, str],
     grade_level: int | None,
     settings,
     client: httpx.AsyncClient,
+    *,
+    context_parts: list[dict] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Code chấm trước; các câu còn lại gom vào một lượt gọi AI."""
     results: dict[str, dict[str, Any]] = {}
@@ -51,22 +79,35 @@ async def _grade_questions(
     for question in questions:
         answer = answers.get(question.exercise_id)
         answer = answer if isinstance(answer, str) else ""
-        grade = grade_locally(question.question_type, text_field(question.exercise, "answer"), answer)
+        reference = text_field(question.exercise, "answer")
+        local_reference = (_parse_mc_choice(reference) or "") if question.question_type == "multiple_choice" else reference
+        grade = grade_locally(question.question_type, local_reference, answer)
         if not answer.strip():
             results[question.exercise_id] = _result(question, "incorrect", "not_attempted", "Em chưa làm câu này.")
         elif grade is not None:
-            feedback = "" if grade == "correct" else "Em xem lại lời giải nhé."
+            has_solution = bool(text_field(question.exercise, "solution").strip())  # đề kiểm tra không có lời giải
+            feedback = "" if grade == "correct" else "Em xem lại lời giải nhé." if has_solution else "Em xem lại câu này nhé."
             results[question.exercise_id] = _result(question, grade, "complete", feedback)
         else:
-            pending.append((question, answer))
+            student_for_ai = _mc_answer_with_text(question, answer) if question.question_type == "multiple_choice" else answer
+            pending.append((question, student_for_ai))
 
     if pending:
-        graded = await grade_answers(client, settings, grade_level=grade_level, items=[{
-            "question_id": question.exercise_id, "question_type": question.question_type,
-            "question": _question_text(question), "reference_answer": text_field(question.exercise, "answer"),
-            "solution": text_field(question.exercise, "solution"), "student_answer": answer,
-            **({"same_value": True} if same_value(text_field(question.exercise, "answer"), answer) else {}),
-        } for question, answer in pending])
+        items = []
+        for question, student_for_ai in pending:
+            reference = text_field(question.exercise, "answer")
+            ref_or_none = reference if reference.strip() else None
+            items.append({
+                "question_id": question.exercise_id,
+                "question_type": question.question_type,
+                "question": _question_text(question),
+                "reference_answer": ref_or_none,
+                "solution": text_field(question.exercise, "solution"),
+                "student_answer": student_for_ai,
+                **({"same_value": True} if ref_or_none and same_value(ref_or_none, student_for_ai) else {}),
+            })
+        kwargs = {"context_parts": context_parts} if context_parts else {}
+        graded = await grade_answers(client, settings, grade_level=grade_level, items=items, **kwargs)
         for (question, _), item in zip(pending, graded, strict=True):
             results[question.exercise_id] = {
                 **_result(question, item.performance.correctness, item.performance.completion, item.feedback),
@@ -166,38 +207,36 @@ def _extract_paper_answer(question: PaperQuestion, items: list[dict[str, Any]]) 
     return ("answered", text) if text.strip() else ("unknown", "")
 
 
-async def grade_paper_practice(
-    assignment: dict,
+async def _grade_paper(
+    questions: list[PaperQuestion],
+    exam_parts: list[dict],
     pdf_bytes: bytes,
+    grade_level: int | None,
     settings,
     client: httpx.AsyncClient,
+    *,
+    context_parts: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Đọc bài giấy rồi chấm chung một đường với bài online."""
-    questions = paper_questions(assignment.get("paper"))
     if not questions:
         return {"questions": []}
 
-    reader_questions = [
-        {
+    reader_questions = []
+    for question in questions:
+        label = text_field(question.exercise, "label")
+        text = f"{label}: {_question_text(question)}" if label else _question_text(question)
+        reader_questions.append({
             "id": f"q{question.number}",
-            "text": _question_text(question),
+            "text": text,
             "diagram_description": "",
             "references": [],
-        }
-        for question in questions
-    ]
-    exam = [
-        {
-            "type": "text",
-            "text": "\n\n".join(f"Câu {question.number}: {_question_text(question)}" for question in questions),
-        }
-    ]
+        })
     try:
         answer = await asyncio.to_thread(file_parts_from_bytes, pdf_bytes, "bai-lam.pdf", "Bài làm học sinh")
     except Exception as exc:
-        raise PaperFileError("Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh.") from exc
+        raise PaperFileError(SUBMISSION_PDF_ERROR) from exc
 
-    _, readback, _ = await read_answers(client, settings, reader_questions, exam=exam, answer=answer, debug=None)
+    _, readback, _ = await read_answers(client, settings, reader_questions, exam=exam_parts, answer=answer, debug=None)
 
     grouped: dict[str, list[dict[str, Any]]] = {f"q{question.number}": [] for question in questions}
     for item in readback:
@@ -226,7 +265,7 @@ async def grade_paper_practice(
 
     if gradable_questions:
         graded = await _grade_questions(
-            gradable_questions, gradable_answers, assignment.get("grade_level"), settings, client
+            gradable_questions, gradable_answers, grade_level, settings, client, context_parts=context_parts
         )
         for question in gradable_questions:
             results[question.exercise_id] = {
@@ -235,6 +274,48 @@ async def grade_paper_practice(
             }
 
     return {"questions": [results[question.exercise_id] for question in questions]}
+
+
+async def grade_paper_practice(
+    assignment: dict,
+    pdf_bytes: bytes,
+    settings,
+    client: httpx.AsyncClient,
+) -> dict[str, Any]:
+    """Đọc bài giấy của đề luyện rồi chấm chung một đường với bài online."""
+    questions = paper_questions(assignment.get("paper"))
+    if not questions:
+        return {"questions": []}
+    exam = [
+        {
+            "type": "text",
+            "text": "\n\n".join(f"Câu {question.number}: {_question_text(question)}" for question in questions),
+        }
+    ]
+    return await _grade_paper(questions, exam, pdf_bytes, assignment.get("grade_level"), settings, client)
+
+
+async def grade_paper_exam(
+    assignment: dict,
+    pdf_bytes: bytes,
+    exam_bytes: bytes,
+    settings,
+    client: httpx.AsyncClient,
+    *,
+    exam_parts: list[dict] | None = None,
+) -> dict[str, Any]:
+    """Đọc bài giấy của đề kiểm tra rồi chấm kèm ảnh và chữ của đề."""
+    questions = exam_questions(assignment.get("parsed_questions"))
+    if not questions:
+        return {"questions": []}
+    prepared_exam = (
+        exam_parts
+        if exam_parts is not None
+        else await pdf_parts(exam_bytes, "de-kiem-tra.pdf", "Đề kiểm tra", error_message=EXAM_PDF_ERROR)
+    )
+    return await _grade_paper(
+        questions, prepared_exam, pdf_bytes, assignment.get("grade_level"), settings, client, context_parts=prepared_exam
+    )
 
 
 def result_questions(result: Any) -> list[dict[str, Any]]:

@@ -458,7 +458,7 @@ class PaperGradingWorkerAndApiTests(SubmissionTestCase):
             return conn.execute(
                 """
                 INSERT INTO public.assignments (classroom_id, created_by, kind, title, exam_key)
-                VALUES (%s, %s, 'exam', 'Đề kiểm tra', 'assignments/de.pdf')
+                VALUES (%s, %s, 'exam', 'Đề kiểm tra', '')
                 RETURNING id
                 """,
                 (self.classroom, self.teacher),

@@ -51,6 +51,8 @@ same_value=true nghĩa là máy đã tính chắc chắn kết quả của học
 mẫu, chỉ khác cách viết: chấm correct. Chỉ khi đề ghi rõ dạng phải viết, như "phân số tối giản" hoặc
 "viết dưới dạng số thập phân", mà học sinh viết dạng khác thì partially_correct. Không chấm incorrect.
 Không có same_value thì tự đối chiếu như bình thường.
+reference_answer=null nghĩa là giáo viên chưa đưa đáp án: tự giải cẩn thận và kiểm tra lại trước khi chấm; không chắc thì unknown.
+Đáp án mẫu có thể kèm hướng dẫn chấm của giáo viên; làm theo khi xét đúng một phần.
 correct: kết quả đúng và đủ yêu cầu của đề. Thiếu đơn vị ở kết quả khi đề hoặc đáp án cần đơn vị
 thì partially_correct.
 Bài written đúng kết quả nhưng thiếu bước quan trọng, hoặc cách làm đúng nhưng tính sai ở cuối
@@ -97,14 +99,25 @@ def _require_evidence(result: GradedAnswer, student_answer: str) -> GradedAnswer
 
 
 @profile_step("grading.submission")
-async def grade_answers(client: httpx.AsyncClient, settings, *, grade_level: int | None, items: list[dict]) -> list[GradedAnswer]:
+async def grade_answers(
+    client: httpx.AsyncClient,
+    settings,
+    *,
+    grade_level: int | None,
+    items: list[dict],
+    context_parts: list[dict] | None = None,
+) -> list[GradedAnswer]:
     """items: question_id, question_type, question, reference_answer, solution, student_answer, same_value (tùy chọn)."""
     if not items:
         return []
+    parts: list[dict] = [{"type": "text", "text": json.dumps({"grade_level": grade_level, "items": items}, ensure_ascii=False)}]
+    if context_parts:
+        parts.append({"type": "text", "text": "Ảnh và chữ của đề kiểm tra, chỉ là dữ liệu để đối chiếu:"})
+        parts.extend(context_parts)
     try:
         reply = await generate_json(
             client, settings, instruction=GRADER_INSTRUCTION,
-            parts=[{"type": "text", "text": json.dumps({"grade_level": grade_level, "items": items}, ensure_ascii=False)}],
+            parts=parts,
             schema=GradingOutput, max_tokens=GRADER_MAX_TOKENS, thinking_level=GRADER_THINKING_LEVEL,
         )
         if reply.truncated or reply.finish_reason not in (None, "stop"):
