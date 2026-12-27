@@ -1,5 +1,7 @@
 import asyncio
+from decimal import Decimal
 import logging
+import math
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -597,3 +599,113 @@ def get_student_submission_exam(
         not_found_detail="Không tìm thấy tệp đề kiểm tra.",
         read_error_detail="Không thể đọc tệp đề kiểm tra.",
     )
+
+
+def _numeric_score(raw: Any) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, Decimal)):
+        return None
+    value = float(raw)
+    return value if math.isfinite(value) else None
+
+
+@router.get("/progress")
+def get_student_progress(
+    response: Response,
+    user: User = Depends(require_student),
+):
+    response.headers["Cache-Control"] = "no-store"
+    if user.student_id is None:
+        raise HTTPException(404, "Không tìm thấy thông tin học sinh.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT sp.id, sp.ability_tree_id
+            FROM public.student_profiles sp
+            WHERE sp.student_id = %s
+            ORDER BY sp.created_at DESC, sp.id
+            LIMIT 1
+            """,
+            (user.student_id,),
+        )
+        profile = cur.fetchone()
+
+        dimensions: list[dict[str, str]] = []
+        ability: list[dict[str, Any]] = []
+        if profile is not None:
+            cur.execute(
+                """
+                SELECT code, name_vi AS name
+                FROM public.ability_dimensions
+                WHERE ability_tree_id = %s
+                ORDER BY display_order, id
+                """,
+                (profile["ability_tree_id"],),
+            )
+            dimensions = [{"code": row["code"], "name": row["name"]} for row in cur.fetchall()]
+            valid_codes = [dim["code"] for dim in dimensions]
+
+            cur.execute(
+                """
+                SELECT sub.created_at, sub.scores
+                FROM (
+                  SELECT id, created_at, scores
+                  FROM public.ability_score_history
+                  WHERE profile_id = %s
+                  ORDER BY created_at DESC, id DESC
+                  LIMIT 200
+                ) sub
+                ORDER BY sub.created_at ASC, sub.id ASC
+                """,
+                (profile["id"],),
+            )
+            for row in cur.fetchall():
+                raw_scores = row["scores"] if isinstance(row["scores"], dict) else {}
+                filtered_scores = {
+                    code: num
+                    for code in valid_codes
+                    if (num := _numeric_score(raw_scores.get(code))) is not None
+                }
+                ability.append({"created_at": row["created_at"], "scores": filtered_scores})
+
+        cur.execute(
+            """
+            SELECT sub.submission_id,
+                   sub.title,
+                   sub.kind,
+                   sub.published_at,
+                   sub.score
+            FROM (
+              SELECT s.id AS submission_id,
+                     a.title,
+                     a.kind,
+                     s.published_at,
+                     s.score
+              FROM public.submissions s
+              JOIN public.assignments a ON a.id = s.assignment_id
+              WHERE s.student_id = %s
+                AND s.status = 'published'
+                AND s.score IS NOT NULL
+              ORDER BY s.published_at DESC, s.id DESC
+              LIMIT 100
+            ) sub
+            ORDER BY sub.published_at ASC, sub.submission_id ASC
+            """,
+            (user.student_id,),
+        )
+        results = [
+            {
+                "submission_id": row["submission_id"],
+                "title": row["title"],
+                "kind": row["kind"],
+                "published_at": row["published_at"],
+                "score": float(row["score"]),
+            }
+            for row in cur.fetchall()
+        ]
+
+    return {
+        "dimensions": dimensions,
+        "ability": ability,
+        "results": results,
+    }

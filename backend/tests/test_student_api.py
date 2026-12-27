@@ -831,3 +831,347 @@ class StudentApiTests(DatabaseTestCase):
         with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
             after_unpub = self.client.get(f"/api/student/submissions/{sub_id}")
         self.assertNotIn("result", after_unpub.json())
+
+    def test_student_progress_exact_keys_secrets_unpublish_and_isolation(self):
+        base = datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc)
+        secret_note = "GHI_CHU_HO_SO_BI_MAT_881"
+        secret_teacher = "THAY_GIAO_BI_MAT_882"
+        secret_prop_summary = "TOM_TAT_DE_XUAT_BI_MAT_883"
+        secret_prop_reason = "LY_DO_DE_XUAT_BI_MAT_884"
+        secret_unpub_title = "BAI_CHUA_CONG_BO_BI_MAT_885"
+        secret_other_title = "BAI_CUA_HOC_SINH_KHAC_886"
+        secret_comment = "NHAN_XET_RIENG_BI_MAT_887"
+
+        with self.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "UPDATE public.users SET full_name = %s WHERE id = %s",
+                (secret_teacher, self.teacher_id),
+            )
+            cur.execute("SELECT id FROM public.ability_trees WHERE is_active = true LIMIT 1")
+            tree_id = cur.fetchone()["id"]
+            cur.execute(
+                "SELECT code, name_vi FROM public.ability_dimensions WHERE ability_tree_id = %s ORDER BY display_order",
+                (tree_id,),
+            )
+            dims = cur.fetchall()
+            dim_codes = [d["code"] for d in dims]
+
+            cur.execute(
+                """
+                INSERT INTO public.student_profiles
+                  (student_id, ability_tree_id, plain_text_profile, current_total_score, differentiation_band)
+                VALUES (%s, %s, %s, 25.00, 'can_ho_tro')
+                RETURNING id
+                """,
+                (self.student1, tree_id, secret_note),
+            )
+            profile1 = cur.fetchone()["id"]
+
+            cur.execute(
+                """
+                INSERT INTO public.student_profiles
+                  (student_id, ability_tree_id, plain_text_profile, current_total_score, differentiation_band)
+                VALUES (%s, %s, 'Hồ sơ HS2', 35.00, 'kha')
+                RETURNING id
+                """,
+                (self.student2, tree_id),
+            )
+            profile2 = cur.fetchone()["id"]
+
+            cur.execute(
+                """
+                INSERT INTO public.ability_score_history
+                  (profile_id, scores, total_score, source, changed_by, created_at)
+                VALUES
+                  (%s, %s::jsonb, 25.00, 'initial', %s, %s),
+                  (%s, %s::jsonb, 26.50, 'teacher', %s, %s),
+                  (%s, %s::jsonb, 35.00, 'initial', %s, %s)
+                """,
+                (
+                    profile1,
+                    Jsonb({dim_codes[0]: 5.0, dim_codes[1]: 5.0, "rogue_dim": 9.5, dim_codes[2]: "bad"}),
+                    self.teacher_id,
+                    base,
+                    profile1,
+                    Jsonb({dim_codes[0]: 6.5, dim_codes[1]: 5.0}),
+                    self.teacher_id,
+                    base + timedelta(days=1),
+                    profile2,
+                    Jsonb({dim_codes[0]: 8.0}),
+                    self.teacher_id,
+                    base,
+                ),
+            )
+            conn.commit()
+
+        _, sub1_old = self._create_assignment_and_submission(
+            student_id=self.student1,
+            kind="practice",
+            title="Bài luyện 1",
+            status="published",
+            mode="online",
+            score=7.5,
+            submitted_at=base,
+            published_at=base + timedelta(hours=1),
+            teacher_comment=secret_comment,
+            result={"questions": []},
+        )
+        _, sub1_new = self._create_assignment_and_submission(
+            student_id=self.student1,
+            kind="exam",
+            title="Kiểm tra giữa kỳ",
+            status="published",
+            mode="paper",
+            file_key="submissions/p1.pdf",
+            score=8.25,
+            submitted_at=base + timedelta(days=2),
+            published_at=base + timedelta(days=2, hours=1),
+            teacher_comment=secret_comment,
+            result={"questions": []},
+        )
+        _, sub1_null_score = self._create_assignment_and_submission(
+            student_id=self.student1,
+            kind="practice",
+            title="Bài công bố không điểm",
+            status="published",
+            mode="online",
+            score=None,
+            submitted_at=base + timedelta(days=3),
+            published_at=base + timedelta(days=3, hours=1),
+            result={"questions": []},
+        )
+        self._create_assignment_and_submission(
+            student_id=self.student1,
+            kind="practice",
+            title=secret_unpub_title,
+            status="graded",
+            mode="online",
+            score=9.0,
+            submitted_at=base + timedelta(days=4),
+            result={"questions": []},
+        )
+        _, sub2_pub = self._create_assignment_and_submission(
+            student_id=self.student2,
+            kind="practice",
+            title=secret_other_title,
+            status="published",
+            mode="online",
+            score=9.5,
+            submitted_at=base + timedelta(days=1),
+            published_at=base + timedelta(days=1, hours=1),
+            result={"questions": []},
+        )
+
+        with self.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO public.ability_proposals
+                  (profile_id, submission_id, status, changes, summary)
+                VALUES (%s, %s, 'pending', %s::jsonb, %s)
+                """,
+                (
+                    profile1,
+                    sub1_new,
+                    Jsonb([{"dimension_code": dim_codes[0], "reason": secret_prop_reason}]),
+                    secret_prop_summary,
+                ),
+            )
+            conn.commit()
+
+        # Phân quyền: chưa đăng nhập 401, giáo viên/admin 403, tài khoản không gắn student_id 404
+        self.assertEqual(self.client.get("/api/student/progress").status_code, 401)
+        with signed_in(self.app, role="teacher", user_id=self.teacher_id):
+            self.assertEqual(self.client.get("/api/student/progress").status_code, 403)
+        with signed_in(self.app, role="admin", user_id=self.admin_id):
+            self.assertEqual(self.client.get("/api/student/progress").status_code, 403)
+        unlinked = auth.User(
+            id=uuid4(), username="hs.unlinked", full_name="HS Lỗi",
+            role="student", student_id=None, must_change_password=False,
+        )
+        self.app.dependency_overrides[auth.authenticated_user] = lambda: unlinked
+        try:
+            self.assertEqual(self.client.get("/api/student/progress").status_code, 404)
+        finally:
+            self.app.dependency_overrides.pop(auth.authenticated_user, None)
+
+        # Học sinh 1: đúng tập khóa mọi tầng, không lộ bí mật, đúng thứ tự cũ -> mới
+        with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            resp = self.client.get("/api/student/progress")
+        self.assertEqual(resp.status_code, 200, resp.text)
+        self.assertEqual(resp.headers.get("cache-control"), "no-store")
+        body = resp.json()
+
+        self.assertEqual(set(body.keys()), {"dimensions", "ability", "results"})
+        self.assertEqual(
+            body["dimensions"],
+            [{"code": d["code"], "name": d["name_vi"]} for d in dims],
+        )
+        for dim in body["dimensions"]:
+            self.assertEqual(set(dim.keys()), {"code", "name"})
+
+        self.assertEqual(len(body["ability"]), 2)
+        for point in body["ability"]:
+            self.assertEqual(set(point.keys()), {"created_at", "scores"})
+            self.assertTrue(set(point["scores"].keys()).issubset(set(dim_codes)))
+            for val in point["scores"].values():
+                self.assertIsInstance(val, (int, float))
+                self.assertNotIsInstance(val, bool)
+        self.assertEqual(body["ability"][0]["scores"], {dim_codes[0]: 5.0, dim_codes[1]: 5.0})
+        self.assertEqual(body["ability"][1]["scores"], {dim_codes[0]: 6.5, dim_codes[1]: 5.0})
+
+        self.assertEqual(len(body["results"]), 2)
+        for item in body["results"]:
+            self.assertEqual(set(item.keys()), {"submission_id", "title", "kind", "published_at", "score"})
+        self.assertEqual(
+            [(r["submission_id"], r["title"], r["kind"], r["score"]) for r in body["results"]],
+            [
+                (str(sub1_old), "Bài luyện 1", "practice", 7.5),
+                (str(sub1_new), "Kiểm tra giữa kỳ", "exam", 8.25),
+            ],
+        )
+
+        for forbidden in (
+            secret_note, secret_teacher, secret_prop_summary, secret_prop_reason,
+            secret_unpub_title, secret_other_title, secret_comment,
+            "can_ho_tro", "kha", "total_score", "differentiation_band",
+            "plain_text_profile", "source", "changed_by", "proposal", "rogue_dim",
+        ):
+            self.assertNotIn(forbidden, resp.text)
+
+        # Gỡ công bố sub1_new -> biến mất khỏi results ngay
+        with self.connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "UPDATE public.submissions SET status = 'graded', published_at = NULL WHERE id = %s",
+                (sub1_new,),
+            )
+            conn.commit()
+        with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            after_unpub = self.client.get("/api/student/progress").json()
+        self.assertEqual([r["submission_id"] for r in after_unpub["results"]], [str(sub1_old)])
+
+        # Học sinh 2 chỉ thấy dữ liệu của chính mình
+        with signed_in(self.app, role="student", user_id=self.student2_user, student_id=self.student2):
+            body2 = self.client.get("/api/student/progress").json()
+        self.assertEqual(len(body2["ability"]), 1)
+        self.assertEqual(body2["ability"][0]["scores"], {dim_codes[0]: 8.0})
+        self.assertEqual([r["submission_id"] for r in body2["results"]], [str(sub2_pub)])
+
+    def test_student_progress_no_profile_latest_profile_and_limits(self):
+        base = datetime(2026, 6, 10, 8, 0, tzinfo=timezone.utc)
+        # Chưa có hồ sơ -> dimensions=[], ability=[], vẫn 200 kèm kết quả bài đã công bố
+        _, sub_np = self._create_assignment_and_submission(
+            student_id=self.student2,
+            kind="practice",
+            title="Bài khi chưa có hồ sơ",
+            status="published",
+            mode="online",
+            score=8.0,
+            submitted_at=base,
+            published_at=base + timedelta(minutes=1),
+            result={"questions": []},
+        )
+        with signed_in(self.app, role="student", user_id=self.student2_user, student_id=self.student2):
+            r_np = self.client.get("/api/student/progress")
+        self.assertEqual(r_np.status_code, 200, r_np.text)
+        body_np = r_np.json()
+        self.assertEqual(body_np["dimensions"], [])
+        self.assertEqual(body_np["ability"], [])
+        self.assertEqual([r["submission_id"] for r in body_np["results"]], [str(sub_np)])
+
+        # Nhiều hồ sơ -> chọn hồ sơ mới nhất (cùng quy tắc với require_submission), giới hạn 200 ability và 100 results
+        with self.connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT id FROM public.ability_trees WHERE is_active = true LIMIT 1")
+            active_tree_id = cur.fetchone()["id"]
+            cur.execute(
+                "SELECT code FROM public.ability_dimensions WHERE ability_tree_id = %s ORDER BY display_order",
+                (active_tree_id,),
+            )
+            dim0 = cur.fetchone()["code"]
+
+            cur.execute(
+                """
+                INSERT INTO public.ability_trees (tree_code, name_vi, is_active)
+                VALUES ('old_tree_progress_test', 'Cây cũ', false)
+                RETURNING id
+                """
+            )
+            old_tree_id = cur.fetchone()["id"]
+            cur.execute(
+                """
+                INSERT INTO public.ability_dimensions (ability_tree_id, code, name_vi, description_vi, display_order)
+                VALUES (%s, 'old_dim_code', 'Thành tố cũ', 'Mô tả', 1)
+                """,
+                (old_tree_id,),
+            )
+            cur.execute(
+                """
+                INSERT INTO public.student_profiles (student_id, ability_tree_id, created_at)
+                VALUES (%s, %s, %s)
+                RETURNING id
+                """,
+                (self.student1, old_tree_id, base - timedelta(days=10)),
+            )
+            old_profile = cur.fetchone()["id"]
+            cur.execute(
+                """
+                INSERT INTO public.ability_score_history (profile_id, scores, source, created_at)
+                VALUES (%s, %s::jsonb, 'initial', %s)
+                """,
+                (old_profile, Jsonb({"old_dim_code": 3.0}), base - timedelta(days=10)),
+            )
+
+            cur.execute(
+                """
+                INSERT INTO public.student_profiles (student_id, ability_tree_id, created_at)
+                VALUES (%s, %s, %s)
+                RETURNING id
+                """,
+                (self.student1, active_tree_id, base),
+            )
+            new_profile = cur.fetchone()["id"]
+
+            for i in range(1, 206):
+                cur.execute(
+                    """
+                    INSERT INTO public.ability_score_history (profile_id, scores, source, created_at)
+                    VALUES (%s, %s::jsonb, 'teacher', %s)
+                    """,
+                    (new_profile, Jsonb({dim0: i}), base + timedelta(minutes=i)),
+                )
+
+            for i in range(1, 106):
+                cur.execute(
+                    """
+                    INSERT INTO public.assignments (classroom_id, created_by, kind, title, paper)
+                    VALUES (%s, %s, 'practice', %s, %s::jsonb)
+                    RETURNING id
+                    """,
+                    (self.classroom_id, self.teacher_id, f"Bài {i}", Jsonb(_sample_paper_with_secrets())),
+                )
+                asg_i = cur.fetchone()["id"]
+                ts_i = base + timedelta(minutes=i)
+                cur.execute(
+                    """
+                    INSERT INTO public.submissions
+                      (assignment_id, student_id, status, mode, submitted_at, published_at, result, score)
+                    VALUES (%s, %s, 'published', 'online', %s, %s, %s::jsonb, %s)
+                    """,
+                    (asg_i, self.student1, ts_i, ts_i, Jsonb({"questions": []}), 5.0),
+                )
+            conn.commit()
+
+        try:
+            with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+                r_lim = self.client.get("/api/student/progress")
+            self.assertEqual(r_lim.status_code, 200, r_lim.text)
+            body_lim = r_lim.json()
+            self.assertNotIn("old_dim_code", r_lim.text)
+            self.assertEqual(len(body_lim["ability"]), 200)
+            self.assertEqual([p["scores"][dim0] for p in body_lim["ability"]], list(range(6, 206)))
+            self.assertEqual(len(body_lim["results"]), 100)
+            self.assertEqual([r["title"] for r in body_lim["results"]], [f"Bài {i}" for i in range(6, 106)])
+        finally:
+            with self.connect() as conn, conn.cursor() as cur:
+                cur.execute("DELETE FROM public.student_profiles WHERE ability_tree_id = %s", (old_tree_id,))
+                cur.execute("DELETE FROM public.ability_trees WHERE id = %s", (old_tree_id,))
+                conn.commit()
