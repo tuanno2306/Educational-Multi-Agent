@@ -12,6 +12,7 @@ from pydantic import Field
 
 from app import practice_reviews
 from app.access import require_profile
+from app.ai_usage import track_ai
 from app.agents.exercise_evaluator import EvaluationOutputError, evaluate_paper, propose_revision
 from app.agents.exercise_generator import GeneratorRequest, NonEmptyText
 from app.agents.practice import PracticeModel
@@ -130,7 +131,7 @@ async def create_review(
     user: User = Depends(require_staff),
 ):
     await asyncio.to_thread(generator_router.ensure_profile_access, payload, user)
-    with collect_timings("generator"):
+    with track_ai(user.id, "generation"), collect_timings("generator"):
         materials, warning = await read_assessment_materials(payload)
         paper = await generate_paper(payload, request, assessment_materials=materials)
         if warning:
@@ -161,7 +162,7 @@ async def evaluate_version(
     request: Request,
     user: User = Depends(require_staff),
 ):
-    with collect_timings("evaluator") as timings:
+    with track_ai(user.id, "evaluation"), collect_timings("evaluator") as timings:
         async with _edit(review_id, version_id, user) as (review, version):
             if version["evaluation"] is not None:
                 return public_review(review)
@@ -184,7 +185,7 @@ async def propose_version_revision(
     request: Request,
     user: User = Depends(require_staff),
 ):
-    with collect_timings("revision_scope") as timings:
+    with track_ai(user.id, "evaluation"), collect_timings("revision_scope") as timings:
         async with _edit(review_id, version_id, user) as (review, version):
             _require_open(review)
             if version["evaluation"] is None:
@@ -214,32 +215,33 @@ async def revise_version(
     request: Request,
     user: User = Depends(require_staff),
 ):
-    async with _edit(review_id, version_id, user) as (review, version):
-        _require_open(review)
-        proposal = review["pending_proposal"]
-        if (not proposal or proposal["proposal_id"] != payload.proposal_id
-                or proposal["version_id"] != version["version_id"] or not proposal["targets"]):
-            raise HTTPException(409, "Đề xuất không còn hợp lệ. Hãy chọn lại phạm vi sửa.")
-        settings = get_settings()
-        if not settings.gemini_api_key:
-            raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
-        revisions = revision_sections(version, proposal)
-        original = GeneratorRequest.model_validate(review["generator_input"])
-        generated = await run_until_disconnect(
-            request, _generate_practice(original, settings, revisions=revisions, assessment_materials=review["materials"]),
-            "Đã hủy sửa đề luyện.",
-        )
-        if not generated["complete"]:
-            detail = " ".join(generated["warnings"])
-            raise HTTPException(502, f"Chưa sinh đủ các câu cần sửa. {detail}".strip())
-        try:
-            paper = merge_revision(version["paper"], generated, revisions)
-        except (KeyError, ValueError) as exc:
-            logger.warning("Không ghép được đề sửa %s: %s", review_id, type(exc).__name__)
-            raise HTTPException(502, "Bản sửa không khớp với số câu đã xác nhận.") from exc
-        review["versions"].append(new_version(paper, revision=proposal))
-        review["pending_proposal"] = None
-        return await asyncio.to_thread(_commit, review)
+    with track_ai(user.id, "generation"):
+        async with _edit(review_id, version_id, user) as (review, version):
+            _require_open(review)
+            proposal = review["pending_proposal"]
+            if (not proposal or proposal["proposal_id"] != payload.proposal_id
+                    or proposal["version_id"] != version["version_id"] or not proposal["targets"]):
+                raise HTTPException(409, "Đề xuất không còn hợp lệ. Hãy chọn lại phạm vi sửa.")
+            settings = get_settings()
+            if not settings.gemini_api_key:
+                raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+            revisions = revision_sections(version, proposal)
+            original = GeneratorRequest.model_validate(review["generator_input"])
+            generated = await run_until_disconnect(
+                request, _generate_practice(original, settings, revisions=revisions, assessment_materials=review["materials"]),
+                "Đã hủy sửa đề luyện.",
+            )
+            if not generated["complete"]:
+                detail = " ".join(generated["warnings"])
+                raise HTTPException(502, f"Chưa sinh đủ các câu cần sửa. {detail}".strip())
+            try:
+                paper = merge_revision(version["paper"], generated, revisions)
+            except (KeyError, ValueError) as exc:
+                logger.warning("Không ghép được đề sửa %s: %s", review_id, type(exc).__name__)
+                raise HTTPException(502, "Bản sửa không khớp với số câu đã xác nhận.") from exc
+            review["versions"].append(new_version(paper, revision=proposal))
+            review["pending_proposal"] = None
+            return await asyncio.to_thread(_commit, review)
 
 
 @router.post("/{review_id}/versions/{version_id}/approve")

@@ -1,8 +1,10 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import ai_usage
 from app.auth import require_admin, require_staff
 from app.config import get_settings
 from app.db import close_pool, init_pool
@@ -19,7 +21,10 @@ async def lifespan(_app: FastAPI):
         # Cho phép app khởi động để /api/health báo rõ trạng thái DB
         event("database.unavailable", error_type=type(exc).__name__)
     yield
-    close_pool()
+    try:
+        await asyncio.to_thread(ai_usage.flush, timeout=5.0)
+    finally:
+        close_pool()
 
 
 def create_app() -> FastAPI:

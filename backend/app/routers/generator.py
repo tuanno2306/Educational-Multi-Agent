@@ -9,6 +9,7 @@ from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout
 
 from app.access import require_profile
+from app.ai_usage import track_ai
 from app.agents.exercise_generator import GeneratorOutputError, GeneratorRequest, SectionRevision, generate_section
 from app.agents.batches import bounded_map
 from app.agents.gemini import model_error_detail
@@ -47,7 +48,8 @@ async def run_generator(
     user: User = Depends(require_staff),
 ):
     await asyncio.to_thread(ensure_profile_access, payload, user)
-    return await generate_paper(payload, request)
+    with track_ai(user.id, "generation"):
+        return await generate_paper(payload, request)
 
 
 async def generate_paper(payload, request, *, assessment_materials=None):

@@ -19,6 +19,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
+from app.ai_usage import record_usage
 from app.observability import event, log_step
 from app.processing_timings import exclude_time, exclude_duration, mark_processing_error
 
@@ -230,6 +231,8 @@ async def generate_json(
                   schema=schema.__name__, thinking=thinking_level, max_tokens=max_tokens,
                   images=sum(part.get("type") == "image_url" for part in parts),
                   text_chars=sum(len(part.get("text", "")) for part in parts)) as metrics:
+        http_attempts = 0
+        recorded_reply: ModelReply | None = None
         try:
             for number in range(1, len(UNAVAILABLE_RETRY_DELAYS) + 2):
                 shared_cooldown = False
@@ -244,6 +247,7 @@ async def generate_json(
                     await _reserve_request(settings)
                     attempt["rate_limit_wait_seconds"] = round(time.monotonic() - queue_started, 3)
                     http_started = time.monotonic()
+                    http_attempts += 1
                     response = await client.post(
                         f"{settings.gemini_base_url.rstrip('/')}/models/{settings.assessment_model}:generateContent",
                         headers={"x-goog-api-key": settings.gemini_api_key}, json=payload, **options,
@@ -251,6 +255,7 @@ async def generate_json(
                     response.raise_for_status()
                     reply = _parse_reply(response)
                     attempt.update(status="ok", http_status=response.status_code, finish_reason=reply.finish_reason)
+                    recorded_reply = reply
                     break
                 except httpx.HTTPStatusError as exc:
                     exclude_duration(time.monotonic() - http_started)
@@ -296,6 +301,13 @@ async def generate_json(
             mark_processing_error()
             raise
         finally:
+            if http_attempts > 0:
+                record_usage(
+                    settings.assessment_model,
+                    "ok" if recorded_reply is not None else "error",
+                    recorded_reply.usage if recorded_reply is not None else None,
+                    http_attempts,
+                )
             if debug is not None:
                 debug["latency_seconds"] = round(time.monotonic() - started, 3)
 

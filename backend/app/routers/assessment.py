@@ -12,6 +12,7 @@ from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout
 
 from app.access import require_classroom
+from app.ai_usage import track_ai
 from app.agents.assessment_baseline import (
     ANSWER_READER_MAX_TOKENS, ANSWER_READER_THINKING_LEVEL, ASSESSMENT_MAX_TOKENS,
     ASSESSMENT_READ_TIMEOUT_SECONDS, ASSESSMENT_THINKING_LEVEL, RECOMMENDATION_THINKING_LEVEL, AnswerReaderError,
@@ -143,23 +144,24 @@ async def run_assessment(request: Request, user: User = Depends(require_staff)):
         form = await request.form()
     await asyncio.to_thread(_check_classroom_access, form, user)
     cancelled = threading.Event()
-    task = asyncio.create_task(_run_assessment(form, cancelled, created_by=user.id))
-    try:
-        while not task.done():
-            await asyncio.wait({task}, timeout=0.5)
-            if not task.done() and await request.is_disconnected():
+    with track_ai(user.id, "assessment"):
+        task = asyncio.create_task(_run_assessment(form, cancelled, created_by=user.id))
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.5)
+                if not task.done() and await request.is_disconnected():
+                    cancelled.set()
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+                    raise HTTPException(499, "Đã hủy đánh giá")
+            return await task
+        finally:
+            if not task.done():
                 cancelled.set()
                 task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-                raise HTTPException(499, "Đã hủy đánh giá")
-        return await task
-    finally:
-        if not task.done():
-            cancelled.set()
-            task.cancel()
 
 
 async def _run_assessment(form, cancelled, *, created_by=None):
