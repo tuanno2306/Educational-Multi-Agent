@@ -71,3 +71,63 @@ def require_profile(cur: Any, user: User, profile_id: UUID) -> dict[str, Any]:
     if row is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ học sinh.")
     return row
+
+
+def require_assignment(cur: Any, user: User, assignment_id: UUID) -> dict[str, Any]:
+    if user.role == "admin":
+        cur.execute(
+            """
+            SELECT a.id,
+                   a.classroom_id,
+                   c.name AS classroom_name,
+                   a.created_by,
+                   a.kind,
+                   a.title,
+                   a.instructions,
+                   a.due_at,
+                   a.review_id,
+                   a.version_id,
+                   a.paper,
+                   a.exam_key,
+                   a.answer_key_key,
+                   a.document_ids,
+                   a.parsed_questions,
+                   a.created_at
+            FROM public.assignments a
+            JOIN public.classrooms c ON c.id = a.classroom_id
+            WHERE a.id = %s
+            """,
+            (assignment_id,),
+        )
+    elif user.role == "teacher":
+        cur.execute(
+            """
+            SELECT a.id,
+                   a.classroom_id,
+                   c.name AS classroom_name,
+                   a.created_by,
+                   a.kind,
+                   a.title,
+                   a.instructions,
+                   a.due_at,
+                   a.review_id,
+                   a.version_id,
+                   a.paper,
+                   a.exam_key,
+                   a.answer_key_key,
+                   a.document_ids,
+                   a.parsed_questions,
+                   a.created_at
+            FROM public.assignments a
+            JOIN public.classrooms c ON c.id = a.classroom_id
+            WHERE a.id = %s AND c.teacher_id = %s
+            """,
+            (assignment_id, user.id),
+        )
+    else:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài giao.")
+
+    row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài giao.")
+    return row
