@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from app.auth import User, delete_user_sessions, hash_password, require_admin
 from app.db import get_conn
 from app.passwords import USERNAME_RE, generate_password
+from app.school_year import VN_TZ
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -124,6 +126,103 @@ def admin_overview():
             """
         )
         return cur.fetchone()
+
+
+@router.get("/usage")
+def admin_usage(days: int = Query(default=30)):
+    if days not in (7, 30, 90):
+        raise HTTPException(400, "Khoảng thời gian chỉ chấp nhận 7, 30 hoặc 90 ngày.")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today")
+        end_date = cur.fetchone()["today"]
+        start_date = end_date - timedelta(days=days - 1)
+        since_ts = datetime(start_date.year, start_date.month, start_date.day, tzinfo=VN_TZ)
+        until_ts = datetime(end_date.year, end_date.month, end_date.day, tzinfo=VN_TZ) + timedelta(days=1)
+
+        cur.execute(
+            """
+            SELECT COUNT(*)::bigint AS requests,
+                   COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_count,
+                   COALESCE(SUM(prompt_tokens)::bigint, 0) AS prompt_tokens,
+                   COALESCE(SUM(completion_tokens)::bigint, 0) AS completion_tokens,
+                   COALESCE(SUM(total_tokens)::bigint, 0) AS total_tokens
+            FROM public.ai_usage
+            WHERE created_at >= %s AND created_at < %s
+            """,
+            (since_ts, until_ts),
+        )
+        totals = cur.fetchone()
+
+        cur.execute(
+            """
+            WITH days AS (
+              SELECT gs::date AS day
+              FROM generate_series(%s::date, %s::date, interval '1 day') AS gs
+            ),
+            agg AS (
+              SELECT (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+                     COUNT(*)::bigint AS requests,
+                     COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_count,
+                     COALESCE(SUM(total_tokens)::bigint, 0) AS total_tokens
+              FROM public.ai_usage
+              WHERE created_at >= %s AND created_at < %s
+              GROUP BY 1
+            )
+            SELECT days.day,
+                   COALESCE(agg.requests, 0)::bigint AS requests,
+                   COALESCE(agg.error_count, 0)::bigint AS error_count,
+                   COALESCE(agg.total_tokens, 0)::bigint AS total_tokens
+            FROM days
+            LEFT JOIN agg ON agg.day = days.day
+            ORDER BY days.day ASC
+            """,
+            (start_date, end_date, since_ts, until_ts),
+        )
+        by_day = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT a.user_id,
+                   CASE WHEN a.user_id IS NULL THEN 'Tài khoản đã xóa'
+                        ELSE COALESCE(u.full_name, 'Tài khoản đã xóa')
+                   END AS full_name,
+                   u.username,
+                   u.role,
+                   COUNT(*)::bigint AS requests,
+                   COUNT(*) FILTER (WHERE a.status = 'error')::bigint AS error_count,
+                   COALESCE(SUM(a.total_tokens)::bigint, 0) AS total_tokens
+            FROM public.ai_usage a
+            LEFT JOIN public.users u ON u.id = a.user_id
+            WHERE a.created_at >= %s AND a.created_at < %s
+            GROUP BY a.user_id, u.full_name, u.username, u.role
+            ORDER BY total_tokens DESC, requests DESC, full_name ASC
+            """,
+            (since_ts, until_ts),
+        )
+        by_user = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT feature,
+                   COUNT(*)::bigint AS requests,
+                   COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_count,
+                   COALESCE(SUM(total_tokens)::bigint, 0) AS total_tokens
+            FROM public.ai_usage
+            WHERE created_at >= %s AND created_at < %s
+            GROUP BY feature
+            ORDER BY total_tokens DESC, requests DESC, feature ASC
+            """,
+            (since_ts, until_ts),
+        )
+        by_feature = cur.fetchall()
+
+    return {
+        "days": days,
+        "totals": totals,
+        "by_day": by_day,
+        "by_user": by_user,
+        "by_feature": by_feature,
+    }
 
 
 @router.get("/users")

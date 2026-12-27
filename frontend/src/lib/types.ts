@@ -85,6 +85,48 @@ export interface AdminOverview {
   };
 }
 
+export type UsageWindowDays = 7 | 30 | 90;
+
+export interface AdminUsageTotals {
+  requests: number;
+  error_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
+export interface AdminUsageByDay {
+  day: string;
+  requests: number;
+  error_count: number;
+  total_tokens: number;
+}
+
+export interface AdminUsageByUser {
+  user_id: string | null;
+  full_name: string;
+  username: string | null;
+  role: Role | null;
+  requests: number;
+  error_count: number;
+  total_tokens: number;
+}
+
+export interface AdminUsageByFeature {
+  feature: string;
+  requests: number;
+  error_count: number;
+  total_tokens: number;
+}
+
+export interface AdminUsageResponse {
+  days: UsageWindowDays;
+  totals: AdminUsageTotals;
+  by_day: AdminUsageByDay[];
+  by_user: AdminUsageByUser[];
+  by_feature: AdminUsageByFeature[];
+}
+
 export interface StudentAccountCredential {
   student_id: string;
   full_name: string;

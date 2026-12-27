@@ -1,5 +1,6 @@
 import type {
   AdminOverview,
+  AdminUsageResponse,
   AdminUserItem,
   AdminUserListResponse,
   AdminUserWithPassword,
@@ -19,6 +20,7 @@ import type {
   Role,
   StudentAccountCredential,
   StudentProfile,
+  UsageWindowDays,
 } from "./types";
 
 export const API_BASE =
@@ -136,6 +138,8 @@ export const api = {
   getHealth: (signal?: AbortSignal) => apiFetch<HealthStatus>("/api/health", { signal }),
   getAdminOverview: (signal?: AbortSignal) =>
     apiFetch<AdminOverview>("/api/admin/overview", { signal }),
+  getAdminUsage: (days: UsageWindowDays = 30, signal?: AbortSignal) =>
+    apiFetch<AdminUsageResponse>(`/api/admin/usage?days=${days}`, { signal }),
 
   listClassrooms: (signal?: AbortSignal) =>
     apiFetch<{ items: Classroom[] }>("/api/classrooms", { signal }),
