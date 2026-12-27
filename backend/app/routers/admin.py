@@ -1,0 +1,257 @@
+import re
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+import psycopg
+from pydantic import BaseModel
+
+from app.auth import User, delete_user_sessions, hash_password, require_admin
+from app.db import get_conn
+from app.passwords import generate_password
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,63}$")
+_USER_SELECT = """
+SELECT u.id,
+       u.username,
+       u.full_name,
+       u.role,
+       u.is_active,
+       u.must_change_password,
+       u.created_at,
+       u.student_id,
+       c.name AS classroom_name,
+       CASE WHEN u.role = 'teacher'
+            THEN (SELECT COUNT(*)::int FROM public.classrooms tc WHERE tc.teacher_id = u.id)
+            ELSE NULL
+       END AS classroom_count
+FROM public.users u
+LEFT JOIN public.students s ON s.id = u.student_id
+LEFT JOIN public.classrooms c ON c.id = s.classroom_id
+"""
+
+
+class CreateUserRequest(BaseModel):
+    username: str
+    full_name: str
+    role: str
+
+
+class UpdateUserRequest(BaseModel):
+    full_name: str | None = None
+    is_active: bool | None = None
+
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _validate_username(username: str) -> str:
+    normalized = username.strip().lower()
+    if "\x00" in normalized or not USERNAME_RE.match(normalized):
+        raise HTTPException(
+            400,
+            "Tên đăng nhập phải dài 3–64 ký tự, chỉ gồm chữ thường, số và ký tự . _ - "
+            "(bắt đầu bằng chữ hoặc số).",
+        )
+    return normalized
+
+
+def _validate_full_name(full_name: str | None) -> str:
+    if full_name is None or "\x00" in full_name:
+        raise HTTPException(400, "Họ tên phải có từ 1 đến 160 ký tự.")
+    cleaned = full_name.strip()
+    if not (1 <= len(cleaned) <= 160):
+        raise HTTPException(400, "Họ tên phải có từ 1 đến 160 ký tự.")
+    return cleaned
+
+
+def _fetch_user_item(cur: Any, user_id: UUID) -> dict[str, Any] | None:
+    cur.execute(f"{_USER_SELECT} WHERE u.id = %s", (user_id,))
+    return cur.fetchone()
+
+
+@router.get("/users")
+def list_users(
+    role: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    conditions: list[str] = []
+    params: list[Any] = []
+
+    cleaned_role = (role or "").strip()
+    if cleaned_role:
+        if cleaned_role not in ("admin", "teacher", "student"):
+            raise HTTPException(400, "Vai trò lọc không hợp lệ.")
+        conditions.append("u.role = %s")
+        params.append(cleaned_role)
+
+    cleaned_q = (q or "").strip()
+    if cleaned_q:
+        if "\x00" in cleaned_q:
+            return {"items": [], "total": 0}
+        pattern = f"%{_escape_like(cleaned_q)}%"
+        conditions.append(r"(u.username ILIKE %s ESCAPE '\' OR u.full_name ILIKE %s ESCAPE '\')")
+        params.extend([pattern, pattern])
+
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT COUNT(*)::int AS total FROM public.users u {where_sql}", params)
+        total = cur.fetchone()["total"]
+        cur.execute(
+            f"""
+            {_USER_SELECT}
+            {where_sql}
+            ORDER BY u.created_at DESC, u.id DESC
+            LIMIT %s OFFSET %s
+            """,
+            [*params, limit, offset],
+        )
+        items = cur.fetchall()
+    return {"items": items, "total": total}
+
+
+@router.post("/users", status_code=201)
+def create_user(payload: CreateUserRequest, response: Response):
+    username = _validate_username(payload.username)
+    full_name = _validate_full_name(payload.full_name)
+    if payload.role == "student":
+        raise HTTPException(
+            400,
+            "Chỉ được tạo tài khoản giáo viên hoặc quản trị viên tại đây; "
+            "tài khoản học sinh được tạo theo lớp.",
+        )
+    if payload.role not in ("teacher", "admin"):
+        raise HTTPException(400, "Vai trò chỉ chấp nhận 'teacher' hoặc 'admin'.")
+
+    temp_password = generate_password()
+    pw_hash = hash_password(temp_password)
+
+    with get_conn() as conn, conn.cursor() as cur:
+        try:
+            cur.execute(
+                """
+                INSERT INTO public.users
+                  (username, password_hash, full_name, role, is_active, must_change_password)
+                VALUES (%s, %s, %s, %s, true, true)
+                RETURNING id
+                """,
+                (username, pw_hash, full_name, payload.role),
+            )
+            user_id = cur.fetchone()["id"]
+            user_item = _fetch_user_item(cur, user_id)
+            conn.commit()
+        except psycopg.errors.UniqueViolation as exc:
+            conn.rollback()
+            raise HTTPException(409, "Tên đăng nhập đã tồn tại.") from exc
+        except psycopg.errors.CheckViolation as exc:
+            conn.rollback()
+            raise HTTPException(400, "Thông tin tài khoản không hợp lệ.") from exc
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"user": user_item, "temporary_password": temp_password}
+
+
+@router.patch("/users/{user_id}")
+def update_user(
+    user_id: UUID,
+    payload: UpdateUserRequest,
+    admin: User = Depends(require_admin),
+):
+    fields = payload.model_fields_set
+    if not fields:
+        raise HTTPException(400, "Không có thông tin cần cập nhật.")
+
+    updates: list[str] = []
+    params: list[Any] = []
+    deactivating = False
+
+    if "full_name" in fields:
+        updates.append("full_name = %s")
+        params.append(_validate_full_name(payload.full_name))
+
+    if "is_active" in fields:
+        if payload.is_active is None:
+            raise HTTPException(400, "Trạng thái hoạt động không hợp lệ.")
+        if payload.is_active is False and user_id == admin.id:
+            raise HTTPException(409, "Không thể tự khóa tài khoản đang đăng nhập.")
+        deactivating = payload.is_active is False
+        updates.append("is_active = %s")
+        params.append(payload.is_active)
+
+    with get_conn() as conn, conn.cursor() as cur:
+        active_admin_ids: set[UUID] = set()
+        if deactivating:
+            cur.execute(
+                """
+                SELECT id
+                FROM public.users
+                WHERE role = 'admin' AND is_active = true
+                ORDER BY id
+                FOR UPDATE
+                """
+            )
+            active_admin_ids = {row["id"] for row in cur.fetchall()}
+
+        cur.execute(
+            "SELECT id, role, is_active FROM public.users WHERE id = %s FOR UPDATE",
+            (user_id,),
+        )
+        target = cur.fetchone()
+        if target is None:
+            raise HTTPException(404, "Không tìm thấy tài khoản.")
+
+        if deactivating and target["id"] in active_admin_ids and len(active_admin_ids) <= 1:
+            raise HTTPException(409, "Không thể khóa quản trị viên hoạt động cuối cùng.")
+
+        updates.append("updated_at = now()")
+        cur.execute(
+            f"UPDATE public.users SET {', '.join(updates)} WHERE id = %s",
+            [*params, user_id],
+        )
+        if deactivating:
+            delete_user_sessions(conn, user_id)
+        updated = _fetch_user_item(cur, user_id)
+        conn.commit()
+    return updated
+
+
+@router.post("/users/{user_id}/reset-password")
+def reset_user_password(
+    user_id: UUID,
+    response: Response,
+    admin: User = Depends(require_admin),
+):
+    if user_id == admin.id:
+        raise HTTPException(
+            400,
+            "Không thể tự đặt lại mật khẩu của chính mình. Hãy dùng trang Đổi mật khẩu.",
+        )
+
+    temp_password = generate_password()
+    pw_hash = hash_password(temp_password)
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id FROM public.users WHERE id = %s FOR UPDATE", (user_id,))
+        if cur.fetchone() is None:
+            raise HTTPException(404, "Không tìm thấy tài khoản.")
+
+        cur.execute(
+            """
+            UPDATE public.users
+            SET password_hash = %s, must_change_password = true, updated_at = now()
+            WHERE id = %s
+            """,
+            (pw_hash, user_id),
+        )
+        delete_user_sessions(conn, user_id)
+        user_item = _fetch_user_item(cur, user_id)
+        conn.commit()
+
+    response.headers["Cache-Control"] = "no-store"
+    return {"user": user_item, "temporary_password": temp_password}

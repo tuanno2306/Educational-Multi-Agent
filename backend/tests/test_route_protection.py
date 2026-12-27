@@ -65,12 +65,18 @@ class RouteProtectionTests(unittest.TestCase):
         expected_admin = {
             key
             for key in self.route_deps
-            if key[1] == "/api/health" or key[1].startswith("/api/vector/")
+            if key[1] == "/api/health"
+            or key[1].startswith("/api/vector/")
+            or key[1].startswith("/api/admin/")
         }
         self.assertIn(("GET", "/api/health"), expected_admin)
         self.assertGreaterEqual(
             sum(1 for _, path in expected_admin if path.startswith("/api/vector/")),
             5,
+        )
+        self.assertGreaterEqual(
+            sum(1 for _, path in expected_admin if path.startswith("/api/admin/")),
+            4,
         )
         self.assertEqual(admin_routes, expected_admin)
 
@@ -93,6 +99,7 @@ class RouteProtectionTests(unittest.TestCase):
         with signed_in(self.app, role="teacher"):
             self.assertEqual(client.get("/api/health").status_code, 403)
             self.assertEqual(client.get("/api/vector/status").status_code, 403)
+            self.assertEqual(client.get("/api/admin/users").status_code, 403)
 
         with signed_in(self.app, role="student"):
             self.assertEqual(client.get("/api/classrooms").status_code, 403)
