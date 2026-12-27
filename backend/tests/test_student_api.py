@@ -433,7 +433,7 @@ class StudentApiTests(DatabaseTestCase):
             set_status(status)
             response = fetch()
             self.assertNotIn("result", response.json())
-            for secret in (*ALL_SECRETS, "Em làm tốt.", "Em viết thêm", "7.5"):
+            for secret in (*ALL_SECRETS, "Em làm tốt.", "Em viết thêm", '"score"'):
                 self.assertNotIn(secret, response.text)
 
         set_status("published")

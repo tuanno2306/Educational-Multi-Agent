@@ -47,6 +47,10 @@ hay kết luận nào thì student_result=null, correctness=incorrect và comple
 viết tương đương: phân số bằng nhau khi đề không yêu cầu dạng cụ thể, dấu phẩy hoặc dấu chấm thập
 phân, thứ tự số hạng, ký hiệu gõ bàn phím như x hoặc * cho phép nhân, : hoặc / cho phép chia,
 m2 cho m². Học sinh gõ bằng bàn phím nên không bắt lỗi trình bày hay chính tả.
+same_value=true nghĩa là máy đã tính chắc chắn kết quả của học sinh có cùng giá trị và đơn vị với đáp án
+mẫu, chỉ khác cách viết: chấm correct. Chỉ khi đề ghi rõ dạng phải viết, như "phân số tối giản" hoặc
+"viết dưới dạng số thập phân", mà học sinh viết dạng khác thì partially_correct. Không chấm incorrect.
+Không có same_value thì tự đối chiếu như bình thường.
 correct: kết quả đúng và đủ yêu cầu của đề. Thiếu đơn vị ở kết quả khi đề hoặc đáp án cần đơn vị
 thì partially_correct.
 Bài written đúng kết quả nhưng thiếu bước quan trọng, hoặc cách làm đúng nhưng tính sai ở cuối
@@ -94,7 +98,7 @@ def _require_evidence(result: GradedAnswer, student_answer: str) -> GradedAnswer
 
 @profile_step("grading.submission")
 async def grade_answers(client: httpx.AsyncClient, settings, *, grade_level: int | None, items: list[dict]) -> list[GradedAnswer]:
-    """items: question_id, question_type, question, reference_answer, solution, student_answer."""
+    """items: question_id, question_type, question, reference_answer, solution, student_answer, same_value (tùy chọn)."""
     if not items:
         return []
     try:
@@ -112,4 +116,9 @@ async def grade_answers(client: httpx.AsyncClient, settings, *, grade_level: int
     expected = [item["question_id"] for item in items]
     if len(by_id) != len(results) or set(by_id) != set(expected):
         raise GradingOutputError("Kết quả chấm thiếu, trùng hoặc có mã câu lạ.")
-    return [_require_evidence(by_id[item["question_id"]], item["student_answer"]) for item in items]
+    graded = [_require_evidence(by_id[item["question_id"]], item["student_answer"]) for item in items]
+    for item, result in zip(items, graded, strict=True):
+        if item.get("same_value") and result.performance.correctness == "incorrect":
+            result.performance.correctness = "unknown"  # trái với phép tính chắc chắn của code: để giáo viên xem
+            result.errors = []
+    return graded

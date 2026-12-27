@@ -1,6 +1,7 @@
+import time
 import unittest
 
-from app.auto_grade import grade_locally
+from app.auto_grade import grade_locally, same_value
 
 SAME = [
     ("5 cm²", "5 cm2"), ("5 cm²", "5cm^2"), ("$5\\text{ cm}^{2}$", "5 cm²"), ("12 m³", "12 m3"),
@@ -51,6 +52,20 @@ class AutoGradeTests(unittest.TestCase):
                 self.assertEqual(grade_locally(kind, "5", blank), "incorrect")
         self.assertIsNone(grade_locally("written", "5", "5"))
         self.assertIsNone(grade_locally("unknown_type", "5", "5"))
+
+    def test_same_value_only_when_certain(self):
+        for pair in (("3/4", "6/8"), ("1/2", "0,5"), ("3/2", "1 1/2"), ("$\\frac{3}{2}$", "1½"), ("300 m²", "300,0 m2"),
+                     ("-1/2", "-2/4"), ("2,5 kg", "5/2kg")):
+            with self.subTest(pair=pair):
+                self.assertTrue(same_value(*pair))
+        for pair in (("3/4", "3/5"), ("16 cm", "16"), ("16 cm", "16 m"), ("1000", "1.000"), ("1", "1.000"), ("3/4", "6/0"),
+                     ("3/4", "6/8 + 1"), ("12", "3*4"), ("x", "x"), ("", ""), ("5", "5^2"), ("300 m²", "300 m³"), ("-1/2", "1/2")):
+            with self.subTest(pair=pair):
+                self.assertFalse(same_value(*pair))
+        started = time.monotonic()
+        for text in ("1" * 5000, "1 " * 2500, "1/" * 2500, "a" * 5000, "1" + " " * 4998 + "x"):
+            same_value("3/4", text)
+        self.assertLess(time.monotonic() - started, 1)
 
     def test_hostile_input_stays_fast(self):
         for text in ("\\frac{" * 800, "^{" * 1600, "1," * 2500, " " * 4000 + "x", "((((" * 1200, "\\frac{\\frac{1}{2}}{3}" * 200):

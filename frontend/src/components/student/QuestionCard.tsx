@@ -28,13 +28,14 @@ interface QuestionCardProps {
   question: StudentQuestion;
   value: string;
   readOnly?: boolean;
+  hideAnswer?: boolean;
   disabled?: boolean;
   /** Kết quả đã công bố. */
   result?: StudentQuestionResult;
   onChange?: (exerciseId: string, value: string) => void;
 }
 
-export const QuestionCard = memo(function QuestionCard({ question, value, readOnly = false, disabled = false, result, onChange }: QuestionCardProps) {
+export const QuestionCard = memo(function QuestionCard({ question, value, readOnly = false, hideAnswer = false, disabled = false, result, onChange }: QuestionCardProps) {
   const headingId = `${questionAnchor(question.number)}-de`;
   const change = (next: string) => onChange?.(question.exercise_id, next);
   return (
@@ -53,12 +54,14 @@ export const QuestionCard = memo(function QuestionCard({ question, value, readOn
       </div>
 
       {question.question_type === "multiple_choice"
-        ? <Options question={question} value={value} headingId={headingId} locked={readOnly || disabled} readOnly={readOnly} onChange={change} />
-        : readOnly
-          ? <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-4 py-3 text-base text-slate-900">
-              {value.trim() ? value : <span className="text-slate-500">Em để trống câu này.</span>}
-            </p>
-          : <TextAnswer question={question} value={value} headingId={headingId} disabled={disabled} onChange={change} />}
+        ? <Options question={question} value={hideAnswer ? "" : value} headingId={headingId} locked={readOnly || disabled} readOnly={readOnly} hideAnswer={hideAnswer} onChange={change} />
+        : hideAnswer
+          ? null
+          : readOnly
+            ? <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-4 py-3 text-base text-slate-900">
+                {value.trim() ? value : <span className="text-slate-500">Em để trống câu này.</span>}
+              </p>
+            : <TextAnswer question={question} value={value} headingId={headingId} disabled={disabled} onChange={change} />}
 
       {result && <QuestionResult question={question} result={result} />}
 
@@ -99,9 +102,24 @@ function QuestionResult({ question, result }: { question: StudentQuestion; resul
   );
 }
 
-function Options({ question, value, headingId, locked, readOnly, onChange }: {
-  question: StudentQuestion; value: string; headingId: string; locked: boolean; readOnly: boolean; onChange: (value: string) => void;
+function Options({ question, value, headingId, locked, readOnly, hideAnswer, onChange }: {
+  question: StudentQuestion; value: string; headingId: string; locked: boolean; readOnly: boolean; hideAnswer: boolean; onChange: (value: string) => void;
 }) {
+  if (hideAnswer) {
+    return (
+      <ul aria-label={`Các phương án câu ${question.number}`} className="space-y-2">
+        {optionLabels.filter((label) => question.options?.[label] !== undefined).map((label) => (
+          <li
+            key={label}
+            className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5"
+          >
+            <span className="font-semibold">{label}.</span>
+            <MathMarkdown content={question.options![label]!} className="min-w-0 overflow-x-auto !text-base" />
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <fieldset disabled={locked} aria-labelledby={headingId} className="space-y-2">
       <legend className="sr-only">Đáp án câu {question.number}</legend>

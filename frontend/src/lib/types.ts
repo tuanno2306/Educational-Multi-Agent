@@ -447,6 +447,7 @@ export interface QuestionGrade {
   errors: AssessmentData["questions"][number]["errors"];
   feedback: string;
   graded_by: GradedBy;
+  read_answer?: string;
 }
 
 export interface SubmissionQuestion {

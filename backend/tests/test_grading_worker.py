@@ -60,7 +60,7 @@ class GradingWorkerTests(SubmissionTestCase):
         self.assertEqual(self.status(first), "grading")
 
     def test_only_submitted_online_work_is_claimed(self):
-        self.add("submitted", mode="paper", file_key="submissions/a.pdf")
+        self.add("submitted", mode="paper", file_key="")
         for status in ("assigned", "in_progress", "grading", "graded", "failed"):
             self.add(status)
         with self.connect() as conn:

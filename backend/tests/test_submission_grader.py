@@ -74,6 +74,13 @@ class SubmissionGraderTests(unittest.IsolatedAsyncioTestCase):
                 [result] = await self.grade([item("a", answer)], [graded("a", student_result=quoted, performance=performance)])
                 self.assertEqual(result.performance.correctness, expected)
 
+    async def test_equal_value_is_never_marked_wrong_by_the_model(self):
+        wrong = {"correctness": "incorrect", "completion": "complete"}
+        for same, expected in ((True, "unknown"), (False, "incorrect")):
+            with self.subTest(same=same):
+                [result] = await self.grade([{**item("a"), "same_value": same}], [graded("a", performance=wrong)])
+                self.assertEqual(result.performance.correctness, expected)
+
     async def test_student_text_stays_in_the_data_part(self):
         await self.grade([item("a", INJECTION)], [graded("a")])
         request = self.requests[0]

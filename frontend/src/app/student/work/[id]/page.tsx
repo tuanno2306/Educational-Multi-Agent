@@ -261,9 +261,15 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
       )}
       <WorkHeader submission={submission} />
       <ExamPromptCard submission={submission} />
-      {!isPaper && submission.questions.map((question) => (
-        <QuestionCard key={question.exercise_id} question={question} value={submission.answers[question.exercise_id] ?? ""} readOnly
-          result={results.get(question.exercise_id)} />
+      {(!isPaper || Boolean(result)) && submission.questions.map((question) => (
+        <QuestionCard
+          key={question.exercise_id}
+          question={question}
+          value={isPaper ? "" : (submission.answers[question.exercise_id] ?? "")}
+          readOnly
+          hideAnswer={isPaper}
+          result={results.get(question.exercise_id)}
+        />
       ))}
     </>
   );

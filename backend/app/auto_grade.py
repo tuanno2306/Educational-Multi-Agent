@@ -3,6 +3,7 @@
 Nguyên tắc: chỉ kết luận khi chắc. Viết khác đáp án chưa chắc là sai, nên trả None để AI xem.
 """
 
+from fractions import Fraction
 import re
 import unicodedata
 from typing import Literal
@@ -108,6 +109,32 @@ def normalize_answer(value: str) -> str:
     text = _NUMBER.sub(_number, text)
     text = _SPACE_AROUND_OPERATOR.sub(r"\1", text)
     return _SPACE_AFTER_NUMBER.sub("", text)
+
+
+# Giới hạn số chữ số: Python từ chối đổi số dài hàng nghìn chữ số, mà học sinh gõ được tới 5000 ký tự.
+_VALUE = re.compile(r"(-?)(?:(\d{1,15}) (?=\d+/))?(\d{1,15}(?:\.\d{1,15})?)(?:/(\d{1,15}))?(?![\d.,])([^\d+\-*/=<>^_;(].*)?")
+_THOUSANDS_OR_DECIMAL = re.compile(r"[1-9]\d{0,2}\.\d{3}")
+
+
+def _value(text: str) -> tuple[Fraction, str] | None:
+    """(giá trị, đơn vị) của một số, phân số hoặc hỗn số viết riêng; None khi không chắc."""
+    match = _VALUE.fullmatch(normalize_answer(text))
+    if match is None:
+        return None
+    sign, whole, number, denominator, unit = match.groups()
+    if _THOUSANDS_OR_DECIMAL.fullmatch(number) or (denominator is not None and int(denominator) == 0):
+        return None
+    value = Fraction(whole or 0) + Fraction(number) / int(denominator or 1)
+    return (-value if sign else value), (unit or "").strip()
+
+
+def same_value(answer: str, student_answer: str) -> bool:
+    """True khi chắc chắn hai bên cùng giá trị và đơn vị, dù viết khác dạng: 6/8 và 3/4, 0,5 và 1/2.
+
+    Chưa đủ để kết luận đúng, vì đề có thể đòi phân số tối giản.
+    """
+    expected = _value(answer)
+    return expected is not None and _value(student_answer) == expected
 
 
 def grade_locally(question_type: str, answer: str, student_answer: str) -> LocalGrade | None:

@@ -250,9 +250,14 @@ function Review({ submission, siblings, onChange }: {
       {showQuestions && (
       <div className={marks.length > 0 ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}>
         <div className="space-y-4">
+          {submission.mode === "paper" && questions.length > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              Chữ máy đọc có thể sai. Hãy đối chiếu với tệp bài làm trước khi công bố.
+            </p>
+          )}
           {questions.map((question) => (
             <GradedQuestion key={question.exercise_id} question={question} edit={edits[question.exercise_id]}
-              editable={editable && busy === null} onEdit={edit} />
+              editable={editable && busy === null} isPaper={submission.mode === "paper"} onEdit={edit} />
           ))}
           {questions.length === 0 && !fileUrl && <p className="text-sm text-slate-500">Bài này không có câu hỏi trực tuyến.</p>}
         </div>

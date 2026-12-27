@@ -242,7 +242,11 @@ def get_student_submission(
     questions, question_types = _extract_student_questions(
         row["paper"] if row["kind"] == "practice" else None
     )
-    answers = _filter_student_answers(row["answers"], set(question_types))
+    answers = (
+        {}
+        if row["mode"] == "paper" and row["status"] not in _EDITABLE_STATUSES
+        else _filter_student_answers(row["answers"], set(question_types))
+    )
     detail = {
         "submission_id": row["submission_id"],
         "kind": row["kind"],

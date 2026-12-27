@@ -678,9 +678,14 @@ def _score(value: Any) -> float | None:
 def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
     answers = row["answers"] if isinstance(row["answers"], dict) else {}
     results = {item.get("exercise_id"): item for item in result_questions(row["result"])}
+    is_paper = row.get("mode") == "paper"
     questions = []
     for exercise_id, number, question_type, exercise in paper_questions(row["paper"]):
-        answer = answers.get(exercise_id)
+        item_result = results.get(exercise_id)
+        if is_paper:
+            answer = item_result.get("read_answer") if isinstance(item_result, dict) else ""
+        else:
+            answer = answers.get(exercise_id)
         questions.append({
             "exercise_id": exercise_id,
             "number": number,
@@ -690,7 +695,7 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
             "answer": text_field(exercise, "answer"),
             "solution": text_field(exercise, "solution"),
             "student_answer": answer if isinstance(answer, str) else "",
-            "result": results.get(exercise_id),
+            "result": item_result,
         })
     return {
         **{key: row[key] for key in (

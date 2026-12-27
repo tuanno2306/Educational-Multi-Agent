@@ -14,11 +14,20 @@ export interface QuestionEdit {
 const choices = ["correct", "partially_correct", "incorrect"] as const;
 const optionLabels: OptionLabel[] = ["A", "B", "C", "D"];
 
+function emptyAnswerLabel(isPaper: boolean, result: SubmissionQuestion["result"]): string {
+  if (!isPaper) return "Bỏ trống";
+  if (result?.correctness === "unknown") return "Không đọc được, hãy xem ảnh bài làm";
+  if (result?.completion === "not_attempted") return "Bỏ trống";
+  if (result?.completion === "unknown") return "Không đọc được, hãy xem ảnh bài làm";
+  return "Bỏ trống";
+}
+
 /** Một câu trong bài làm. Bài học sinh gõ hiện dạng văn bản thuần, không render markdown hay HTML. */
-export const GradedQuestion = memo(function GradedQuestion({ question, edit, editable, onEdit }: {
+export const GradedQuestion = memo(function GradedQuestion({ question, edit, editable, isPaper = false, onEdit }: {
   question: SubmissionQuestion;
   edit?: QuestionEdit;
   editable: boolean;
+  isPaper?: boolean;
   onEdit: (exerciseId: string, next: QuestionEdit | null) => void;
 }) {
   const { exercise_id: id, result } = question;
@@ -62,9 +71,13 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 rounded-lg bg-slate-50 p-3">
-          <h3 className="text-xs font-semibold text-slate-500">Bài làm của học sinh</h3>
+          <h3 className="text-xs font-semibold text-slate-500">
+            {isPaper ? "Máy đọc từ bài giấy" : "Bài làm của học sinh"}
+          </h3>
           <p className="mt-1 whitespace-pre-wrap break-words text-slate-900">
-            {question.student_answer.trim() ? question.student_answer : <span className="text-slate-500">Bỏ trống</span>}
+            {question.student_answer.trim()
+              ? question.student_answer
+              : <span className="text-slate-500">{emptyAnswerLabel(isPaper, result)}</span>}
           </p>
         </div>
         <div className="min-w-0 rounded-lg bg-slate-50 p-3">

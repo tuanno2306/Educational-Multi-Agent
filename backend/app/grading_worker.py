@@ -1,4 +1,4 @@
-"""Hàng chờ chấm bài online, dùng chính bảng submissions làm hàng chờ.
+"""Hàng chờ chấm bài nộp (bài online và bài giấy của đề luyện), dùng chính bảng submissions làm hàng chờ.
 
 Chạy trong tiến trình backend, mỗi lần một bài vì Gemini giới hạn số lượt theo phút.
 Giả định chỉ có MỘT tiến trình backend: `recover` coi mọi bài đang chấm lúc khởi động là bị bỏ dở.
@@ -11,13 +11,16 @@ from typing import Any
 
 import httpx
 from psycopg.types.json import Jsonb
+import pypdfium2 as pdfium
 
+from app.agents.assessment_baseline import AnswerReaderError
 from app.agents.submission_grader import GradingOutputError
 from app.ai_usage import track_ai
 from app.config import get_settings
 from app.db import get_conn
 from app.observability import bind_log_context, event, log_step
-from app.submission_grading import grade_online, suggest_score
+from app.storage import storage_service
+from app.submission_grading import PaperFileError, grade_online, grade_paper_practice, suggest_score
 
 MAX_ATTEMPTS = 3
 IDLE_SECONDS = 5.0
@@ -27,8 +30,15 @@ GEMINI_TIMEOUT = httpx.Timeout(connect=30, read=600, write=60, pool=30)
 
 BUSY_MESSAGE = "Dịch vụ AI đang quá tải hoặc không phản hồi. Hãy bấm Chấm lại sau ít phút."
 OUTPUT_MESSAGE = "AI chưa trả được kết quả chấm hợp lệ. Hãy bấm Chấm lại."
+MISSING_FILE_MESSAGE = "Không tìm thấy tệp bài làm. Hãy kiểm tra lại với học sinh."
+STORAGE_MESSAGE = "Không thể đọc tệp bài làm lúc này. Hãy bấm Chấm lại sau ít phút."
+PDF_ERROR_MESSAGE = "Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh."
 INTERRUPTED_MESSAGE = "Việc chấm bị gián đoạn nhiều lần. Hãy bấm Chấm lại."
 UNEXPECTED_MESSAGE = "Không chấm được bài này do lỗi hệ thống. Hãy bấm Chấm lại hoặc báo quản trị viên."
+
+
+class _StorageReadError(RuntimeError):
+    """Lỗi tạm thời khi đọc tệp từ kho lưu trữ."""
 
 _loop: asyncio.AbstractEventLoop | None = None
 _wake: asyncio.Event | None = None
@@ -58,13 +68,25 @@ def claim_next(conn: Any) -> dict[str, Any] | None:
             JOIN public.classrooms c ON c.id = a.classroom_id
             WHERE a.id = sub.assignment_id
               AND sub.id = (
-                SELECT id FROM public.submissions
-                WHERE status = 'submitted' AND mode = 'online'
-                ORDER BY submitted_at, id
+                SELECT s.id
+                FROM public.submissions s
+                JOIN public.assignments a2 ON a2.id = s.assignment_id
+                WHERE s.status = 'submitted'
+                  AND (
+                    s.mode = 'online'
+                    OR (
+                      s.mode = 'paper'
+                      AND a2.kind = 'practice'
+                      AND s.file_key IS NOT NULL
+                      AND btrim(s.file_key) <> ''
+                    )
+                  )
+                ORDER BY s.submitted_at, s.id
                 LIMIT 1
-                FOR UPDATE SKIP LOCKED
+                FOR UPDATE OF s SKIP LOCKED
               )
-            RETURNING sub.id, sub.attempts, sub.answers, a.created_by, a.paper, c.grade_level
+            RETURNING sub.id, sub.attempts, sub.mode, sub.answers, sub.file_key,
+                      a.kind, a.created_by, a.paper, c.grade_level
             """
         )
         return cur.fetchone()
@@ -160,10 +182,26 @@ async def _wait(seconds: float, *signals: asyncio.Event) -> None:
             waiter.cancel()
 
 
+async def _load_paper_file(file_key: str) -> bytes:
+    try:
+        data, _ = await asyncio.to_thread(storage_service.get_object_bytes, file_key)
+        return data
+    except FileNotFoundError:
+        raise
+    except Exception as exc:
+        raise _StorageReadError("Không thể đọc tệp bài làm.") from exc
+
+
 def _failure(exc: Exception) -> tuple[bool, str]:
     """(có nên thử lại, thông báo cho giáo viên không kèm chi tiết nội bộ)."""
-    if isinstance(exc, GradingOutputError):
+    if isinstance(exc, (GradingOutputError, AnswerReaderError)):
         return True, OUTPUT_MESSAGE
+    if isinstance(exc, FileNotFoundError):
+        return False, MISSING_FILE_MESSAGE
+    if isinstance(exc, _StorageReadError):
+        return True, STORAGE_MESSAGE
+    if isinstance(exc, (PaperFileError, pdfium.PdfiumError)):
+        return False, PDF_ERROR_MESSAGE
     if isinstance(exc, httpx.HTTPStatusError):
         temporary = exc.response.status_code == 429 or exc.response.status_code >= 500
         return temporary, BUSY_MESSAGE if temporary else UNEXPECTED_MESSAGE
@@ -177,8 +215,13 @@ async def _grade(job: dict[str, Any], client: httpx.AsyncClient) -> float:
     submission_id, attempts = job["id"], job["attempts"]
     try:
         try:
-            with log_step("grading.submission", attempt=attempts), track_ai(job["created_by"], "grading"):
-                result = await grade_online(job, job, get_settings(), client)
+            with log_step("grading.submission", attempt=attempts, mode=job.get("mode")), track_ai(job["created_by"], "grading"):
+                if job.get("mode") == "paper":
+                    pdf_bytes = await _load_paper_file(job["file_key"])
+                    assignment = {"paper": job["paper"], "grade_level": job["grade_level"]}
+                    result = await grade_paper_practice(assignment, pdf_bytes, get_settings(), client)
+                else:
+                    result = await grade_online(job, job, get_settings(), client)
         except Exception as exc:
             temporary, message = _failure(exc)
             if temporary and attempts < MAX_ATTEMPTS:
