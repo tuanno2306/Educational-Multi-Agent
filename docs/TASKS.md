@@ -90,19 +90,19 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 ## E. Giao bài và làm bài online
 
-- [ ] **E1. Migration giao bài** (S) · Cần: C1
+- [x] **E1. Migration giao bài** (S) · Cần: C1
   `005_assignments.sql`: `assignments` (kind `practice`/`exam`, lớp, hạn nộp, review_id + version_id, tệp đề, tệp đáp án), `submissions` (duy nhất theo bài + học sinh).
   Trạng thái: `assigned → in_progress → submitted → grading → graded → published`, thêm `failed`.
-- [ ] **E2. API giao bài của giáo viên** (M) · Cần: E1, C2
+- [x] **E2. API giao bài của giáo viên** (M) · Cần: E1, C2
   `routers/assignments.py`: giao đề đã duyệt cho đúng học sinh của đề, danh sách, chi tiết, thu hồi khi chưa ai nộp.
-- [ ] **E3. API của học sinh** (M) · Cần: E1
+- [x] **E3. API của học sinh** (M) · Cần: E1
   `routers/student.py`: bài của em, xem đề, lưu nháp, nộp. Chỉ trả các trường trong danh sách cho phép.
   *Xong khi:* test xác nhận không lộ `answer`, `solution`, hồ sơ, kế hoạch đề trước khi công bố; không đọc được bài của bạn; không sửa được sau khi nộp.
-- [ ] **E4. Nút Giao bài và trang danh sách** (M) · Cần: E2
+- [x] **E4. Nút Giao bài và trang danh sách** (M) · Cần: E2
   Nút trong `PracticeReview.tsx` khi đề đã duyệt; `/assignments` có tình trạng nộp.
-- [ ] **E5. Trang Bài của em** (S) · Cần: E3, B9
+- [x] **E5. Trang Bài của em** (S) · Cần: E3, B9
   `/student`: cần làm, đã nộp, đã có kết quả. Ưu tiên màn hình điện thoại.
-- [ ] **E6. Màn hình làm bài** (L) · Cần: E3
+- [x] **E6. Màn hình làm bài** (L) · Cần: E3
   Bốn dạng câu, tự lưu nháp, nút chèn phân số/lũy thừa/đơn vị, xác nhận khi còn câu trống.
 
 ## F. Chấm bài online
