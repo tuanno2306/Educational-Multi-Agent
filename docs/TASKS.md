@@ -150,7 +150,7 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 - [x] **I1. Test phân quyền tổng thể** (M) · Cần: G4, H3
   Ma trận vai trò × API, chạy trên Postgres cục bộ.
-- [ ] **I2. Đưa migration lên Supabase** (S) · Cần: cột mốc tương ứng
+- [x] **I2. Đưa migration lên Supabase** (S) · Cần: cột mốc tương ứng
   Sao lưu trước; kiểm tra `teacher_id` cũ khớp `users`. **Chỉ chạy khi bạn đồng ý.** Sau đó tạo admin và gán giáo viên cho lớp cũ, nếu không giáo viên thấy danh sách trống.
 - [x] **I3. Triển khai** (M) · Cần: I1
   HTTPS, cookie Secure, sao lưu định kỳ, giới hạn dung lượng tải lên trong `docker/nginx.conf`.

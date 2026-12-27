@@ -125,10 +125,12 @@ Container chỉ mở cổng ở `127.0.0.1`. Đặt một proxy HTTPS (Caddy, Ng
 
 Script dùng `SUPABASE_DB_URL` trong `.env`; đặt biến môi trường `BACKUP_DATABASE_URL` hoặc `BACKUP_KEEP` để đổi. Chạy hằng ngày lúc 2 giờ sáng bằng cron: `0 2 * * * /đường/dẫn/scripts/backup_db.sh >> /đường/dẫn/backups/backup.log 2>&1`
 
-Khôi phục vào một database trống:
+Khôi phục vào một database trống. Supabase gắn thêm thuộc tính cột `pg_attver` mà Postgres thường không hiểu, nên lệnh `sed` bỏ thuộc tính này; dữ liệu không bị ảnh hưởng:
 
 ```bash
-docker run --rm -i --network host postgres:17 pg_restore --clean --if-exists --no-owner -d "$URL_DATABASE_TRONG" < backups/eduagent-....dump
+docker run --rm -i postgres:17 pg_restore --clean --if-exists --no-owner -f - < backups/eduagent-....dump \
+  | sed -E '/^ALTER TABLE ONLY .* SET \(pg_attver=[0-9]+\);$/d' \
+  | docker run --rm -i --network host postgres:17 psql "$URL_DATABASE_TRONG" -v ON_ERROR_STOP=1
 ```
 
 Bản sao lưu có thông tin học sinh, hãy cất nơi an toàn và chép thêm một bản ra máy khác. Tệp PDF nằm ở Supabase Storage, không có trong bản sao lưu này.
