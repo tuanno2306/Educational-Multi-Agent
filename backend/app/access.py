@@ -140,7 +140,7 @@ def require_submission(cur: Any, user: User, submission_id: UUID, *, lock: bool 
     cur.execute(
         f"""
         SELECT sub.id, sub.assignment_id, sub.student_id, sub.status, sub.mode, sub.answers,
-               sub.result, sub.score, sub.teacher_comment, sub.error, sub.submitted_at,
+               sub.file_key, sub.result, sub.score, sub.teacher_comment, sub.error, sub.submitted_at,
                sub.graded_at, sub.published_at,
                (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
                a.title, a.kind, a.due_at, a.paper, a.classroom_id, c.name AS classroom_name,

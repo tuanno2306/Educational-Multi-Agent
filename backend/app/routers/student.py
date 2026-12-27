@@ -1,21 +1,26 @@
+import asyncio
+import logging
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, StrictStr
 
-from app import grading_worker
+from app import grading_worker, paper_upload
 from app.auth import User, require_student
 from app.db import get_conn
 from app.papers import option_fields, paper_questions, text_field
+from app.storage import storage_service
 from app.submission_grading import result_questions
 
 router = APIRouter(prefix="/api/student", tags=["student"])
+logger = logging.getLogger("eduagent")
 
 _EDITABLE_STATUSES = frozenset({"assigned", "in_progress"})
 _MC_CHOICES = frozenset({"A", "B", "C", "D"})
 _MAX_ANSWER_LEN = 5000
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 
 class StudentAnswersPayload(BaseModel):
@@ -213,6 +218,8 @@ def get_student_submission(
                    a.instructions,
                    a.due_at,
                    sub.status,
+                   sub.mode,
+                   (sub.file_key IS NOT NULL AND btrim(sub.file_key) <> '') AS has_file,
                    sub.submitted_at,
                    (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
                    sub.answers,
@@ -243,6 +250,8 @@ def get_student_submission(
         "instructions": row["instructions"],
         "due_at": row["due_at"],
         "status": _student_status(row["status"]),
+        "mode": row["mode"],
+        "has_file": bool(row["has_file"]),
         "submitted_at": row["submitted_at"],
         "is_late": bool(row["is_late"]),
         "answers": answers,
@@ -393,3 +402,206 @@ def submit_student_answers(
         "is_late": is_late,
         "answers": _filter_student_answers(updated["answers"], set(question_types)),
     }
+
+
+def _check_paper_submittable(submission_id: UUID, student_id: UUID) -> dict[str, Any]:
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT sub.id, sub.status, a.due_at
+            FROM public.submissions sub
+            JOIN public.assignments a ON a.id = sub.assignment_id
+            WHERE sub.id = %s AND sub.student_id = %s
+            """,
+            (submission_id, student_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise HTTPException(404, "Không tìm thấy bài tập.")
+    if row["status"] not in _EDITABLE_STATUSES:
+        raise HTTPException(409, "Bài đã nộp, không thể sửa.")
+    return row
+
+
+async def _read_uploaded_files(files: list[UploadFile]) -> list[tuple[str, bytes]]:
+    max_files = paper_upload.MAX_UPLOAD_FILES
+    max_bytes = paper_upload.MAX_UPLOAD_BYTES
+    try:
+        if not files:
+            raise HTTPException(400, "Hãy chọn ít nhất một ảnh hoặc tệp PDF để nộp bài.")
+        if len(files) > max_files:
+            raise HTTPException(400, f"Chỉ được tải lên tối đa {max_files} tệp.")
+        items: list[tuple[str, bytes]] = []
+        total_bytes = 0
+        for index, upload in enumerate(files, start=1):
+            chunks: list[bytes] = []
+            file_size = 0
+            while True:
+                remaining = max_bytes - total_bytes
+                chunk = await upload.read(min(_UPLOAD_CHUNK_BYTES, remaining + 1))
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise HTTPException(413, "Tổng dung lượng các tệp vượt quá 50 MB.")
+                file_size += len(chunk)
+                chunks.append(chunk)
+            if file_size == 0:
+                raise HTTPException(400, f"Tệp thứ {index} bị rỗng.")
+            items.append((upload.filename or f"tep-{index}", b"".join(chunks)))
+        return items
+    finally:
+        for upload in files:
+            await upload.close()
+
+
+def _commit_paper_submission(
+    submission_id: UUID,
+    student_id: UUID,
+    file_key: str,
+) -> tuple[dict[str, Any] | None, bool]:
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE public.submissions
+            SET status = 'submitted',
+                mode = 'paper',
+                file_key = %s,
+                submitted_at = now(),
+                updated_at = now()
+            WHERE id = %s
+              AND student_id = %s
+              AND status IN ('assigned', 'in_progress')
+            RETURNING id AS submission_id, status, mode, submitted_at
+            """,
+            (file_key, submission_id, student_id),
+        )
+        updated = cur.fetchone()
+        if updated is None:
+            cur.execute(
+                "SELECT id FROM public.submissions WHERE id = %s AND student_id = %s",
+                (submission_id, student_id),
+            )
+            exists = cur.fetchone() is not None
+            conn.rollback()
+            return None, exists
+        conn.commit()
+        return updated, True
+
+
+async def _cleanup_uploaded_file(file_key: str) -> None:
+    try:
+        await asyncio.to_thread(storage_service.delete_objects, [file_key])
+    except Exception:
+        logger.warning("Không thể xóa tệp bài nộp dư thừa %s", file_key, exc_info=True)
+
+
+@router.post("/submissions/{submission_id}/paper")
+async def submit_student_paper(
+    submission_id: UUID,
+    response: Response,
+    files: list[UploadFile] = File(...),
+    user: User = Depends(require_student),
+):
+    response.headers["Cache-Control"] = "no-store"
+    if user.student_id is None:
+        for upload in files:
+            await upload.close()
+        raise HTTPException(404, "Không tìm thấy bài tập.")
+
+    try:
+        row = await asyncio.to_thread(_check_paper_submittable, submission_id, user.student_id)
+    except BaseException:
+        for upload in files:
+            await upload.close()
+        raise
+
+    uploaded_items = await _read_uploaded_files(files)
+    try:
+        pdf_bytes = await asyncio.to_thread(paper_upload.build_submission_pdf, uploaded_items)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    file_key = f"submissions/{submission_id}/{uuid4().hex}.pdf"
+    try:
+        await asyncio.to_thread(
+            storage_service.put_object_bytes,
+            file_key,
+            pdf_bytes,
+            "application/pdf",
+        )
+    except Exception as exc:
+        logger.exception("Không thể lưu tệp bài nộp %s", submission_id)
+        raise HTTPException(503, "Không thể lưu tệp bài nộp. Vui lòng thử lại.") from exc
+
+    try:
+        updated, exists = await asyncio.to_thread(
+            _commit_paper_submission,
+            submission_id,
+            user.student_id,
+            file_key,
+        )
+    except Exception:
+        await _cleanup_uploaded_file(file_key)
+        raise
+
+    if updated is None:
+        await _cleanup_uploaded_file(file_key)
+        if not exists:
+            raise HTTPException(404, "Không tìm thấy bài tập.")
+        raise HTTPException(409, "Bài đã nộp, không thể sửa.")
+
+    grading_worker.wake()
+    is_late = bool(
+        row["due_at"] is not None
+        and updated["submitted_at"] is not None
+        and updated["submitted_at"] > row["due_at"]
+    )
+    return {
+        "submission_id": updated["submission_id"],
+        "status": _student_status(updated["status"]),
+        "mode": updated["mode"],
+        "has_file": True,
+        "submitted_at": updated["submitted_at"],
+        "is_late": is_late,
+    }
+
+
+@router.get("/submissions/{submission_id}/file")
+def get_student_submission_file(
+    submission_id: UUID,
+    user: User = Depends(require_student),
+):
+    if user.student_id is None:
+        raise HTTPException(404, "Không tìm thấy bài tập.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT sub.file_key
+            FROM public.submissions sub
+            WHERE sub.id = %s AND sub.student_id = %s
+            """,
+            (submission_id, user.student_id),
+        )
+        row = cur.fetchone()
+
+    if row is None or not (row["file_key"] and str(row["file_key"]).strip()):
+        raise HTTPException(404, "Không tìm thấy tệp bài nộp.")
+
+    try:
+        data, _ = storage_service.get_object_bytes(row["file_key"])
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Không tìm thấy tệp bài nộp.") from exc
+    except Exception as exc:
+        raise HTTPException(503, "Không thể đọc tệp bài nộp.") from exc
+
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )

@@ -1,4 +1,5 @@
 import copy
+import logging
 from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -15,9 +16,11 @@ from app.auth import User, require_staff
 from app.db import get_conn
 from app.papers import option_fields, paper_questions, text_field
 from app.school_year import VN_TZ
+from app.storage import storage_service
 from app.submission_grading import result_questions, suggest_score
 
 router = APIRouter(prefix="/api/assignments", tags=["assignments"])
+logger = logging.getLogger("eduagent")
 
 _STRIPPED_PAPER_KEYS = frozenset(
     {"processing_timings", "warnings", "retrieval_seconds", "latency_seconds"}
@@ -338,7 +341,7 @@ def delete_assignment(
         require_assignment(cur, user, assignment_id)
         cur.execute(
             """
-            SELECT id, status
+            SELECT id, status, file_key
             FROM public.submissions
             WHERE assignment_id = %s
             ORDER BY id
@@ -354,6 +357,11 @@ def delete_assignment(
                 "Đã có học sinh nộp bài nên không thể thu hồi.",
             )
 
+        file_keys = list(dict.fromkeys(
+            str(row["file_key"]).strip()
+            for row in submissions
+            if row.get("file_key") and str(row["file_key"]).strip()
+        ))
         cur.execute(
             "DELETE FROM public.assignments WHERE id = %s RETURNING id",
             (assignment_id,),
@@ -362,6 +370,15 @@ def delete_assignment(
             conn.rollback()
             raise HTTPException(404, "Không tìm thấy bài giao.")
         conn.commit()
+    if file_keys:
+        try:
+            storage_service.delete_objects(file_keys)
+        except Exception:
+            logger.warning(
+                "Không thể xóa tệp bài nộp sau khi xóa bài giao %s",
+                assignment_id,
+                exc_info=True,
+            )
     return Response(status_code=204)
 
 
@@ -398,6 +415,7 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
             "profile_id", "full_name", "status", "mode", "submitted_at", "is_late", "graded_at", "published_at",
             "teacher_comment", "error",
         )},
+        "has_file": bool(row.get("file_key") and str(row["file_key"]).strip()),
         "score": _score(row["score"]),
         "suggested_score": _score(suggest_score(row["result"])),
         "questions": questions,
@@ -408,6 +426,33 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
 def get_submission(submission_id: UUID, user: User = Depends(require_staff)):
     with get_conn() as conn, conn.cursor() as cur:
         return _serialize_review(require_submission(cur, user, submission_id))
+
+
+@router.get("/submissions/{submission_id}/file")
+def get_submission_file(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id)
+
+    file_key = row.get("file_key")
+    if not (file_key and str(file_key).strip()):
+        raise HTTPException(404, "Không tìm thấy tệp bài nộp.")
+
+    try:
+        data, _ = storage_service.get_object_bytes(file_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Không tìm thấy tệp bài nộp.") from exc
+    except Exception as exc:
+        raise HTTPException(503, "Không thể đọc tệp bài nộp.") from exc
+
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.patch("/submissions/{submission_id}")

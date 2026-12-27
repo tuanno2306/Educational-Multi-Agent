@@ -378,6 +378,8 @@ class StudentApiTests(DatabaseTestCase):
                 "instructions",
                 "due_at",
                 "status",
+                "mode",
+                "has_file",
                 "submitted_at",
                 "is_late",
                 "answers",
@@ -385,6 +387,8 @@ class StudentApiTests(DatabaseTestCase):
             },
         )
         self.assertEqual(body["status"], "submitted")
+        self.assertEqual(body["mode"], "online")
+        self.assertTrue(body["has_file"])
         # answers filtered to valid exercise_ids only
         self.assertEqual(body["answers"], {"multiple_choice:0": "B"})
 
