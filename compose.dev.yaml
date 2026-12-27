@@ -1,0 +1,21 @@
+name: eduagent-dev
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: eduagent
+      POSTGRES_PASSWORD: eduagent
+      POSTGRES_DB: eduagent
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - eduagent-dev-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "eduagent", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  eduagent-dev-db:
