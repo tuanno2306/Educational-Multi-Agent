@@ -3,8 +3,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg import errors
-from psycopg.types.json import Jsonb
 
+from app.ability_scores import apply_scores
 from app.access import require_classroom, require_profile
 from app.auth import User, delete_user_sessions, hash_password, require_staff
 from app.db import get_conn
@@ -251,25 +251,18 @@ def create_student(payload: StudentCreate, user: User = Depends(require_staff)):
                 "SELECT code FROM public.ability_dimensions WHERE ability_tree_id = %s ORDER BY display_order",
                 (tree["id"],),
             )
-            dim_codes = [r["code"] for r in cur.fetchall()]
-            scores = {
-                code: float(payload.initial_scores.get(code, 5.0)) if payload.initial_scores else 5.0
-                for code in dim_codes
-            }
+            scores: dict[str, float] = {r["code"]: 5.0 for r in cur.fetchall()}
+            if payload.initial_scores:
+                scores.update(payload.initial_scores)
 
-            cur.execute(
-                """
-                SELECT public.teacher_update_student_profile(
-                  %s, %s::jsonb, %s, %s, %s, NULL
-                )
-                """,
-                (
-                    profile_id,
-                    Jsonb(scores),
-                    payload.plain_text_profile,
-                    payload.input_mode,
-                    "Khởi tạo hồ sơ học sinh mới",
-                ),
+            apply_scores(
+                cur,
+                profile_id,
+                scores=scores,
+                plain_text_profile=payload.plain_text_profile,
+                input_mode=payload.input_mode,
+                source="initial",
+                changed_by=user.id,
             )
 
             cur.execute(
@@ -282,6 +275,9 @@ def create_student(payload: StudentCreate, user: User = Depends(require_staff)):
         except HTTPException:
             conn.rollback()
             raise
+        except ValueError as exc:
+            conn.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except errors.UniqueViolation as exc:
             conn.rollback()
             if exc.diag.constraint_name == "students_student_code_key":
@@ -317,19 +313,14 @@ def teacher_update_profile(
     with get_conn() as conn, conn.cursor() as cur:
         require_profile(cur, user, profile_id)
         try:
-            cur.execute(
-                """
-                SELECT public.teacher_update_student_profile(
-                  %s, %s::jsonb, %s, %s, %s, NULL
-                )
-                """,
-                (
-                    profile_id,
-                    Jsonb(payload.ability_scores) if payload.ability_scores is not None else None,
-                    payload.plain_text_profile,
-                    payload.input_mode,
-                    None,
-                ),
+            apply_scores(
+                cur,
+                profile_id,
+                scores=payload.ability_scores,
+                plain_text_profile=payload.plain_text_profile,
+                input_mode=payload.input_mode,
+                source="teacher",
+                changed_by=user.id,
             )
             cur.execute(
                 "SELECT * FROM public.v_student_assessment_context WHERE student_profile_id = %s",
@@ -341,6 +332,9 @@ def teacher_update_profile(
         except HTTPException:
             conn.rollback()
             raise
+        except ValueError as exc:
+            conn.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             conn.rollback()
             logger.warning("Không thể cập nhật hồ sơ học sinh (%s)", type(exc).__name__)

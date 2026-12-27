@@ -142,3 +142,53 @@ def list_profile_practice_reviews(profile_id: UUID, user: User = Depends(require
             (profile_id,),
         )
         return {"items": cur.fetchall()}
+
+
+@router.get("/profiles/{profile_id}/ability-history")
+def list_profile_ability_history(profile_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        require_profile(cur, user, profile_id)
+        cur.execute(
+            """
+            SELECT ad.code, ad.name_vi AS name
+            FROM public.student_profiles sp
+            JOIN public.ability_dimensions ad ON ad.ability_tree_id = sp.ability_tree_id
+            WHERE sp.id = %s
+            ORDER BY ad.display_order, ad.id
+            """,
+            (profile_id,),
+        )
+        dimensions = cur.fetchall()
+
+        cur.execute(
+            """
+            SELECT sub.id,
+                   sub.created_at,
+                   sub.source,
+                   sub.scores,
+                   sub.total_score,
+                   u.full_name AS changed_by_name,
+                   a.title AS submission_title
+            FROM (
+              SELECT id, created_at, source, scores, total_score, changed_by, proposal_id
+              FROM public.ability_score_history
+              WHERE profile_id = %s
+              ORDER BY created_at DESC, id DESC
+              LIMIT 200
+            ) sub
+            LEFT JOIN public.users u ON u.id = sub.changed_by
+            LEFT JOIN public.ability_proposals ap ON ap.id = sub.proposal_id
+            LEFT JOIN public.submissions s ON s.id = ap.submission_id
+            LEFT JOIN public.assignments a ON a.id = s.assignment_id
+            ORDER BY sub.created_at ASC, sub.id ASC
+            """,
+            (profile_id,),
+        )
+        items = [
+            {
+                **row,
+                "total_score": float(row["total_score"]) if row["total_score"] is not None else None,
+            }
+            for row in cur.fetchall()
+        ]
+        return {"dimensions": dimensions, "items": items}
