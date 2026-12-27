@@ -24,3 +24,4 @@ stepverify_vi
 *.pdf
 *.html
 backend/tests
+backups
