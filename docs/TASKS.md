@@ -25,73 +25,73 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 ## A. Nền tảng
 
-- [ ] **A1. Postgres cục bộ và schema gốc** (S) · Cần: không
+- [x] **A1. Postgres cục bộ và schema gốc** (S) · Cần: không
   Dump chỉ schema từ Supabase vào `backend/schema/baseline.sql`, thêm `compose.dev.yaml` chạy Postgres 17. Bỏ dòng `/backend/migrations/` trong `.gitignore`.
   *Xong khi:* database trống dựng lên được từ repo và chạy được trang Lớp học với dữ liệu cây năng lực.
-- [ ] **A2. Migration tài khoản** (S) · Cần: A1
+- [x] **A2. Migration tài khoản** (S) · Cần: A1
   `backend/migrations/002_accounts.sql`: bảng `users` (username, password_hash, full_name, role, student_id, is_active, must_change_password), `sessions` (token_hash, user_id, expires_at); FK cho `classrooms.teacher_id`; `documents.uploaded_by`. Bật RLS, không tạo policy.
   *Xong khi:* chạy được trên database cục bộ và không xóa dữ liệu nào.
-- [ ] **A3. Dọn dữ liệu khỏi Git** (S) · Cần: không
+- [x] **A3. Dọn dữ liệu khỏi Git** (S) · Cần: không
   Ignore cả `output/`, `git rm --cached` tệp trong `output/practice-reviews/`. Tệp vẫn còn trong lịch sử Git; bạn quyết định có xóa lịch sử không.
   *Xong khi:* `git ls-files output` không trả gì.
 
 ## B. Đăng nhập và phân quyền
 
-- [ ] **B1. Lõi xác thực** (M) · Cần: A2
+- [x] **B1. Lõi xác thực** (M) · Cần: A2
   `backend/app/auth.py`: băm argon2, tạo và hủy phiên (chỉ lưu hash của token), `current_user`, `require_role`. Thêm `argon2-cffi` vào `requirements.txt`.
   *Xong khi:* có test cho mật khẩu sai, phiên hết hạn, tài khoản bị khóa.
-- [ ] **B2. API đăng nhập** (S) · Cần: B1
+- [x] **B2. API đăng nhập** (S) · Cần: B1
   `routers/auth.py`: login, logout, me, đổi mật khẩu. Cookie httpOnly, SameSite=Lax, cờ Secure qua env. Giới hạn số lần đăng nhập sai.
-- [ ] **B3. Lệnh tạo admin đầu tiên** (S) · Cần: B1
+- [x] **B3. Lệnh tạo admin đầu tiên** (S) · Cần: B1
   `python -m app.create_admin`, nhập mật khẩu qua prompt.
-- [ ] **B4. Chặn mọi API chưa đăng nhập** (S) · Cần: B1
+- [x] **B4. Chặn mọi API chưa đăng nhập** (S) · Cần: B1
   Gắn dependency khi `include_router` trong `main.py`. Công khai: `/api/live`, login. Chỉ admin: `/api/health`, `/api/vectors/setup`, `/api/vectors/datasets*`.
   *Xong khi:* test duyệt toàn bộ `app.routes` và báo lỗi nếu có route quên bảo vệ.
-- [ ] **B5. Quyền trên lớp và hồ sơ** (M) · Cần: B4
+- [x] **B5. Quyền trên lớp và hồ sơ** (M) · Cần: B4
   `backend/app/access.py`, áp dụng vào `routers/classrooms.py` và `routers/assessment.py`. Tạo lớp thì tự gán `teacher_id`.
   *Xong khi:* giáo viên A nhận 404 với lớp và hồ sơ của giáo viên B.
-- [ ] **B6. Quyền trên học liệu và tệp** (M) · Cần: B4
+- [x] **B6. Quyền trên học liệu và tệp** (M) · Cần: B4
   `routers/materials.py`: ghi `uploaded_by`, chỉ xóa tài liệu của mình (admin xóa tất cả), lượt xử lý chỉ người tạo xem/hủy, `/api/files/*` chỉ giáo viên và admin.
-- [ ] **B7. Quyền khi sinh đề** (S) · Cần: B5
+- [x] **B7. Quyền khi sinh đề** (S) · Cần: B5
   `routers/generator.py` và tạo phiên duyệt: bắt buộc `student_profile_id` thuộc lớp của giáo viên.
-- [ ] **B8. Trang đăng nhập** (M) · Cần: B2
+- [x] **B8. Trang đăng nhập** (M) · Cần: B2
   `/login`, đổi mật khẩu lần đầu, `AuthProvider`. Thêm `credentials: "include"` vào `apiFetch` (`lib/api.ts`), `assessment/page.tsx`, `PdfLibrary.tsx`. Gặp 401 thì về trang đăng nhập.
-- [ ] **B9. Menu theo vai trò** (S) · Cần: B8
+- [x] **B9. Menu theo vai trò** (S) · Cần: B8
   `AppShell.tsx`: menu riêng từng vai trò, tên người dùng, đăng xuất, bỏ mục "Sắp ra mắt". Vào nhầm khu vực thì chuyển về trang của mình.
-- [ ] **B10. Sửa test hiện có** (S) · Cần: B4–B7
+- [x] **B10. Sửa test hiện có** (S) · Cần: B4–B7
   `test_exercise_generator.py`, `test_material_pipeline.py` dùng người dùng giả qua `dependency_overrides`.
 
 ## C. Lưu kết quả vào database
 
-- [ ] **C1. Migration kết quả** (S) · Cần: A2
+- [x] **C1. Migration kết quả** (S) · Cần: A2
   `003_results.sql`: `practice_reviews` (profile_id, created_by, approved_version_id, `data jsonb`), `assessment_results` (run_id + profile_id, assessment, parsed_questions, generation_plan, learning_profile, practice_config).
-- [ ] **C2. Phiên duyệt đề dùng database** (M) · Cần: C1, B5
+- [x] **C2. Phiên duyệt đề dùng database** (M) · Cần: C1, B5
   `practice_reviews.py`: thay phần thân `load_review`/`save_review`, giữ chữ ký hàm. Kiểm tra quyền sở hữu trong `routers/practice_review.py`. Sửa test đang patch `REVIEW_DIR`.
-- [ ] **C3. Lưu kết quả chấm** (S) · Cần: C1
+- [x] **C3. Lưu kết quả chấm** (S) · Cần: C1
   `routers/assessment.py`: ghi `assessment_results` sau `save_result`. Vẫn giữ tệp trong `output/` cho debug và học liệu của Generator.
-- [ ] **C4. API lịch sử** (S) · Cần: C2, C3
+- [x] **C4. API lịch sử** (S) · Cần: C2, C3
   Liệt kê kết quả chấm và đề luyện theo học sinh.
-- [ ] **C5. Trang hồ sơ học sinh** (M) · Cần: C4
+- [x] **C5. Trang hồ sơ học sinh** (M) · Cần: C4
   `/students/[profileId]`: năng lực, lịch sử chấm, đề luyện. Mở lại kết quả cũ và sinh đề từ đó, dùng lại `AssessmentResult`, `ExerciseGenerator`.
 
 ## D. Admin
 
-- [ ] **D1. API tài khoản** (M) · Cần: B4
+- [x] **D1. API tài khoản** (M) · Cần: B4
   `routers/admin.py`: liệt kê, tạo, khóa, đặt lại mật khẩu (hủy luôn các phiên cũ).
-- [ ] **D2. Cấp tài khoản cả lớp** (M) · Cần: D1
+- [x] **D2. Cấp tài khoản cả lớp** (M) · Cần: D1
   Tạo hàng loạt cho học sinh chưa có tài khoản, mật khẩu tạm hiện một lần, bản in được. Giáo viên đặt lại được mật khẩu cho học sinh lớp mình.
-- [ ] **D3. Trang Tài khoản** (M) · Cần: D1, D2, B9
-- [ ] **D4. Trang Lớp học và phân công** (S) · Cần: D1, B9
+- [x] **D3. Trang Tài khoản** (M) · Cần: D1, D2, B9
+- [x] **D4. Trang Lớp học và phân công** (S) · Cần: D1, B9
   Gán hoặc đổi giáo viên; lọc lớp chưa có giáo viên.
-- [ ] **D5. Trang Tổng quan** (S) · Cần: D1, B9
+- [x] **D5. Trang Tổng quan** (S) · Cần: D1, B9
   Số tài khoản, lớp, tình trạng dịch vụ từ `/api/health`.
-- [ ] **D6. Theo dõi lượt dùng AI** (M) · Cần: C1, B9
+- [x] **D6. Theo dõi lượt dùng AI** (M) · Cần: C1, B9
   Bảng `ai_usage`; ghi tại `generate_json` (`agents/gemini.py`), người dùng và chức năng truyền qua contextvar. Trang xem theo ngày, giáo viên, chức năng.
 
 ## E. Giao bài và làm bài online
 
 - [ ] **E1. Migration giao bài** (S) · Cần: C1
-  `004_assignments.sql`: `assignments` (kind `practice`/`exam`, lớp, hạn nộp, review_id + version_id, tệp đề, tệp đáp án), `submissions` (duy nhất theo bài + học sinh).
+  `005_assignments.sql`: `assignments` (kind `practice`/`exam`, lớp, hạn nộp, review_id + version_id, tệp đề, tệp đáp án), `submissions` (duy nhất theo bài + học sinh).
   Trạng thái: `assigned → in_progress → submitted → grading → graded → published`, thêm `failed`.
 - [ ] **E2. API giao bài của giáo viên** (M) · Cần: E1, C2
   `routers/assignments.py`: giao đề đã duyệt cho đúng học sinh của đề, danh sách, chi tiết, thu hồi khi chưa ai nộp.
@@ -136,7 +136,7 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 ## H. Năng lực và thống kê
 
 - [ ] **H1. Lịch sử điểm năng lực** (S) · Cần: C1
-  `005_ability.sql`: `ability_score_history`, `ability_proposals`. Sửa tay cũng ghi lịch sử.
+  `006_ability.sql`: `ability_score_history`, `ability_proposals`. Sửa tay cũng ghi lịch sử.
 - [ ] **H2. Agent đề xuất** (M) · Cần: H1, F4
   `agents/ability_advisor.py`: chạy sau khi công bố, mỗi thay đổi tối đa ±1 và kèm câu làm căn cứ; thiếu căn cứ thì giữ nguyên.
 - [ ] **H3. Giáo viên duyệt đề xuất** (M) · Cần: H2, C5
