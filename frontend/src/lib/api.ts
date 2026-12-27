@@ -1,4 +1,5 @@
 import type {
+  AbilityHistoryResponse,
   AbilityProposalItem,
   AbilityProposalStatus,
   AdminOverview,
@@ -14,6 +15,7 @@ import type {
   AuthUser,
   BulkStudentAccountsResult,
   Classroom,
+  ClassroomOverview,
   DifferentiationBand,
   DocumentItem,
   DocumentLibrary,
@@ -30,6 +32,7 @@ import type {
   StudentAnswers,
   StudentAssignmentItem,
   StudentProfile,
+  StudentProgressResponse,
   StudentSubmission,
   SubmissionDetail,
   SubmissionReviewInput,
@@ -276,6 +279,9 @@ export const api = {
       body: JSON.stringify({ teacher_id: teacherId }),
     }),
 
+  getClassroomOverview: (classroomId: string, days: number, signal?: AbortSignal) =>
+    apiFetch<ClassroomOverview>(`/api/classrooms/${classroomId}/overview?days=${days}`, { signal }),
+
   listClassroomStudents: (classroomId: string, signal?: AbortSignal) =>
     apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`, { signal }),
 
@@ -330,6 +336,9 @@ export const api = {
 
   listProfilePracticeReviews: (profileId: string, signal?: AbortSignal) =>
     apiFetch<{ items: PracticeReviewHistoryItem[] }>(`/api/profiles/${profileId}/practice-reviews`, { signal }),
+
+  getProfileAbilityHistory: (profileId: string, signal?: AbortSignal) =>
+    apiFetch<AbilityHistoryResponse>(`/api/profiles/${profileId}/ability-history`, { signal }),
 
   listProfileAbilityProposals: (
     profileId: string,
@@ -440,6 +449,8 @@ export const api = {
 
   listStudentAssignments: (signal?: AbortSignal) =>
     apiFetch<{ items: StudentAssignmentItem[] }>("/api/student/assignments", { signal }),
+  getStudentProgress: (signal?: AbortSignal) =>
+    apiFetch<StudentProgressResponse>("/api/student/progress", { signal }),
   getStudentSubmission: (id: string, signal?: AbortSignal) =>
     apiFetch<StudentSubmission>(`/api/student/submissions/${id}`, { signal }),
   saveStudentAnswers: (id: string, answers: StudentAnswers, init?: Pick<RequestInit, "keepalive" | "signal">) =>

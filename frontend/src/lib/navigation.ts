@@ -22,16 +22,6 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
-// bật ở việc H4
-export const PLANNED_STUDENT_NAV: NavItem[] = [
-  {
-    href: "/student/progress",
-    label: "Tiến bộ của em",
-    desc: "Theo dõi kết quả luyện tập",
-    icon: TrendingUp,
-  },
-];
-
 export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   teacher: [
     {
@@ -109,6 +99,12 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
       label: "Bài của em",
       desc: "Bài luyện tập được giao",
       icon: ClipboardList,
+    },
+    {
+      href: "/student/progress",
+      label: "Tiến bộ của em",
+      desc: "Theo dõi kết quả luyện tập",
+      icon: TrendingUp,
     },
   ],
 };

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import {
   ArrowUpRight,
+  BarChart3,
   KeyRound,
   Plus,
   RefreshCw,
@@ -78,7 +79,9 @@ export default function ClassroomsPage() {
       const res = await api.listClassrooms();
       setClassrooms(res.items);
       if (res.items.length > 0 && !selectedClassId) {
-        setSelectedClassId(res.items[0].id);
+        // Từ trang tổng quan quay lại thì mở đúng lớp vừa xem.
+        const wanted = new URLSearchParams(window.location.search).get("class");
+        setSelectedClassId((res.items.find((c) => c.id === wanted) ?? res.items[0]).id);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Không thể tải danh sách lớp học");
@@ -316,6 +319,16 @@ export default function ClassroomsPage() {
               </option>
             ))}
           </select>
+
+          {activeClass && (
+            <Link
+              href={`/classrooms/${activeClass.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+            >
+              <BarChart3 className="h-4 w-4" />
+              Tổng quan lớp
+            </Link>
+          )}
 
           <button
             type="button"

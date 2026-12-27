@@ -609,3 +609,70 @@ export interface AbilityProposalItem {
   is_stale: boolean;
   changes: AbilityProposalChange[];
 }
+
+export interface AbilityDimensionRef {
+  code: string;
+  name: string;
+}
+
+export type AbilityHistorySource = "initial" | "teacher" | "proposal";
+
+export interface AbilityHistoryItem {
+  id: number;
+  created_at: string;
+  source: AbilityHistorySource;
+  scores: Record<string, number>;
+  total_score: number | null;
+  changed_by_name: string | null;
+  submission_title: string | null;
+}
+
+export interface AbilityHistoryResponse {
+  dimensions: AbilityDimensionRef[];
+  items: AbilityHistoryItem[];
+}
+
+export interface StudentAbilityPoint {
+  created_at: string;
+  scores: Record<string, number>;
+}
+
+export interface StudentProgressResult {
+  submission_id: string;
+  title: string;
+  kind: "practice" | "exam";
+  published_at: string;
+  score: number;
+}
+
+export interface StudentProgressResponse {
+  dimensions: AbilityDimensionRef[];
+  ability: StudentAbilityPoint[];
+  results: StudentProgressResult[];
+}
+
+export interface ClassroomOverview {
+  classroom: { id: string; name: string; grade_level: number };
+  days: number;
+  student_count: number;
+  assignment_count: number;
+  submissions: { assigned: number; submitted: number; on_time: number; late: number; overdue_missing: number };
+  waiting_review: number;
+  failed: number;
+  pending_proposals: number;
+  score_by_assignment: {
+    assignment_id: string;
+    title: string;
+    kind: "practice" | "exam";
+    created_at: string;
+    published_count: number;
+    average: number;
+  }[];
+  common_errors: { error_type: string; count: number; student_count: number }[];
+  attention: {
+    profile_id: string | null;
+    student_id: string;
+    full_name: string;
+    reasons: { code: "missing" | "low" | "drop"; text: string }[];
+  }[];
+}

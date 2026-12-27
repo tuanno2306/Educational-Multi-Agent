@@ -13,17 +13,32 @@ import {
   FileText,
   LoaderCircle,
   RefreshCw,
+  TrendingUp,
 } from "lucide-react";
 import { AbilityProposals } from "@/components/AbilityProposals";
 import { AbilityRadarChart } from "@/components/AbilityRadarChart";
+import { AbilityTrend, type AbilityTrendExtraColumn } from "@/components/AbilityTrend";
 import { AssessmentRunCard } from "@/components/AssessmentRunCard";
 import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
 import type {
+  AbilityHistoryItem,
+  AbilityHistoryResponse,
   AssessmentHistoryItem,
   AssessmentRunResult,
   PracticeReviewHistoryItem,
   StudentProfile,
 } from "@/lib/types";
+
+function abilitySourceLabel(item: AbilityHistoryItem): string {
+  if (item.source === "initial") return "Ban đầu";
+  if (item.source === "teacher") return "Thầy cô sửa";
+  return item.submission_title ? `Duyệt đề xuất (${item.submission_title})` : "Duyệt đề xuất";
+}
+
+const HISTORY_EXTRA_COLUMNS: AbilityTrendExtraColumn<AbilityHistoryItem>[] = [
+  { header: "Nguồn", render: (item) => abilitySourceLabel(item) },
+  { header: "Người sửa", render: (item) => item.changed_by_name || "—" },
+];
 
 function formatDateTime(iso: string): string {
   const date = new Date(iso);
@@ -41,6 +56,11 @@ export default function StudentProfilePage() {
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileTick, setProfileTick] = useState(0);
+
+  const [abilityHistory, setAbilityHistory] = useState<AbilityHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyTick, setHistoryTick] = useState(0);
 
   const [assessments, setAssessments] = useState<AssessmentHistoryItem[]>([]);
   const [assessmentsLoading, setAssessmentsLoading] = useState(true);
@@ -71,9 +91,42 @@ export default function StudentProfilePage() {
       .catch(() => {
         // Giữ dữ liệu hiện có nếu tải lại nền bị lỗi mạng tạm thời.
       });
+    api
+      .getProfileAbilityHistory(profileId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setAbilityHistory(data);
+          setHistoryError(null);
+        }
+      })
+      .catch(() => {
+        // Giữ dữ liệu hiện có nếu tải lại nền bị lỗi mạng tạm thời.
+      });
   }, [profileId]);
 
   useEffect(() => () => refreshController.current?.abort(), [profileId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    setHistoryError(null);
+    api
+      .getProfileAbilityHistory(profileId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setAbilityHistory(data);
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) {
+          setHistoryError(
+            e instanceof Error ? e.message : "Không thể tải lịch sử thay đổi năng lực."
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      });
+    return () => controller.abort();
+  }, [profileId, historyTick]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -353,6 +406,47 @@ export default function StudentProfilePage() {
 
       {/* Section 1.5: Đề xuất cập nhật năng lực */}
       <AbilityProposals profileId={profileId} onProfileUpdated={refreshProfile} />
+
+      {/* Section 1.6: Thay đổi năng lực */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TrendingUp aria-hidden className="h-5 w-5 text-blue-600" />
+            <h2 className="text-base font-semibold text-slate-900">Thay đổi năng lực</h2>
+          </div>
+        </div>
+
+        {historyLoading ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
+            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            Đang tải lịch sử thay đổi năng lực…
+          </div>
+        ) : historyError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {historyError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setHistoryTick((n) => n + 1)}
+              className="rounded-lg border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : abilityHistory ? (
+          <AbilityTrend
+            dimensions={abilityHistory.dimensions}
+            items={abilityHistory.items}
+            extraColumns={HISTORY_EXTRA_COLUMNS}
+            emptyMessage="Chưa có mốc lịch sử điểm năng lực nào được ghi nhận."
+          />
+        ) : null}
+      </section>
 
       {/* Section 2: Bài đã chấm */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
