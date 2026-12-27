@@ -1,4 +1,6 @@
 import type {
+  AbilityProposalItem,
+  AbilityProposalStatus,
   AdminOverview,
   AdminUsageResponse,
   AdminUserItem,
@@ -329,6 +331,27 @@ export const api = {
   listProfilePracticeReviews: (profileId: string, signal?: AbortSignal) =>
     apiFetch<{ items: PracticeReviewHistoryItem[] }>(`/api/profiles/${profileId}/practice-reviews`, { signal }),
 
+  listProfileAbilityProposals: (
+    profileId: string,
+    status: AbilityProposalStatus | "all" = "pending",
+    signal?: AbortSignal
+  ) =>
+    apiFetch<{ items: AbilityProposalItem[] }>(
+      `/api/profiles/${profileId}/ability-proposals?status=${encodeURIComponent(status)}`,
+      { signal }
+    ),
+
+  acceptAbilityProposal: (proposalId: string, scores: Record<string, number>) =>
+    apiFetch<AbilityProposalItem>(`/api/ability-proposals/${proposalId}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ scores }),
+    }),
+
+  dismissAbilityProposal: (proposalId: string) =>
+    apiFetch<AbilityProposalItem>(`/api/ability-proposals/${proposalId}/dismiss`, {
+      method: "POST",
+    }),
+
   createStudent: (body: {
     classroom_id: string;
     student_code?: string;
@@ -409,6 +432,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ practice_config }),
       signal,
+    }),
+  proposeSubmissionAbilities: (id: string) =>
+    apiFetch<{ queued: boolean }>(`/api/assignments/submissions/${id}/propose-abilities`, {
+      method: "POST",
     }),
 
   listStudentAssignments: (signal?: AbortSignal) =>

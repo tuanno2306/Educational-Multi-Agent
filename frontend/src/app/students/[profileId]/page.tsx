@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   LoaderCircle,
   RefreshCw,
 } from "lucide-react";
+import { AbilityProposals } from "@/components/AbilityProposals";
 import { AbilityRadarChart } from "@/components/AbilityRadarChart";
 import { AssessmentRunCard } from "@/components/AssessmentRunCard";
 import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
@@ -56,6 +57,23 @@ export default function StudentProfilePage() {
   const [detailLoading, setDetailLoading] = useState<Record<string, boolean>>({});
   const [detailErrors, setDetailErrors] = useState<Record<string, string>>({});
   const detailControllers = useRef<Map<string, AbortController>>(new Map());
+  const refreshController = useRef<AbortController | null>(null);
+
+  const refreshProfile = useCallback(() => {
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
+    api
+      .getProfile(profileId, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setProfile(data);
+      })
+      .catch(() => {
+        // Giữ dữ liệu hiện có nếu tải lại nền bị lỗi mạng tạm thời.
+      });
+  }, [profileId]);
+
+  useEffect(() => () => refreshController.current?.abort(), [profileId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -332,6 +350,9 @@ export default function StudentProfilePage() {
           </p>
         )}
       </section>
+
+      {/* Section 1.5: Đề xuất cập nhật năng lực */}
+      <AbilityProposals profileId={profileId} onProfileUpdated={refreshProfile} />
 
       {/* Section 2: Bài đã chấm */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

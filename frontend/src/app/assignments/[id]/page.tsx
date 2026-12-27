@@ -24,6 +24,7 @@ export default function AssignmentDetailPage() {
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState("");
   const [published, setPublished] = useState<PublishAllResult | null>(null);
+  const [profileIdsByStudent, setProfileIdsByStudent] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,6 +40,28 @@ export default function AssignmentDetailPage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, tick]);
+
+  const hasPendingProposals = assignment?.submissions.some(({ pending_proposals }) => (pending_proposals ?? 0) > 0) ?? false;
+  const classroomId = assignment?.classroom_id;
+
+  useEffect(() => {
+    if (!classroomId || !hasPendingProposals) return;
+    const controller = new AbortController();
+    api
+      .listClassroomStudents(classroomId, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const map: Record<string, string> = {};
+        for (const item of res.items) {
+          map[item.student_id] = item.student_profile_id;
+        }
+        setProfileIdsByStudent(map);
+      })
+      .catch(() => {
+        // Không làm gián đoạn trang chi tiết nếu tải danh sách hồ sơ bị lỗi tạm thời.
+      });
+    return () => controller.abort();
+  }, [classroomId, hasPendingProposals]);
 
   // Bài đang chấm: tự cập nhật. Lỗi mạng tạm thời thì bỏ qua, lần sau thử lại.
   usePolling(assignment?.submissions.some(({ status }) => isBeingGraded(status)) ?? false, async (signal) => {
@@ -199,12 +222,30 @@ export default function AssignmentDetailPage() {
                 <tbody className="divide-y divide-slate-100">
                   {assignment.submissions.map((submission) => {
                     const status = submissionStatusMeta[submission.status];
+                    const pendingCount = submission.pending_proposals ?? 0;
+                    const profileId = profileIdsByStudent[submission.student_id];
                     return (
                       <tr key={submission.id}>
                         <td className="px-4 py-3 font-medium text-slate-900">
-                          {hasWork(submission.status)
-                            ? <Link href={`/assignments/submissions/${submission.id}`} className="text-blue-700 hover:underline">{submission.full_name}</Link>
-                            : submission.full_name}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hasWork(submission.status)
+                              ? <Link href={`/assignments/submissions/${submission.id}`} className="text-blue-700 hover:underline">{submission.full_name}</Link>
+                              : <span>{submission.full_name}</span>}
+                            {pendingCount > 0 && (
+                              profileId ? (
+                                <Link
+                                  href={`/students/${profileId}`}
+                                  className="inline-flex items-center whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                                >
+                                  {pendingCount} đề xuất chờ duyệt
+                                </Link>
+                              ) : (
+                                <span className="inline-flex items-center whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                  {pendingCount} đề xuất chờ duyệt
+                                </span>
+                              )
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${status.badgeClass}`}>{status.label}</span>

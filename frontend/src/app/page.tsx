@@ -444,93 +444,110 @@ export default function ClassroomsPage() {
               {filteredStudents.map((st) => {
                 const isSelected = st.student_profile_id === selectedProfileId;
                 const band = st.differentiation_band ? BAND_META[st.differentiation_band] : null;
+                const pendingCount = st.pending_proposals ?? 0;
                 return (
-                  <button
+                  <div
                     key={st.student_profile_id}
-                    type="button"
-                    onClick={() => setSelectedProfileId(st.student_profile_id)}
-                    className={`w-full px-4 py-3.5 text-left transition flex flex-col gap-2 ${
+                    className={`px-4 py-3.5 transition ${
                       isSelected ? "bg-blue-50/50" : "hover:bg-slate-50/70"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex items-center gap-2.5">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold border ${
-                            isSelected
-                              ? "border-blue-300 bg-blue-600 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-700"
-                          }`}
-                        >
-                          {st.full_name.split(" ").slice(-1)[0]?.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-sm text-slate-900 truncate">
-                              {st.full_name}
-                            </span>
-                            {st.student_code && (
-                              <span className="font-mono text-xs text-slate-400">
-                                {st.student_code}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
-                            {st.username ? (
-                              <>
-                                <span className="font-mono text-slate-500">@{st.username}</span>
-                                {st.account_active === false && (
-                                  <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
-                                    Đã khóa
-                                  </span>
-                                )}
-                              </>
-                            ) : (
-                              <span className="text-slate-400">Chưa có tài khoản</span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0 space-y-1">
-                        <div className="font-mono text-sm font-semibold text-slate-900">
-                          {st.current_total_score !== null
-                            ? `${Number(st.current_total_score).toFixed(1)}`
-                            : "—"}
-                          <span className="text-xs font-normal text-slate-400">/50</span>
-                        </div>
-                        {band && (
-                          <span
-                            className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${band.badgeClass}`}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProfileId(st.student_profile_id)}
+                      className="flex w-full flex-col gap-2 text-left"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex items-center gap-2.5">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold border ${
+                              isSelected
+                                ? "border-blue-300 bg-blue-600 text-white"
+                                : "border-slate-200 bg-slate-50 text-slate-700"
+                            }`}
                           >
-                            {band.short}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Mini 5-skill score bar */}
-                    <div className="grid grid-cols-5 gap-1.5 pt-1">
-                      {GDPT_DIMENSIONS.map((d) => {
-                        const ab = st.abilities.find((a) => a.dimension_code === d.code);
-                        const val = ab ? Number(ab.score) : 0;
-                        return (
-                          <div key={d.code} className="space-y-0.5">
-                            <div className="flex items-center justify-between text-[10px] text-slate-400">
-                              <span className="truncate">{d.short.split(" ")[0]}</span>
-                              <span className="font-mono text-slate-600">{val.toFixed(1)}</span>
+                            {st.full_name.split(" ").slice(-1)[0]?.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium text-sm text-slate-900 truncate">
+                                {st.full_name}
+                              </span>
+                              {st.student_code && (
+                                <span className="font-mono text-xs text-slate-400">
+                                  {st.student_code}
+                                </span>
+                              )}
                             </div>
-                            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-blue-500"
-                                style={{ width: `${Math.min(100, val * 10)}%` }}
-                              />
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                              {st.username ? (
+                                <>
+                                  <span className="font-mono text-slate-500">@{st.username}</span>
+                                  {st.account_active === false && (
+                                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                                      Đã khóa
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-slate-400">Chưa có tài khoản</span>
+                              )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  </button>
+                        </div>
+
+                        <div className="text-right shrink-0 space-y-1">
+                          <div className="font-mono text-sm font-semibold text-slate-900">
+                            {st.current_total_score !== null
+                              ? `${Number(st.current_total_score).toFixed(1)}`
+                              : "—"}
+                            <span className="text-xs font-normal text-slate-400">/50</span>
+                          </div>
+                          {band && (
+                            <span
+                              className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${band.badgeClass}`}
+                            >
+                              {band.short}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Mini 5-skill score bar */}
+                      <div className="grid grid-cols-5 gap-1.5 pt-1">
+                        {GDPT_DIMENSIONS.map((d) => {
+                          const ab = st.abilities.find((a) => a.dimension_code === d.code);
+                          const val = ab ? Number(ab.score) : 0;
+                          return (
+                            <div key={d.code} className="space-y-0.5">
+                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                <span className="truncate">{d.short.split(" ")[0]}</span>
+                                <span className="font-mono text-slate-600">{val.toFixed(1)}</span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-blue-500"
+                                  style={{ width: `${Math.min(100, val * 10)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </button>
+
+                    {pendingCount > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center">
+                        <Link
+                          href={`/students/${st.student_profile_id}`}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                        >
+                          {pendingCount} đề xuất chờ duyệt
+                          <ArrowUpRight aria-hidden className="h-3.5 w-3.5 shrink-0" />
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

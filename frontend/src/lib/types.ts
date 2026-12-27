@@ -45,6 +45,7 @@ export interface StudentProfile {
   username?: string | null;
   account_active?: boolean | null;
   is_active?: boolean;
+  pending_proposals?: number;
 }
 
 export interface AdminUserItem {
@@ -409,6 +410,7 @@ export interface AssignmentSubmission {
   is_late: boolean;
   has_file: boolean;
   score: number | null;
+  pending_proposals?: number;
 }
 
 export interface AssignmentDetail {
@@ -575,4 +577,35 @@ export interface StudentResult {
   teacher_comment: string | null;
   published_at: string | null;
   questions: StudentQuestionResult[];
+}
+
+export type AbilityProposalStatus = "pending" | "accepted" | "dismissed";
+
+export interface AbilityProposalEvidence {
+  exercise_id: string;
+  label: string;
+}
+
+export interface AbilityProposalChange {
+  dimension_code: string;
+  dimension_name: string;
+  current_score: number | null;
+  proposed_score: number | null;
+  live_score: number | null;
+  accepted_score?: number | null;
+  reason: string;
+  evidence: AbilityProposalEvidence[];
+}
+
+export interface AbilityProposalItem {
+  id: string;
+  status: AbilityProposalStatus;
+  created_at: string;
+  decided_at: string | null;
+  decided_by_name: string | null;
+  summary: string | null;
+  submission_id: string;
+  assignment_title: string | null;
+  is_stale: boolean;
+  changes: AbilityProposalChange[];
 }

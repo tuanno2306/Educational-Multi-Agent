@@ -85,6 +85,10 @@ function Review({ submission, siblings, onChange }: {
   const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [proposing, setProposing] = useState(false);
+  const [proposeNotice, setProposeNotice] = useState("");
+  const [proposeError, setProposeError] = useState("");
+  const proposingRef = useRef(false);
   const [confirming, setConfirming] = useState<Exclude<Action, "save"> | null>(null);
 
   // Câu chưa rõ lên đầu. Giữ nguyên thứ tự trong lúc sửa để câu đang xem không nhảy chỗ.
@@ -166,6 +170,23 @@ function Review({ submission, siblings, onChange }: {
   const showQuestions = submission.mode !== "paper" || marks.length > 0;
   // Câu chưa rõ mà chỉ sửa nhận xét thì chưa lưu được, vì máy chủ cần một kết luận.
   const feedbackOnUnknown = Object.values(edits).some(({ correctness }) => correctness === "unknown");
+
+  async function proposeAbilities() {
+    if (proposingRef.current) return;
+    proposingRef.current = true;
+    setProposing(true);
+    setProposeNotice("");
+    setProposeError("");
+    try {
+      await api.proposeSubmissionAbilities(submission.id);
+      setProposeNotice("Đã xếp hàng. Đề xuất sẽ hiện ở hồ sơ học sinh.");
+    } catch (e) {
+      setProposeError(messageOf(e, "Chưa xếp hàng đề xuất năng lực được."));
+    } finally {
+      proposingRef.current = false;
+      setProposing(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-5 py-6 lg:px-8">
@@ -324,10 +345,31 @@ function Review({ submission, siblings, onChange }: {
                 <p className="text-sm text-slate-500">Điểm<strong className="ml-2 text-2xl font-semibold tabular-nums text-slate-900">{submission.score === null ? "—" : formatScore(submission.score)}</strong>/10</p>
                 {submission.teacher_comment && <p className="whitespace-pre-wrap break-words text-sm text-slate-700">{submission.teacher_comment}</p>}
                 {submission.status === "published" && (
-                  <button type="button" onClick={() => { setError(""); setConfirming("unpublish"); }}
-                    className="w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
-                    Gỡ công bố để sửa
-                  </button>
+                  <div className="space-y-2">
+                    <button type="button" onClick={() => { setError(""); setConfirming("unpublish"); }}
+                      className="min-h-11 w-full rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+                      Gỡ công bố để sửa
+                    </button>
+                    <button
+                      type="button"
+                      disabled={proposing}
+                      onClick={proposeAbilities}
+                      className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      {proposing && <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" />}
+                      {proposing ? "Đang xếp hàng…" : "Đề xuất lại năng lực"}
+                    </button>
+                    {proposeNotice && (
+                      <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                        {proposeNotice}
+                      </p>
+                    )}
+                    {proposeError && (
+                      <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        {proposeError}
+                      </p>
+                    )}
+                  </div>
                 )}
               </>
             )}
