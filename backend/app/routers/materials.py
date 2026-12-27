@@ -49,6 +49,9 @@ async def start_material_job(
         raise HTTPException(400, "PDF rỗng hoặc vượt quá 50 MB")
     try:
         file_info = inspect_upload(data, file.filename or "")
+    except Exception as exc:  # pypdf báo tệp hỏng bằng nhiều loại lỗi khác nhau
+        raise HTTPException(400, "Không đọc được tệp PDF. Hãy kiểm tra lại tệp.") from exc
+    try:
         payload = DocumentCreate(
             title=title.strip(), doc_type="reference" if library == "reference_exams" else doc_type,
             grade_level=grade_level, topic_name=topic_name.strip() or None,
@@ -191,6 +194,9 @@ def create_document(
     background_tasks: BackgroundTasks,
     user: User = Depends(require_staff),
 ):
+    # Chỉ nhận tệp do /files/upload tạo: học liệu trỏ tới tệp khác sẽ đọc và xóa được đề hoặc bài làm của người khác.
+    if not (_is_allowed_file_key(payload.storage_path) and payload.storage_path.startswith("documents/")):
+        raise HTTPException(400, "Tệp học liệu không hợp lệ. Hãy tải tệp lên lại.")
     settings = get_settings()
     collection = document_collection(settings, payload.metadata.get("library"))
     with get_conn() as conn, conn.cursor() as cur:
