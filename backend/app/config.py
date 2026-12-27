@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     assessment_concurrency: int = Field(default=5, ge=1, le=16)
     generator_concurrency: int = Field(default=5, ge=1, le=16)
 
+    # Chấm bài online chạy nền trong tiến trình backend; chỉ bật ở một tiến trình.
+    grading_worker_enabled: bool = True
+
     # Online batch embeddings; revision identifies the model/format of an index.
     embedding_model: str = "gemini-embedding-2"
     embedding_revision: str = "gemini-embedding-2/search-result-v1"

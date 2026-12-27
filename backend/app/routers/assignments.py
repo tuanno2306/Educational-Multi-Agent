@@ -1,17 +1,21 @@
 import copy
 from datetime import datetime, timezone
-from typing import Any
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.access import require_assignment, require_classroom, require_profile
+from app import grading_worker
+from app.access import require_assignment, require_classroom, require_profile, require_submission
 from app.auth import User, require_staff
 from app.db import get_conn
+from app.papers import option_fields, paper_questions, text_field
 from app.school_year import VN_TZ
+from app.submission_grading import result_questions, suggest_score
 
 router = APIRouter(prefix="/api/assignments", tags=["assignments"])
 
@@ -26,6 +30,22 @@ class AssignPracticeRequest(BaseModel):
     title: str | None = None
     instructions: str | None = None
     due_at: datetime | None = None
+
+
+class QuestionReview(BaseModel):
+    exercise_id: str
+    correctness: Literal["correct", "partially_correct", "incorrect"]
+    feedback: str | None = Field(default=None, max_length=2000)
+
+
+class SubmissionReview(BaseModel):
+    questions: list[QuestionReview] = Field(default_factory=list, max_length=100)
+    score: float | None = Field(default=None, ge=0, le=10, allow_inf_nan=False)
+    teacher_comment: str | None = Field(default=None, max_length=2000)
+
+
+UNKNOWN_RESULT = "Còn câu chưa rõ kết quả. Hãy quyết định đúng hay sai trước khi công bố."
+MISSING_SCORE = "Bài chưa có điểm. Hãy nhập điểm trước khi công bố."
 
 
 def _clean_title(raw: str | None) -> str:
@@ -343,3 +363,199 @@ def delete_assignment(
             raise HTTPException(404, "Không tìm thấy bài giao.")
         conn.commit()
     return Response(status_code=204)
+
+
+def _publish_blocker(result: Any, score: Any) -> str | None:
+    if any(row.get("correctness") == "unknown" for row in result_questions(result)):
+        return UNKNOWN_RESULT
+    return MISSING_SCORE if score is None else None
+
+
+def _score(value: Any) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
+    answers = row["answers"] if isinstance(row["answers"], dict) else {}
+    results = {item.get("exercise_id"): item for item in result_questions(row["result"])}
+    questions = []
+    for exercise_id, number, question_type, exercise in paper_questions(row["paper"]):
+        answer = answers.get(exercise_id)
+        questions.append({
+            "exercise_id": exercise_id,
+            "number": number,
+            "question_type": question_type,
+            "question": text_field(exercise, "question"),
+            "options": option_fields(exercise) if question_type == "multiple_choice" else None,
+            "answer": text_field(exercise, "answer"),
+            "solution": text_field(exercise, "solution"),
+            "student_answer": answer if isinstance(answer, str) else "",
+            "result": results.get(exercise_id),
+        })
+    return {
+        **{key: row[key] for key in (
+            "id", "assignment_id", "title", "kind", "classroom_id", "classroom_name", "due_at", "student_id",
+            "profile_id", "full_name", "status", "mode", "submitted_at", "is_late", "graded_at", "published_at",
+            "teacher_comment", "error",
+        )},
+        "score": _score(row["score"]),
+        "suggested_score": _score(suggest_score(row["result"])),
+        "questions": questions,
+    }
+
+
+@router.get("/submissions/{submission_id}")
+def get_submission(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        return _serialize_review(require_submission(cur, user, submission_id))
+
+
+@router.patch("/submissions/{submission_id}")
+def review_submission(submission_id: UUID, payload: SubmissionReview, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id, lock=True)
+        if row["status"] == "published":
+            raise HTTPException(409, "Bài đã công bố. Hãy gỡ công bố trước khi sửa.")
+        if row["status"] != "graded":
+            raise HTTPException(409, "Bài chưa chấm xong nên chưa sửa được.")
+
+        questions = [dict(item) for item in result_questions(row["result"])]
+        by_id = {item.get("exercise_id"): item for item in questions}
+        for change in payload.questions:
+            item = by_id.get(change.exercise_id)
+            if item is None:
+                raise HTTPException(400, "Mã câu hỏi không hợp lệ.")
+            feedback = item.get("feedback") if change.feedback is None else _clean_text(change.feedback) or ""
+            if change.correctness == item.get("correctness") and feedback == item.get("feedback"):
+                continue
+            if change.correctness == "correct":
+                item["errors"] = []
+            item.update(correctness=change.correctness, feedback=feedback, graded_by="teacher")
+        result = {**row["result"], "questions": questions}
+
+        # Giữ điểm giáo viên đã nhập khi lần lưu này chỉ sửa nhận xét chung.
+        score = row["score"]
+        if payload.score is not None:
+            score = Decimal(str(payload.score)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        elif payload.questions or "score" in payload.model_fields_set:
+            score = suggest_score(result)
+        comment = row["teacher_comment"]
+        if "teacher_comment" in payload.model_fields_set:
+            comment = _clean_text(payload.teacher_comment)
+        cur.execute(
+            """
+            UPDATE public.submissions
+            SET result = %s, score = %s, teacher_comment = %s, updated_at = now()
+            WHERE id = %s
+            """,
+            (Jsonb(result), score, comment, submission_id),
+        )
+        conn.commit()
+        return _serialize_review({**row, "result": result, "score": score, "teacher_comment": comment})
+
+
+def _clean_text(raw: str | None) -> str | None:
+    if raw is not None and "\x00" in raw:
+        raise HTTPException(400, "Nhận xét chứa ký tự không hợp lệ.")
+    return (raw or "").strip() or None
+
+
+@router.post("/submissions/{submission_id}/publish")
+def publish_submission(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id, lock=True)
+        if row["status"] == "published":
+            raise HTTPException(409, "Bài này đã công bố rồi.")
+        if row["status"] != "graded":
+            raise HTTPException(409, "Bài chưa chấm xong nên chưa công bố được.")
+        if blocker := _publish_blocker(row["result"], row["score"]):
+            raise HTTPException(409, blocker)
+        cur.execute(
+            """
+            UPDATE public.submissions SET status = 'published', published_at = now(), updated_at = now()
+            WHERE id = %s
+            """,
+            (submission_id,),
+        )
+        updated = require_submission(cur, user, submission_id)
+        conn.commit()
+        return _serialize_review(updated)
+
+
+@router.post("/submissions/{submission_id}/unpublish")
+def unpublish_submission(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id, lock=True)
+        if row["status"] != "published":
+            raise HTTPException(409, "Bài này chưa công bố.")
+        cur.execute(
+            """
+            UPDATE public.submissions SET status = 'graded', published_at = NULL, updated_at = now()
+            WHERE id = %s
+            """,
+            (submission_id,),
+        )
+        conn.commit()
+        return _serialize_review({**row, "status": "graded", "published_at": None})
+
+
+@router.post("/submissions/{submission_id}/regrade")
+def regrade_submission(submission_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        row = require_submission(cur, user, submission_id, lock=True)
+        if row["status"] == "published":
+            raise HTTPException(409, "Bài đã công bố. Hãy gỡ công bố trước khi chấm lại.")
+        if row["status"] not in ("graded", "failed"):
+            raise HTTPException(409, "Bài đang chờ chấm hoặc chưa nộp.")
+        cur.execute(
+            """
+            UPDATE public.submissions
+            SET status = 'submitted', attempts = 0, result = NULL, score = NULL, error = NULL,
+                graded_at = NULL, updated_at = now()
+            WHERE id = %s
+            """,
+            (submission_id,),
+        )
+        conn.commit()
+    grading_worker.wake()
+    return _serialize_review(
+        {**row, "status": "submitted", "result": None, "score": None, "error": None, "graded_at": None})
+
+
+_NOT_GRADED_REASONS = {
+    "submitted": "Đang chờ chấm.", "grading": "Đang chấm.", "failed": "Chấm bị lỗi. Hãy mở bài để chấm lại.",
+}
+
+
+@router.post("/{assignment_id}/publish")
+def publish_assignment(assignment_id: UUID, user: User = Depends(require_staff)):
+    """Công bố mọi bài đủ điều kiện; bài đã nộp mà chưa công bố được thì trả kèm lý do."""
+    with get_conn() as conn, conn.cursor() as cur:
+        require_assignment(cur, user, assignment_id)
+        cur.execute(
+            """
+            SELECT sub.id, st.full_name, sub.status, sub.result, sub.score
+            FROM public.submissions sub
+            JOIN public.students st ON st.id = sub.student_id
+            WHERE sub.assignment_id = %s AND sub.status IN ('submitted', 'grading', 'failed', 'graded')
+            ORDER BY st.full_name, sub.id
+            FOR UPDATE OF sub
+            """,
+            (assignment_id,),
+        )
+        ready, skipped = [], []
+        for row in cur.fetchall():
+            reason = _NOT_GRADED_REASONS.get(row["status"]) or _publish_blocker(row["result"], row["score"])
+            if reason:
+                skipped.append({"submission_id": row["id"], "full_name": row["full_name"], "reason": reason})
+            else:
+                ready.append(row["id"])
+        cur.execute(
+            """
+            UPDATE public.submissions SET status = 'published', published_at = now(), updated_at = now()
+            WHERE id = ANY(%s)
+            """,
+            (ready,),
+        )
+        conn.commit()
+    return {"published": len(ready), "skipped": skipped}

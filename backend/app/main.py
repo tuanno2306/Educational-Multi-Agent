@@ -1,10 +1,10 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import ai_usage
+from app import ai_usage, grading_worker
 from app.auth import require_admin, require_staff, require_student
 from app.config import get_settings
 from app.db import close_pool, init_pool
@@ -20,8 +20,19 @@ async def lifespan(_app: FastAPI):
     except Exception as exc:
         # Cho phép app khởi động để /api/health báo rõ trạng thái DB
         event("database.unavailable", error_type=type(exc).__name__)
+    settings = get_settings()
+    stop = asyncio.Event()
+    worker = None
+    if settings.grading_worker_enabled and settings.supabase_db_url:
+        worker = asyncio.create_task(grading_worker.run_worker(stop), name="grading-worker")
     yield
     try:
+        if worker is not None:
+            stop.set()
+            await asyncio.wait({worker}, timeout=5.0)
+            worker.cancel()  # đang chấm dở: worker trả bài về hàng chờ
+            with suppress(asyncio.CancelledError):
+                await worker
         await asyncio.to_thread(ai_usage.flush, timeout=5.0)
     finally:
         close_pool()

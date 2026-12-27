@@ -5,8 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, StrictStr
 
+from app import grading_worker
 from app.auth import User, require_student
 from app.db import get_conn
+from app.papers import option_fields, paper_questions, text_field
+from app.submission_grading import result_questions
 
 router = APIRouter(prefix="/api/student", tags=["student"])
 
@@ -28,54 +31,43 @@ def _student_status(db_status: str) -> str:
 def _extract_student_questions(paper: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     questions: list[dict[str, Any]] = []
     question_types: dict[str, str] = {}
-    if not isinstance(paper, dict):
-        return questions, question_types
-    sections = paper.get("sections")
-    if not isinstance(sections, list):
-        return questions, question_types
-
-    number = 0
-    for section in sections:
-        if not isinstance(section, dict):
-            continue
-        q_type = section.get("question_type")
-        if not isinstance(q_type, str):
-            continue
-        exercises = section.get("exercises")
-        if not isinstance(exercises, list):
-            continue
-        for idx, exercise in enumerate(exercises):
-            if not isinstance(exercise, dict):
-                continue
-            number += 1
-            raw_id = exercise.get("exercise_id")
-            ex_id = raw_id if isinstance(raw_id, str) and raw_id else f"{q_type}:{idx}"
-            raw_question = exercise.get("question")
-            raw_hints = exercise.get("hints")
-            item: dict[str, Any] = {
-                "exercise_id": ex_id,
-                "number": number,
-                "question_type": q_type,
-                "question": raw_question if isinstance(raw_question, str) else "",
-                "hints": (
-                    [h for h in raw_hints if isinstance(h, str)]
-                    if isinstance(raw_hints, list)
-                    else []
-                ),
-            }
-            if q_type == "multiple_choice":
-                raw_options = exercise.get("options")
-                if isinstance(raw_options, dict):
-                    item["options"] = {
-                        key: raw_options[key]
-                        for key in ("A", "B", "C", "D")
-                        if key in raw_options and isinstance(raw_options[key], str)
-                    }
-                else:
-                    item["options"] = {}
-            questions.append(item)
-            question_types[ex_id] = q_type
+    for exercise_id, number, question_type, exercise in paper_questions(paper):
+        raw_hints = exercise.get("hints")
+        item: dict[str, Any] = {
+            "exercise_id": exercise_id,
+            "number": number,
+            "question_type": question_type,
+            "question": text_field(exercise, "question"),
+            "hints": [h for h in raw_hints if isinstance(h, str)] if isinstance(raw_hints, list) else [],
+        }
+        if question_type == "multiple_choice":
+            item["options"] = option_fields(exercise)
+        questions.append(item)
+        question_types[exercise_id] = question_type
     return questions, question_types
+
+
+def _student_result(row: dict[str, Any]) -> dict[str, Any]:
+    """Kết quả đã công bố, dựng theo danh sách cho phép: không kèm lỗi nội bộ hay ai chấm."""
+    graded = {item.get("exercise_id"): item for item in result_questions(row["result"])}
+    questions = []
+    for exercise_id, _, _, exercise in paper_questions(row["paper"]):
+        item = graded.get(exercise_id)
+        if item is None:
+            continue
+        questions.append({
+            "exercise_id": exercise_id,
+            "correctness": text_field(item, "correctness"),
+            "feedback": text_field(item, "feedback"),
+            "correct_answer": text_field(exercise, "answer"),
+            "solution": text_field(exercise, "solution"),
+        })
+    return {
+        "score": float(row["score"]) if row["score"] is not None else None,
+        "teacher_comment": row["teacher_comment"],
+        "published_at": row["published_at"],
+        "questions": questions,
+    }
 
 
 def _filter_student_answers(raw_answers: Any, valid_ids: set[str]) -> dict[str, str]:
@@ -224,6 +216,10 @@ def get_student_submission(
                    sub.submitted_at,
                    (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
                    sub.answers,
+                   sub.result,
+                   sub.score,
+                   sub.teacher_comment,
+                   sub.published_at,
                    a.paper
             FROM public.submissions sub
             JOIN public.assignments a ON a.id = sub.assignment_id
@@ -240,7 +236,7 @@ def get_student_submission(
         row["paper"] if row["kind"] == "practice" else None
     )
     answers = _filter_student_answers(row["answers"], set(question_types))
-    return {
+    detail = {
         "submission_id": row["submission_id"],
         "kind": row["kind"],
         "title": row["title"],
@@ -252,6 +248,9 @@ def get_student_submission(
         "answers": answers,
         "questions": questions,
     }
+    if row["status"] == "published" and row["kind"] == "practice":
+        detail["result"] = _student_result(row)
+    return detail
 
 
 @router.put("/submissions/{submission_id}/answers")
@@ -380,6 +379,7 @@ def submit_student_answers(
                 raise HTTPException(404, "Không tìm thấy bài tập.")
             raise HTTPException(409, "Bài đã nộp, không thể sửa.")
         conn.commit()
+    grading_worker.wake()
 
     is_late = bool(
         row["due_at"] is not None

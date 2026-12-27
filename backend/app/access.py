@@ -131,3 +131,32 @@ def require_assignment(cur: Any, user: User, assignment_id: UUID) -> dict[str, A
     if row is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy bài giao.")
     return row
+
+
+def require_submission(cur: Any, user: User, submission_id: UUID, *, lock: bool = False) -> dict[str, Any]:
+    """Bài nộp kèm bài giao. Giáo viên chỉ mở được bài của lớp mình phụ trách."""
+    if user.role not in ("admin", "teacher"):
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài làm.")
+    cur.execute(
+        f"""
+        SELECT sub.id, sub.assignment_id, sub.student_id, sub.status, sub.mode, sub.answers,
+               sub.result, sub.score, sub.teacher_comment, sub.error, sub.submitted_at,
+               sub.graded_at, sub.published_at,
+               (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
+               a.title, a.kind, a.due_at, a.paper, a.classroom_id, c.name AS classroom_name,
+               st.full_name,
+               (SELECT sp.id FROM public.student_profiles sp WHERE sp.student_id = st.id
+                ORDER BY sp.created_at DESC, sp.id LIMIT 1) AS profile_id
+        FROM public.submissions sub
+        JOIN public.assignments a ON a.id = sub.assignment_id
+        JOIN public.classrooms c ON c.id = a.classroom_id
+        JOIN public.students st ON st.id = sub.student_id
+        WHERE sub.id = %s AND (%s OR c.teacher_id = %s)
+        {"FOR UPDATE OF sub" if lock else ""}
+        """,
+        (submission_id, user.role == "admin", user.id),
+    )
+    row = cur.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bài làm.")
+    return row

@@ -403,6 +403,58 @@ class StudentApiTests(DatabaseTestCase):
         )
         self.assertEqual(q_written["number"], 2)
 
+    def test_result_appears_only_while_published_and_hides_internal_fields(self):
+        result = {"questions": [
+            {"exercise_id": "multiple_choice:0", "number": 1, "correctness": "correct", "completion": "complete",
+             "errors": [], "feedback": "", "graded_by": "code"},
+            {"exercise_id": "written:0", "number": 2, "correctness": "partially_correct", "completion": "incomplete",
+             "errors": [{"error_type": "x", "possible_cause": SECRET_RESULT_1, "severity": "high"}],
+             "feedback": "Em viết thêm bước tách số nhé.", "graded_by": "ai"},
+            {"exercise_id": "rogue", "correctness": "incorrect", "feedback": SECRET_RESULT_1}]}
+        _, sub_id = self._create_assignment_and_submission(
+            student_id=self.student1, status="graded", mode="online", submitted_at=datetime.now(timezone.utc),
+            score=7.5, result=result, teacher_comment="Em làm tốt.", error=SECRET_ERROR_1, file_key=SECRET_FILE_1)
+
+        def fetch():
+            with signed_in(self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+                return self.client.get(f"/api/student/submissions/{sub_id}")
+
+        def set_status(status):
+            with self.connect() as conn:
+                conn.execute("UPDATE public.submissions SET status = %s, published_at = now() WHERE id = %s", (status, sub_id))
+
+        for status in ("submitted", "grading", "failed", "graded"):
+            set_status(status)
+            response = fetch()
+            self.assertNotIn("result", response.json())
+            for secret in (*ALL_SECRETS, "Em làm tốt.", "Em viết thêm", "7.5"):
+                self.assertNotIn(secret, response.text)
+
+        set_status("published")
+        response = fetch()
+        body = response.json()
+        self.assertEqual(set(body["result"]), {"score", "teacher_comment", "published_at", "questions"})
+        self.assertEqual((body["result"]["score"], body["result"]["teacher_comment"]), (7.5, "Em làm tốt."))
+        self.assertEqual(body["result"]["questions"], [
+            {"exercise_id": "multiple_choice:0", "correctness": "correct", "feedback": "",
+             "correct_answer": SECRET_ANSWER_1, "solution": SECRET_SOLUTION_1},
+            {"exercise_id": "written:0", "correctness": "partially_correct", "feedback": "Em viết thêm bước tách số nhé.",
+             "correct_answer": SECRET_ANSWER_1, "solution": SECRET_SOLUTION_1}])
+        for secret in set(ALL_SECRETS) - {SECRET_ANSWER_1, SECRET_SOLUTION_1}:
+            self.assertNotIn(secret, response.text)
+
+        set_status("graded")  # gỡ công bố: mất ngay
+        self.assertNotIn("result", fetch().json())
+
+    def test_submitting_wakes_the_grading_worker_once(self):
+        _, sub_id = self._create_assignment_and_submission(student_id=self.student1)
+        with patch.object(student_router.grading_worker, "wake") as wake, signed_in(
+                self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            for expected in (200, 409):
+                response = self.client.post(f"/api/student/submissions/{sub_id}/submit", json={"answers": {}})
+                self.assertEqual(response.status_code, expected)
+        wake.assert_called_once_with()
+
     def test_put_answers_submit_validation_overdue_double_submit_exam_and_revoked(self):
         past_due = datetime.now(timezone.utc) - timedelta(hours=1)
         asg_id, sub_id = self._create_assignment_and_submission(
