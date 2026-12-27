@@ -134,9 +134,16 @@ export const api = {
 
   getHealth: () => apiFetch<HealthStatus>("/api/health"),
 
-  listClassrooms: () => apiFetch<{ items: Classroom[] }>("/api/classrooms"),
+  listClassrooms: (signal?: AbortSignal) =>
+    apiFetch<{ items: Classroom[] }>("/api/classrooms", { signal }),
   createClassroom: (body: { name: string; grade_level: number; academic_year?: string }) =>
     apiFetch<Classroom>("/api/classrooms", { method: "POST", body: JSON.stringify(body) }),
+
+  assignClassroomTeacher: (classroomId: string, teacherId: string | null) =>
+    apiFetch<Classroom>(`/api/admin/classrooms/${classroomId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ teacher_id: teacherId }),
+    }),
 
   listClassroomStudents: (classroomId: string) =>
     apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`),

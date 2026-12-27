@@ -14,6 +14,7 @@ from app.passwords import USERNAME_RE, generate_password
 
 MAX_BULK_CREATE = 200
 MAX_USERNAME_RETRIES = 20
+BULK_ACCOUNTS_LOCK_KEY = 735412092
 
 
 def _strip_vietnamese(text: str) -> str:
@@ -95,6 +96,7 @@ def create_classroom_student_accounts(
     with get_conn() as conn:
         with conn.transaction():
             with conn.cursor(row_factory=dict_row) as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(%s)", (BULK_ACCOUNTS_LOCK_KEY,))
                 require_classroom(cur, user, classroom_id)
                 cur.execute("SELECT username FROM public.users")
                 taken = {row["username"] for row in cur.fetchall()}

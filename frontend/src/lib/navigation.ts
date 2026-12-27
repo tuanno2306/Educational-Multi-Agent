@@ -21,14 +21,8 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
-// bật ở việc D4/D6
+// bật ở việc D6
 export const PLANNED_ADMIN_NAV: NavItem[] = [
-  {
-    href: "/admin/classrooms",
-    label: "Lớp học & phân công",
-    desc: "Phân công giáo viên phụ trách lớp",
-    icon: School,
-  },
   {
     href: "/admin/usage",
     label: "Lượt dùng AI",
@@ -86,6 +80,12 @@ export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
       label: "Tài khoản",
       desc: "Quản lý tài khoản và vai trò",
       icon: UserCog,
+    },
+    {
+      href: "/admin/classrooms",
+      label: "Lớp học & phân công",
+      desc: "Phân công giáo viên phụ trách lớp",
+      icon: School,
     },
     {
       href: "/materials",

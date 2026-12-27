@@ -296,83 +296,66 @@ class StudentAccountsApiTests(DatabaseTestCase):
             token2 = auth.create_session(conn, self.teacher2)
             conn.commit()
 
-        # 1. Two different classrooms running concurrently with colliding usernames
-        # Synchronize right after both transactions read `taken`, guaranteeing a real
-        # Postgres UniqueViolation on users_username_key handled via savepoint retry.
+        # 1. External concurrent username collision (e.g. admin creates same username
+        # right after `taken` is read) -> savepoint retries without re-hashing password.
         with self.connect() as conn, conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO public.classrooms (teacher_id, name, grade_level) VALUES (%s, 'Lớp 7A', 7) RETURNING id",
                 (self.teacher1,),
             )
             class_x = cur.fetchone()["id"]
-            cur.execute(
-                "INSERT INTO public.classrooms (teacher_id, name, grade_level) VALUES (%s, 'Lớp 7B', 7) RETURNING id",
-                (self.teacher2,),
-            )
-            class_y = cur.fetchone()["id"]
             self._add_student(cur, class_x, None, "Trần Văn Trùng", active=True)
-            self._add_student(cur, class_y, None, "Trần Văn Trùng", active=True)
             conn.commit()
 
         orig_username = student_accounts.student_username
         orig_hash = student_accounts.hash_password
-        insert_barrier = threading.Barrier(2)
-        first_round = set()
-        round_lock = threading.Lock()
+        injected = False
         hash_calls = 0
 
-        def synced_username(code, full_name, taken):
+        def collide_once(code, full_name, taken):
+            nonlocal injected
             name = orig_username(code, full_name, taken)
-            tid = threading.get_ident()
-            wait_here = False
-            with round_lock:
-                if tid not in first_round:
-                    first_round.add(tid)
-                    wait_here = True
-            if wait_here:
-                insert_barrier.wait(timeout=5)
+            if not injected and name == "tranvantrung":
+                injected = True
+                # Insert the same username on a separate committed connection
+                with psycopg.connect(self.database_url) as other_conn, other_conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO public.users (username, password_hash, full_name, role, must_change_password)
+                        VALUES (%s, %s, 'GV Trùng Tên', 'teacher', false)
+                        """,
+                        (name, auth.hash_password("MatKhau123")),
+                    )
+                    other_conn.commit()
             return name
 
         def counted_hash(pw):
             nonlocal hash_calls
-            with round_lock:
-                hash_calls += 1
+            hash_calls += 1
             return orig_hash(pw)
 
-        def call_bulk(token: str, classroom_id: UUID):
-            client = TestClient(self.app)
-            client.cookies.set(auth.COOKIE_NAME, token)
-            return client.post(f"/api/classrooms/{classroom_id}/student-accounts")
-
-        with patch.object(student_accounts, "student_username", side_effect=synced_username), \
+        with patch.object(student_accounts, "student_username", side_effect=collide_once), \
              patch.object(student_accounts, "hash_password", side_effect=counted_hash), \
-             ThreadPoolExecutor(max_workers=2) as pool:
-            f1 = pool.submit(call_bulk, token1, class_x)
-            f2 = pool.submit(call_bulk, token2, class_y)
-            r1 = f1.result(timeout=15)
-            r2 = f2.result(timeout=15)
+             signed_in(self.app, role="teacher", user_id=self.teacher1):
+            r_retry = self.client.post(f"/api/classrooms/{class_x}/student-accounts")
 
-        self.assertEqual(r1.status_code, 200, r1.text)
-        self.assertEqual(r2.status_code, 200, r2.text)
-        self.assertEqual(len(r1.json()["created"]), 1)
-        self.assertEqual(len(r2.json()["created"]), 1)
-        self.assertEqual(hash_calls, 2)
-        cross_usernames = {
-            r1.json()["created"][0]["username"],
-            r2.json()["created"][0]["username"],
-        }
-        self.assertEqual(cross_usernames, {"tranvantrung", "tranvantrung2"})
+        self.assertEqual(r_retry.status_code, 200, r_retry.text)
+        self.assertEqual(hash_calls, 1)
+        created_retry = r_retry.json()["created"]
+        self.assertEqual(len(created_retry), 1)
+        self.assertEqual(created_retry[0]["username"], "tranvantrung2")
 
-        # Both created accounts can log in with their returned temporary passwords
-        for item in (r1.json()["created"][0], r2.json()["created"][0]):
-            c = TestClient(self.app)
-            self.assertEqual(
-                c.post(
-                    "/api/auth/login",
-                    json={"username": item["username"], "password": item["temporary_password"]},
-                ).status_code,
-                200,
-            )
+        login_c = TestClient(self.app)
+        self.assertEqual(
+            login_c.post(
+                "/api/auth/login",
+                json={
+                    "username": created_retry[0]["username"],
+                    "password": created_retry[0]["temporary_password"],
+                },
+            ).status_code,
+            200,
+        )
 
         # 2. Same classroom clicked twice concurrently -> no duplicates, passwords returned only for created rows
         with self.connect() as conn, conn.cursor() as cur:
@@ -407,3 +390,57 @@ class StudentAccountsApiTests(DatabaseTestCase):
             len({item["student_id"] for item in created_a + created_b}),
             2,
         )
+
+    def test_concurrent_reverse_ordered_classes_no_deadlock(self):
+        with self.connect() as conn:
+            token1 = auth.create_session(conn, self.teacher1)
+            token2 = auth.create_session(conn, self.teacher2)
+            conn.commit()
+
+        # Repeat 5 times: two classrooms have the same group of student names
+        # ordered in reverse via unique symbol-only student_codes (which fall back to full_name).
+        for run_idx in range(5):
+            with self.connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO public.classrooms (teacher_id, name, grade_level) VALUES (%s, %s, 6) RETURNING id",
+                    (self.teacher1, f"Lớp A{run_idx}"),
+                )
+                class_a = cur.fetchone()["id"]
+                cur.execute(
+                    "INSERT INTO public.classrooms (teacher_id, name, grade_level) VALUES (%s, %s, 6) RETURNING id",
+                    (self.teacher2, f"Lớp B{run_idx}"),
+                )
+                class_b = cur.fetchone()["id"]
+
+                pad = "@" * (run_idx + 1)
+                self._add_student(cur, class_a, f"!{pad}~", "An Văn", active=True)
+                self._add_student(cur, class_a, f"#{pad}~", "Bình Văn", active=True)
+                self._add_student(cur, class_a, f"${pad}~", "Cường Văn", active=True)
+
+                self._add_student(cur, class_b, f"!{pad}%", "Cường Văn", active=True)
+                self._add_student(cur, class_b, f"#{pad}%", "Bình Văn", active=True)
+                self._add_student(cur, class_b, f"${pad}%", "An Văn", active=True)
+                conn.commit()
+
+            barrier = threading.Barrier(2)
+
+            def issue(token: str, cid: UUID):
+                client = TestClient(self.app)
+                client.cookies.set(auth.COOKIE_NAME, token)
+                barrier.wait(timeout=5)
+                return client.post(f"/api/classrooms/{cid}/student-accounts")
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fa = pool.submit(issue, token1, class_a)
+                fb = pool.submit(issue, token2, class_b)
+                ra = fa.result(timeout=20)
+                rb = fb.result(timeout=20)
+
+            self.assertEqual(ra.status_code, 200, f"run {run_idx} A: {ra.text}")
+            self.assertEqual(rb.status_code, 200, f"run {run_idx} B: {rb.text}")
+            ca = ra.json()["created"]
+            cb = rb.json()["created"]
+            self.assertEqual(len(ca), 3)
+            self.assertEqual(len(cb), 3)
+            usernames = [item["username"] for item in ca + cb]
+            self.assertEqual(len(usernames), len(set(usernames)))

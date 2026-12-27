@@ -88,6 +88,8 @@ export interface Classroom {
   school_level: "tieu_hoc" | "thcs" | "thpt";
   academic_year: string | null;
   student_count: number;
+  teacher_id?: string | null;
+  teacher_name?: string | null;
   created_at: string;
 }
 

@@ -42,6 +42,10 @@ class UpdateUserRequest(BaseModel):
     is_active: bool | None = None
 
 
+class AssignClassroomTeacherRequest(BaseModel):
+    teacher_id: UUID | None
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -253,3 +257,55 @@ def reset_user_password(
 
     response.headers["Cache-Control"] = "no-store"
     return {"user": user_item, "temporary_password": temp_password}
+
+
+@router.patch("/classrooms/{classroom_id}")
+def assign_classroom_teacher(
+    classroom_id: UUID,
+    payload: AssignClassroomTeacherRequest,
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM public.classrooms WHERE id = %s FOR UPDATE",
+            (classroom_id,),
+        )
+        if cur.fetchone() is None:
+            raise HTTPException(404, "Không tìm thấy lớp học.")
+
+        if payload.teacher_id is not None:
+            cur.execute(
+                """
+                SELECT id, role, is_active
+                FROM public.users
+                WHERE id = %s
+                FOR SHARE
+                """,
+                (payload.teacher_id,),
+            )
+            teacher = cur.fetchone()
+            if teacher is None or teacher["role"] != "teacher" or not teacher["is_active"]:
+                raise HTTPException(
+                    400,
+                    "Người được phân công phải là giáo viên đang hoạt động.",
+                )
+
+        cur.execute(
+            "UPDATE public.classrooms SET teacher_id = %s WHERE id = %s",
+            (payload.teacher_id, classroom_id),
+        )
+        cur.execute(
+            """
+            SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
+                   c.teacher_id, u.full_name AS teacher_name,
+                   COUNT(s.id)::int AS student_count
+            FROM public.classrooms c
+            LEFT JOIN public.users u ON u.id = c.teacher_id
+            LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+            WHERE c.id = %s
+            GROUP BY c.id, u.full_name
+            """,
+            (classroom_id,),
+        )
+        updated = cur.fetchone()
+        conn.commit()
+    return updated
