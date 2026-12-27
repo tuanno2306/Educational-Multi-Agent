@@ -490,6 +490,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
              patch.object(assessment, "_uploaded_parts", side_effect=uploaded), patch.object(assessment, "_retrieved_material_parts", side_effect=retrieve), \
              patch.object(assessment, "save_result", side_effect=save), \
+             patch.object(assessment, "save_assessment", side_effect=lambda *args, **kwargs: uuid4()), \
              patch.object(assessment, "save_processing_report"), \
              patch("app.agents.gemini._reserve_request", new_callable=AsyncMock), \
              patch.object(assessment.httpx, "AsyncClient", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
@@ -606,7 +607,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_disconnect_cancels_the_assessment_task(self):
         event = asyncio.Event()
 
-        async def run(_form, cancelled):
+        async def run(_form, cancelled, **_kwargs):
             try:
                 await asyncio.Event().wait()
             finally:
