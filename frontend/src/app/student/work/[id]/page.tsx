@@ -8,7 +8,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { QuestionCard, questionAnchor } from "@/components/student/QuestionCard";
 import { api, ApiError } from "@/lib/api";
-import { describeDue, formatDateTime } from "@/lib/assignments";
+import { describeDue, formatDateTime, formatScore } from "@/lib/assignments";
 import { canNavigate } from "@/lib/navigation-guard";
 import type { StudentAnswers, StudentSubmission } from "@/lib/types";
 import { clearLocalDraft, readLocalDraft, useDraft, type DraftStatus, type LocalDraft } from "@/lib/useDraft";
@@ -161,21 +161,43 @@ function WorkHeader({ submission }: { submission: StudentSubmission }) {
 }
 
 function SubmittedWork({ submission }: { submission: StudentSubmission }) {
+  const { result } = submission;
+  const results = new Map(result?.questions.map((item) => [item.exercise_id, item]));
+  const right = result?.questions.filter(({ correctness }) => correctness === "correct").length ?? 0;
+  const submittedAt = submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}. `;
   return (
     <>
-      <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
-        <CheckCircle2 aria-hidden className="mt-0.5 h-6 w-6 shrink-0" />
-        <div className="space-y-1">
-          <p className="text-lg font-semibold">{submission.status === "published" ? "Thầy cô đã trả bài" : "Em đã nộp bài rồi!"}</p>
-          <p>
-            {submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}. `}
-            {submission.status !== "published" && "Khi thầy cô chấm xong, kết quả sẽ hiện ở mục “Bài của em”."}
-          </p>
+      {result ? (
+        <section aria-labelledby="result-heading" className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50 p-5">
+          <h2 id="result-heading" className="text-lg font-semibold text-slate-900">Thầy cô đã trả bài</h2>
+          {result.score !== null && (
+            <p className="text-slate-700">Điểm của em: <strong className="text-3xl font-semibold text-blue-700">{formatScore(result.score)}</strong>/10</p>
+          )}
+          {result.questions.length > 0 && (
+            <p>
+              {right === result.questions.length ? `Em làm đúng cả ${right} câu, giỏi lắm!`
+                : right > 0 ? `Em làm đúng ${right}/${result.questions.length} câu. Em xem lại các câu còn lại nhé.`
+                : "Bài này hơi khó. Em xem lời giải từng câu rồi thử làm lại nhé."}
+            </p>
+          )}
+          {result.teacher_comment && (
+            <p className="whitespace-pre-wrap break-words rounded-xl bg-white px-4 py-3"><strong className="font-semibold">Thầy cô nhận xét: </strong>{result.teacher_comment}</p>
+          )}
+          {submittedAt && <p className="text-slate-600">{submittedAt}</p>}
+        </section>
+      ) : (
+        <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
+          <CheckCircle2 aria-hidden className="mt-0.5 h-6 w-6 shrink-0" />
+          <div className="space-y-1">
+            <p className="text-lg font-semibold">Em đã nộp bài rồi!</p>
+            <p>{submittedAt}Khi thầy cô chấm xong, kết quả sẽ hiện ở mục “Bài của em”.</p>
+          </div>
         </div>
-      </div>
+      )}
       <WorkHeader submission={submission} />
       {submission.questions.map((question) => (
-        <QuestionCard key={question.exercise_id} question={question} value={submission.answers[question.exercise_id] ?? ""} readOnly />
+        <QuestionCard key={question.exercise_id} question={question} value={submission.answers[question.exercise_id] ?? ""} readOnly
+          result={results.get(question.exercise_id)} />
       ))}
     </>
   );

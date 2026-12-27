@@ -7,8 +7,9 @@ import { ArrowLeft, LoaderCircle, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PracticePaper } from "@/components/PracticePaper";
 import { api } from "@/lib/api";
-import { formatDateTime, formatScore, submissionStatusMeta } from "@/lib/assignments";
-import type { AssignmentDetail } from "@/lib/types";
+import { formatDateTime, formatScore, hasWork, isBeingGraded, submissionStatusMeta } from "@/lib/assignments";
+import { usePolling } from "@/lib/usePolling";
+import type { AssignmentDetail, PublishAllResult } from "@/lib/types";
 
 export default function AssignmentDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -17,9 +18,12 @@ export default function AssignmentDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"revoke" | "publish" | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState("");
+  const [published, setPublished] = useState<PublishAllResult | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,6 +40,26 @@ export default function AssignmentDetailPage() {
     return () => controller.abort();
   }, [id, tick]);
 
+  // Bài đang chấm: tự cập nhật. Lỗi mạng tạm thời thì bỏ qua, lần sau thử lại.
+  usePolling(assignment?.submissions.some(({ status }) => isBeingGraded(status)) ?? false, async (signal) => {
+    const result = await api.getAssignment(id, signal);
+    if (!signal.aborted) setAssignment(result);
+  });
+
+  async function publishAll() {
+    setPublishing(true);
+    setPublishError("");
+    try {
+      setPublished(await api.publishAssignment(id));
+      setConfirming(null);
+      setTick((n) => n + 1);
+    } catch (e) {
+      setPublishError(e instanceof Error ? e.message : "Chưa công bố được.");
+    } finally {
+      setPublishing(false);
+    }
+  }
+
   async function revoke() {
     setRevoking(true);
     setRevokeError("");
@@ -49,6 +73,7 @@ export default function AssignmentDetailPage() {
     }
   }
 
+  const gradedCount = assignment?.submissions.filter(({ status }) => status === "graded").length ?? 0;
   const canRevoke = assignment?.submissions.every(({ status }) => status === "assigned" || status === "in_progress") ?? false;
 
   return (
@@ -89,14 +114,40 @@ export default function AssignmentDetailPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                 <RefreshCw className="h-4 w-4" />Làm mới
               </button>
+              {gradedCount > 0 && (
+                <button type="button" onClick={() => { setPublishError(""); setConfirming("publish"); }}
+                  className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                  Công bố tất cả bài đã chấm
+                </button>
+              )}
               {canRevoke && (
-                <button type="button" onClick={() => { setRevokeError(""); setConfirming(true); }}
+                <button type="button" onClick={() => { setRevokeError(""); setConfirming("revoke"); }}
                   className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-medium text-rose-700 hover:bg-rose-50">
                   Thu hồi bài
                 </button>
               )}
             </div>
           </header>
+
+          {published && (
+            <div role="status" className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              <p className="font-medium text-slate-900">
+                {published.published > 0 ? `Đã công bố ${published.published} bài.` : "Chưa có bài nào được công bố."}
+              </p>
+              {published.skipped.length > 0 && (
+                <>
+                  <p>Chưa công bố {published.skipped.length} bài:</p>
+                  <ul className="ml-5 list-disc space-y-1">
+                    {published.skipped.map((item) => (
+                      <li key={item.submission_id}>
+                        <Link href={`/assignments/submissions/${item.submission_id}`} className="font-medium text-blue-700 hover:underline">{item.full_name}</Link>: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
 
           <section aria-labelledby="submissions-heading" className="space-y-3">
             <h2 id="submissions-heading" className="font-semibold text-slate-900">Bài làm của học sinh</h2>
@@ -115,7 +166,11 @@ export default function AssignmentDetailPage() {
                     const status = submissionStatusMeta[submission.status];
                     return (
                       <tr key={submission.id}>
-                        <td className="px-4 py-3 font-medium text-slate-900">{submission.full_name}</td>
+                        <td className="px-4 py-3 font-medium text-slate-900">
+                          {hasWork(submission.status)
+                            ? <Link href={`/assignments/submissions/${submission.id}`} className="text-blue-700 hover:underline">{submission.full_name}</Link>
+                            : submission.full_name}
+                        </td>
                         <td className="px-4 py-3">
                           <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${status.badgeClass}`}>{status.label}</span>
                         </td>
@@ -143,9 +198,16 @@ export default function AssignmentDetailPage() {
         </>
       )}
 
-      {confirming && (
+      {confirming === "publish" && (
+        <ConfirmDialog title="Công bố kết quả?" confirmLabel="Công bố" busyLabel="Đang công bố…"
+          busy={publishing} error={publishError} onConfirm={publishAll} onCancel={() => setConfirming(null)}>
+          <p>Học sinh của {gradedCount} bài đã chấm sẽ thấy điểm, nhận xét, đáp án và lời giải.</p>
+          <p>Bài còn câu chưa rõ đúng sai hoặc chưa có điểm sẽ được giữ lại.</p>
+        </ConfirmDialog>
+      )}
+      {confirming === "revoke" && (
         <ConfirmDialog title="Thu hồi bài này?" confirmLabel="Thu hồi bài" busyLabel="Đang thu hồi…" cancelLabel="Giữ lại" danger
-          busy={revoking} error={revokeError} onConfirm={revoke} onCancel={() => setConfirming(false)}>
+          busy={revoking} error={revokeError} onConfirm={revoke} onCancel={() => setConfirming(null)}>
           <p>Học sinh sẽ không còn thấy bài. Phần đang làm dở, nếu có, sẽ bị xóa.</p>
         </ConfirmDialog>
       )}

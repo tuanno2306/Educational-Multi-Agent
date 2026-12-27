@@ -423,6 +423,68 @@ export interface AssignmentDetail {
   submissions: AssignmentSubmission[];
 }
 
+export type Correctness = "correct" | "partially_correct" | "incorrect" | "unknown";
+export type GradedBy = "code" | "ai" | "teacher";
+
+export interface QuestionGrade {
+  exercise_id: string;
+  number: number;
+  correctness: Correctness;
+  completion: string;
+  errors: AssessmentData["questions"][number]["errors"];
+  feedback: string;
+  graded_by: GradedBy;
+}
+
+export interface SubmissionQuestion {
+  exercise_id: string;
+  number: number;
+  question_type: QuestionType;
+  question: string;
+  options: Partial<Record<OptionLabel, string>> | null;
+  answer: string;
+  solution: string;
+  student_answer: string;
+  result: QuestionGrade | null;
+}
+
+/** Bài làm của một học sinh, kèm đáp án và kết quả chấm, dành cho giáo viên. */
+export interface SubmissionDetail {
+  id: string;
+  assignment_id: string;
+  title: string;
+  kind: "practice" | "exam";
+  classroom_id: string;
+  classroom_name: string;
+  due_at: string | null;
+  student_id: string;
+  profile_id: string | null;
+  full_name: string;
+  status: SubmissionStatus;
+  mode: "online" | "paper" | null;
+  submitted_at: string | null;
+  is_late: boolean;
+  graded_at: string | null;
+  published_at: string | null;
+  teacher_comment: string | null;
+  error: string | null;
+  score: number | null;
+  suggested_score: number | null;
+  questions: SubmissionQuestion[];
+}
+
+export interface SubmissionReviewInput {
+  questions?: { exercise_id: string; correctness: Exclude<Correctness, "unknown">; feedback?: string }[];
+  /** Null: dùng lại điểm gợi ý. */
+  score?: number | null;
+  teacher_comment?: string | null;
+}
+
+export interface PublishAllResult {
+  published: number;
+  skipped: { submission_id: string; full_name: string; reason: string }[];
+}
+
 /** Trạng thái đã quy đổi cho học sinh: mọi bước chấm nội bộ đều là "submitted". */
 export type StudentWorkStatus = "assigned" | "in_progress" | "submitted" | "published";
 
@@ -460,4 +522,21 @@ export interface StudentSubmission {
   is_late: boolean;
   answers: StudentAnswers;
   questions: StudentQuestion[];
+  /** Chỉ có sau khi thầy cô công bố. */
+  result?: StudentResult;
+}
+
+export interface StudentQuestionResult {
+  exercise_id: string;
+  correctness: Correctness;
+  feedback: string;
+  correct_answer: string;
+  solution: string;
+}
+
+export interface StudentResult {
+  score: number | null;
+  teacher_comment: string | null;
+  published_at: string | null;
+  questions: StudentQuestionResult[];
 }

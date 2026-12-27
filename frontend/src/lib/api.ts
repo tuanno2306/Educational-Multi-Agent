@@ -19,12 +19,15 @@ import type {
   HealthStatus,
   PracticeReview,
   PracticeReviewHistoryItem,
+  PublishAllResult,
   Role,
   StudentAccountCredential,
   StudentAnswers,
   StudentAssignmentItem,
   StudentProfile,
   StudentSubmission,
+  SubmissionDetail,
+  SubmissionReviewInput,
   UsageWindowDays,
 } from "./types";
 
@@ -271,6 +274,15 @@ export const api = {
   getAssignment: (id: string, signal?: AbortSignal) =>
     apiFetch<AssignmentDetail>(`/api/assignments/${id}`, { signal }),
   revokeAssignment: (id: string) => apiFetch<void>(`/api/assignments/${id}`, { method: "DELETE" }),
+
+  publishAssignment: (id: string) =>
+    apiFetch<PublishAllResult>(`/api/assignments/${id}/publish`, { method: "POST" }),
+  getSubmission: (id: string, signal?: AbortSignal) =>
+    apiFetch<SubmissionDetail>(`/api/assignments/submissions/${id}`, { signal }),
+  reviewSubmission: (id: string, body: SubmissionReviewInput) =>
+    apiFetch<SubmissionDetail>(`/api/assignments/submissions/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  changeSubmission: (id: string, action: "publish" | "unpublish" | "regrade") =>
+    apiFetch<SubmissionDetail>(`/api/assignments/submissions/${id}/${action}`, { method: "POST" }),
 
   listStudentAssignments: (signal?: AbortSignal) =>
     apiFetch<{ items: StudentAssignmentItem[] }>("/api/student/assignments", { signal }),

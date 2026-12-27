@@ -107,16 +107,16 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 ## F. Chấm bài online
 
-- [ ] **F1. Chấm bằng code** (S) · Cần: E1
+- [x] **F1. Chấm bằng code** (S) · Cần: E1
   Trắc nghiệm so nhãn; điền khuyết chuẩn hóa khoảng trắng, dấu phẩy/chấm thập phân rồi so. Không khớp thì chuyển cho AI.
-- [ ] **F2. Agent chấm bài online** (M) · Cần: F1
+- [x] **F2. Agent chấm bài online** (M) · Cần: F1
   `agents/submission_grader.py`: một lượt gọi cho cả bài, dùng lại `generate_json` và schema `QuestionResult`, đối chiếu đáp án có sẵn.
-- [ ] **F3. Hàng chờ chấm** (L) · Cần: F2
+- [x] **F3. Hàng chờ chấm** (L) · Cần: F2
   `app/grading_worker.py` chạy trong `lifespan`, lấy bài từ database. Cần hàng chờ vì Gemini giới hạn 15 lượt/70 giây.
   *Xong khi:* khởi động lại giữa chừng không mất và không chấm trùng bài; lỗi thì chuyển `failed` và chấm lại được.
-- [ ] **F4. Giáo viên xác nhận và công bố** (M) · Cần: F3, E4
+- [x] **F4. Giáo viên xác nhận và công bố** (M) · Cần: F3, E4
   `/assignments/[id]`: sửa kết quả từng câu, nhận xét, công bố. Điểm gợi ý thang 10: đúng 1, đúng một phần 0,5, sai 0. Câu `unknown` phải được quyết định trước khi công bố.
-- [ ] **F5. Học sinh xem kết quả** (S) · Cần: F4
+- [x] **F5. Học sinh xem kết quả** (S) · Cần: F4
   Điểm, nhận xét, lời giải; không hiện nhóm phân hóa hay ghi chú nội bộ.
 
 ## G. Bài giấy và đề kiểm tra

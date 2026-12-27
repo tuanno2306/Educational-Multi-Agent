@@ -10,6 +10,10 @@ export const submissionStatusMeta: Record<SubmissionStatus, { label: string; bad
   failed: { label: "Chấm bị lỗi", badgeClass: "bg-rose-50 text-rose-700 border-rose-200" },
 };
 
+/** Học sinh đã nộp, nên giáo viên có bài để mở xem. */
+export const hasWork = (status: SubmissionStatus) => status !== "assigned" && status !== "in_progress";
+export const isBeingGraded = (status: SubmissionStatus) => status === "submitted" || status === "grading";
+
 /** Số bài học sinh đã nộp, gồm cả bài đang chấm, đã công bố và bài chấm lỗi. */
 export function submittedCount(item: AssignmentListItem): number {
   const counts = item.status_counts;
