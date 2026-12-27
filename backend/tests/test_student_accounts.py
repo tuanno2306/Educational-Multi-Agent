@@ -204,6 +204,9 @@ class StudentAccountsApiTests(DatabaseTestCase):
             self.assertTrue(by_sid[str(self.s1)]["account_active"])
             self.assertIsNone(by_sid[str(self.s_inactive)]["username"])
             self.assertIsNone(by_sid[str(self.s_inactive)]["account_active"])
+            # Trang giao đề dựa vào is_active để không chọn học sinh đã nghỉ
+            self.assertTrue(by_sid[str(self.s1)]["is_active"])
+            self.assertFalse(by_sid[str(self.s_inactive)]["is_active"])
 
         # Real login works with temporary password
         first_account = body1["created"][0]

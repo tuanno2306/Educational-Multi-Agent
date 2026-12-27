@@ -6,6 +6,7 @@ import type {
   AdminUserWithPassword,
   AssessmentHistoryItem,
   AssessmentRunResult,
+  AssignExamConfig,
   AssignmentDetail,
   AssignmentListItem,
   AuthUser,
@@ -88,8 +89,20 @@ export function studentSubmissionFileUrl(submissionId: string): string {
   return `${API_BASE}/api/student/submissions/${encodeURIComponent(submissionId)}/file`;
 }
 
+export function studentSubmissionExamUrl(submissionId: string): string {
+  return `${API_BASE}/api/student/submissions/${encodeURIComponent(submissionId)}/exam`;
+}
+
 export function assignmentSubmissionFileUrl(submissionId: string): string {
   return `${API_BASE}/api/assignments/submissions/${encodeURIComponent(submissionId)}/file`;
+}
+
+export function assignmentExamFileUrl(assignmentId: string): string {
+  return `${API_BASE}/api/assignments/${encodeURIComponent(assignmentId)}/exam`;
+}
+
+export function assignmentAnswerKeyFileUrl(assignmentId: string): string {
+  return `${API_BASE}/api/assignments/${encodeURIComponent(assignmentId)}/answer-key`;
 }
 
 export interface PaperUploadHandle {
@@ -196,6 +209,10 @@ export async function authFetch(path: string, init?: RequestInit): Promise<Respo
     ...init,
     credentials: "include",
     cache: "no-store",
+  }).catch((error: unknown) => {
+    // Trình duyệt báo mất mạng bằng tiếng Anh; vẫn giữ kiểu TypeError để nơi gọi phân biệt với ApiError.
+    if (error instanceof TypeError) throw new TypeError("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
+    throw error;
   });
   if (res.status === 401 && !path.startsWith("/api/auth/") && typeof window !== "undefined") {
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -256,8 +273,8 @@ export const api = {
       body: JSON.stringify({ teacher_id: teacherId }),
     }),
 
-  listClassroomStudents: (classroomId: string) =>
-    apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`),
+  listClassroomStudents: (classroomId: string, signal?: AbortSignal) =>
+    apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`, { signal }),
 
   createClassroomStudentAccounts: (classroomId: string) =>
     apiFetch<BulkStudentAccountsResult>(`/api/classrooms/${classroomId}/student-accounts`, {
@@ -334,10 +351,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  listDocuments: (gradeLevel?: number, library: DocumentLibrary = "materials") => {
+  listDocuments: (gradeLevel?: number, library: DocumentLibrary = "materials", signal?: AbortSignal) => {
     const query = new URLSearchParams({ library });
     if (gradeLevel) query.set("grade_level", String(gradeLevel));
-    return apiFetch<{ items: DocumentItem[] }>(`/api/documents?${query}`);
+    return apiFetch<{ items: DocumentItem[] }>(`/api/documents?${query}`, { signal });
   },
   generateExercises: (body: GeneratorInput, signal?: AbortSignal) =>
     apiFetch<GeneratorResult>("/api/generator/run", { method: "POST", body: JSON.stringify(body), signal }),
@@ -362,6 +379,13 @@ export const api = {
 
   assignPractice: (body: { review_id: string; title?: string; instructions?: string; due_at?: string }) =>
     apiFetch<AssignmentDetail>("/api/assignments/practice", { method: "POST", body: JSON.stringify(body) }),
+  assignExam: (config: AssignExamConfig, exam: File, answerKey?: File | null) => {
+    const form = new FormData();
+    form.append("config", JSON.stringify(config));
+    form.append("exam", exam);
+    if (answerKey) form.append("answer_key", answerKey);
+    return apiFetch<AssignmentDetail>("/api/assignments/exam", { method: "POST", body: form });
+  },
   listAssignments: (classroomId?: string, signal?: AbortSignal) =>
     apiFetch<{ items: AssignmentListItem[] }>(
       `/api/assignments${classroomId ? `?classroom_id=${encodeURIComponent(classroomId)}` : ""}`,

@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowLeft, ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PracticePaper } from "@/components/PracticePaper";
-import { api } from "@/lib/api";
+import { api, assignmentAnswerKeyFileUrl, assignmentExamFileUrl } from "@/lib/api";
 import { formatDateTime, formatScore, hasWork, isBeingGraded, submissionStatusMeta } from "@/lib/assignments";
 import { usePolling } from "@/lib/usePolling";
 import type { AssignmentDetail, PublishAllResult } from "@/lib/types";
@@ -98,7 +98,16 @@ export default function AssignmentDetailPage() {
         <>
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
             <div className="min-w-0">
-              <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900">{assignment.title}</h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900">{assignment.title}</h1>
+                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${
+                  assignment.kind === "exam"
+                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                    : "border-slate-200 bg-slate-50 text-slate-700"
+                }`}>
+                  {assignment.kind === "exam" ? "Đề kiểm tra" : "Đề luyện"}
+                </span>
+              </div>
               <p className="mt-1 text-sm text-slate-500">
                 {assignment.classroom_name} · Giao lúc {formatDateTime(assignment.created_at)} ·{" "}
                 {assignment.due_at ? `Hạn nộp ${formatDateTime(assignment.due_at)}` : "Không đặt hạn nộp"}
@@ -107,6 +116,32 @@ export default function AssignmentDetailPage() {
                 <p className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">
                   <strong className="font-medium">Lời dặn: </strong>{assignment.instructions}
                 </p>
+              )}
+              {assignment.kind === "exam" && (assignment.has_exam_file || assignment.has_answer_key) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {assignment.has_exam_file && (
+                    <a
+                      href={assignmentExamFileUrl(assignment.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 text-sm font-medium text-blue-800 hover:bg-blue-100"
+                    >
+                      <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+                      Xem đề
+                    </a>
+                  )}
+                  {assignment.has_answer_key && (
+                    <a
+                      href={assignmentAnswerKeyFileUrl(assignment.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+                      Xem đáp án
+                    </a>
+                  )}
+                </div>
               )}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -189,7 +224,7 @@ export default function AssignmentDetailPage() {
             </div>
           </section>
 
-          {assignment.paper && (
+          {assignment.kind !== "exam" && assignment.paper && (
             <section aria-labelledby="paper-heading" className="space-y-3">
               <h2 id="paper-heading" className="font-semibold text-slate-900">Đề đã giao</h2>
               <PracticePaper paper={{ ...assignment.paper, warnings: [] }} />

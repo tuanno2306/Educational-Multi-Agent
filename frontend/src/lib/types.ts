@@ -44,6 +44,7 @@ export interface StudentProfile {
   abilities: AbilityItem[];
   username?: string | null;
   account_active?: boolean | null;
+  is_active?: boolean;
 }
 
 export interface AdminUserItem {
@@ -389,6 +390,8 @@ export interface AssignmentListItem {
   classroom_name: string;
   due_at: string | null;
   created_at: string;
+  has_exam_file: boolean;
+  has_answer_key: boolean;
   total_submissions: number;
   status_counts: Record<SubmissionStatus, number>;
   student_name: string | null;
@@ -418,9 +421,19 @@ export interface AssignmentDetail {
   version_id: string | null;
   /** Bản chụp đề lúc giao; máy chủ đã bỏ `warnings` và số liệu thời gian xử lý. */
   paper: Omit<GeneratorResult, "warnings"> | null;
+  has_exam_file: boolean;
   has_answer_key: boolean;
   created_at: string;
   submissions: AssignmentSubmission[];
+}
+
+export interface AssignExamConfig {
+  classroom_id: string;
+  title: string;
+  instructions?: string;
+  due_at?: string;
+  student_ids?: string[];
+  document_ids?: string[];
 }
 
 export type Correctness = "correct" | "partially_correct" | "incorrect" | "unknown";
@@ -518,6 +531,7 @@ export interface StudentSubmission {
   title: string;
   instructions: string | null;
   due_at: string | null;
+  has_exam_file: boolean;
   status: StudentWorkStatus;
   mode: "online" | "paper" | null;
   has_file: boolean;

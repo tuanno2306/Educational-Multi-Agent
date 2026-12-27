@@ -8,7 +8,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PaperUpload } from "@/components/student/PaperUpload";
 import { QuestionCard, questionAnchor } from "@/components/student/QuestionCard";
-import { api, ApiError, studentSubmissionFileUrl } from "@/lib/api";
+import { api, ApiError, studentSubmissionExamUrl, studentSubmissionFileUrl } from "@/lib/api";
 import { describeDue, formatDateTime, formatScore } from "@/lib/assignments";
 import { canNavigate } from "@/lib/navigation-guard";
 import type { StudentAnswers, StudentSubmission } from "@/lib/types";
@@ -85,6 +85,7 @@ export default function StudentWorkPage() {
       <Shell>
         {notice && <Notice>{notice}</Notice>}
         <WorkHeader submission={submission} />
+        <ExamPromptCard submission={submission} />
         <PaperUpload
           key={`${submission.submission_id}:${tick}`}
           submissionId={submission.submission_id}
@@ -174,6 +175,32 @@ function WorkHeader({ submission }: { submission: StudentSubmission }) {
   );
 }
 
+function ExamPromptCard({ submission }: { submission: StudentSubmission }) {
+  if (submission.kind !== "exam" || !submission.has_exam_file) return null;
+  const examUrl = studentSubmissionExamUrl(submission.submission_id);
+  return (
+    <section aria-labelledby="exam-paper-heading" className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="exam-paper-heading" className="text-lg font-semibold text-slate-900">Đề bài</h2>
+        <a
+          href={examUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-base font-semibold text-white hover:bg-blue-700 sm:w-auto"
+        >
+          <ExternalLink aria-hidden className="h-5 w-5 shrink-0" />
+          Mở đề
+        </a>
+      </div>
+      <iframe
+        src={examUrl}
+        title={`Đề bài: ${submission.title}`}
+        className="hidden h-[70vh] min-h-[420px] w-full rounded-xl border border-slate-200 bg-slate-50 md:block"
+      />
+    </section>
+  );
+}
+
 function SubmittedWork({ submission }: { submission: StudentSubmission }) {
   const { result } = submission;
   const isPaper = submission.mode === "paper";
@@ -233,6 +260,7 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
         </div>
       )}
       <WorkHeader submission={submission} />
+      <ExamPromptCard submission={submission} />
       {!isPaper && submission.questions.map((question) => (
         <QuestionCard key={question.exercise_id} question={question} value={submission.answers[question.exercise_id] ?? ""} readOnly
           result={results.get(question.exercise_id)} />
