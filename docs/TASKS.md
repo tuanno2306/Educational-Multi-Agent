@@ -2,7 +2,7 @@
 
 ## Context
 
-EduAgent hiện chấm bài, sinh đề và duyệt đề được, nhưng chưa có đăng nhập, kết quả chỉ nằm trong file JSON ở `output/`, và đề duyệt xong chưa giao được cho học sinh. File này chia toàn bộ phần còn thiếu thành việc nhỏ để làm lần lượt hoặc chia cho nhiều người.
+Khi bắt đầu, EduAgent chấm bài, sinh đề và duyệt đề được, nhưng chưa có đăng nhập, kết quả chỉ nằm trong file JSON ở `output/`, và đề duyệt xong chưa giao được cho học sinh. File này chia toàn bộ phần còn thiếu thành việc nhỏ để làm lần lượt hoặc chia cho nhiều người.
 
 **Đã chốt:** một trường · tự quản lý đăng nhập ở FastAPI · học sinh làm online và nộp bài giấy · AI đề xuất điểm năng lực, giáo viên duyệt.
 **Tôi giả định, sửa nếu sai:** mỗi lớp một giáo viên · học sinh không tự đăng ký · học sinh chỉ thấy kết quả sau khi giáo viên công bố.
@@ -135,26 +135,26 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 ## H. Năng lực và thống kê
 
-- [ ] **H1. Lịch sử điểm năng lực** (S) · Cần: C1
+- [x] **H1. Lịch sử điểm năng lực** (S) · Cần: C1
   `006_ability.sql`: `ability_score_history`, `ability_proposals`. Sửa tay cũng ghi lịch sử.
-- [ ] **H2. Agent đề xuất** (M) · Cần: H1, F4
+- [x] **H2. Agent đề xuất** (M) · Cần: H1, F4
   `agents/ability_advisor.py`: chạy sau khi công bố, mỗi thay đổi tối đa ±1 và kèm câu làm căn cứ; thiếu căn cứ thì giữ nguyên.
-- [ ] **H3. Giáo viên duyệt đề xuất** (M) · Cần: H2, C5
+- [x] **H3. Giáo viên duyệt đề xuất** (M) · Cần: H2, C5
   Chấp nhận, sửa hoặc bỏ qua. Ghi qua hàm SQL có sẵn `teacher_update_student_profile`.
-- [ ] **H4. Biểu đồ tiến độ** (M) · Cần: H1
+- [x] **H4. Biểu đồ tiến độ** (M) · Cần: H1
   Trên trang hồ sơ của giáo viên và trang "Tiến bộ của em".
-- [ ] **H5. Tổng quan lớp** (M) · Cần: F4
+- [x] **H5. Tổng quan lớp** (M) · Cần: F4
   Tỉ lệ nộp, lỗi thường gặp theo `error_type`, học sinh cần chú ý.
 
 ## I. Hoàn thiện
 
-- [ ] **I1. Test phân quyền tổng thể** (M) · Cần: G4, H3
+- [x] **I1. Test phân quyền tổng thể** (M) · Cần: G4, H3
   Ma trận vai trò × API, chạy trên Postgres cục bộ.
 - [ ] **I2. Đưa migration lên Supabase** (S) · Cần: cột mốc tương ứng
   Sao lưu trước; kiểm tra `teacher_id` cũ khớp `users`. **Chỉ chạy khi bạn đồng ý.** Sau đó tạo admin và gán giáo viên cho lớp cũ, nếu không giáo viên thấy danh sách trống.
-- [ ] **I3. Triển khai** (M) · Cần: I1
+- [x] **I3. Triển khai** (M) · Cần: I1
   HTTPS, cookie Secure, sao lưu định kỳ, giới hạn dung lượng tải lên trong `docker/nginx.conf`.
-- [ ] **I4. Tài liệu** (S) · Cần: I1
+- [x] **I4. Tài liệu** (S) · Cần: I1
   Cập nhật README, `.env.example`, hướng dẫn ngắn cho từng vai trò.
 
 ---

@@ -1,10 +1,14 @@
 # EduAgent Studio
 
-EduAgent Studio là ứng dụng hỗ trợ giáo viên đánh giá bài làm môn Toán và tạo bài luyện theo nhu cầu của từng học sinh. Giáo viên quản lý lớp và hồ sơ năng lực, tải đề kiểm tra cùng bài làm PDF, rồi xem kết quả theo từng câu: học sinh đã làm gì, sai ở đâu và nên luyện thêm phần nào.
+EduAgent Studio giúp giáo viên giao bài, chấm bài môn Toán và tạo bài luyện theo nhu cầu của từng học sinh. AI chấm và đề xuất; giáo viên kiểm tra, sửa và quyết định trước khi học sinh nhìn thấy kết quả.
 
-Từ kết quả đánh giá, hệ thống lập kế hoạch và sinh bài luyện theo dạng câu, số lượng và mức hỗ trợ phù hợp. Giáo viên có thể tải sách giáo khoa, học liệu và đề mẫu để hệ thống tìm nội dung tham khảo khi đánh giá hoặc sinh bài.
+| Vai trò | Làm được gì |
+| --- | --- |
+| Quản trị viên | Tạo và khóa tài khoản, tạo lớp, phân công giáo viên, xem lượt dùng AI và tình trạng dịch vụ |
+| Giáo viên | Quản lý lớp mình, sinh và duyệt đề luyện, giao đề kiểm tra, xác nhận điểm rồi công bố, duyệt đề xuất năng lực, xem tổng quan lớp |
+| Học sinh | Làm bài trên máy hoặc nộp ảnh, PDF bài làm giấy; xem điểm, nhận xét, lời giải và tiến bộ của mình |
 
-**Trạng thái hiện tại:** Đã triển khai luồng đánh giá, sinh bài luyện, vòng lặp kiểm định và duyệt đề luyện. Dashboard theo dõi tiến độ và chức năng chấm theo đáp án do giáo viên cung cấp chưa được triển khai.
+Hướng dẫn cho từng vai trò: [docs/HUONG_DAN.md](docs/HUONG_DAN.md). Danh sách việc và phạm vi: [docs/TASKS.md](docs/TASKS.md).
 
 ## Cấu trúc thư mục
 
@@ -14,37 +18,75 @@ Từ kết quả đánh giá, hệ thống lập kế hoạch và sinh bài luy�
 │   └── src/
 │       ├── app/
 │       │   ├── page.tsx                 # Lớp học và hồ sơ học sinh
-│       │   ├── assessment/page.tsx      # Đánh giá bài làm
-│       │   ├── materials/page.tsx       # Thư viện học liệu
-│       │   └── reference-exams/page.tsx # Kho đề tham khảo
-│       ├── components/                  # Kết quả, Debug và sinh bài luyện
+│       │   ├── classrooms/, students/   # Tổng quan lớp, hồ sơ từng em
+│       │   ├── assessment/              # Đánh giá bài làm tải lên
+│       │   ├── assignments/             # Giao bài, xác nhận điểm, công bố
+│       │   ├── student/                 # Khu vực của học sinh
+│       │   ├── admin/                   # Khu vực quản trị
+│       │   └── materials/, reference-exams/
+│       ├── components/
 │       └── lib/                         # API client, kiểu dữ liệu và tiện ích
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                      # Điểm vào FastAPI
+│   │   ├── main.py                      # Điểm vào FastAPI, quyền theo nhóm API
+│   │   ├── auth.py, access.py           # Phiên đăng nhập; quyền trên lớp, hồ sơ, bài nộp
 │   │   ├── routers/                     # Các endpoint HTTP
-│   │   ├── agents/                      # Đọc, chấm, sinh và kiểm định bài
-│   │   ├── material_jobs.py             # Điều phối lập chỉ mục khi tải PDF
-│   │   ├── document_layout.py           # Docling, OCR và chia đoạn
-│   │   ├── embeddings.py                # Tạo embedding và quản lý hạn mức
-│   │   ├── assessment_results.py        # Lưu kết quả đánh giá
-│   │   └── practice_reviews.py          # Lưu phiên và phiên bản đề luyện
-│   ├── tests/                           # Kiểm thử backend
-│   └── requirements.txt
+│   │   ├── agents/                      # Đọc, chấm, sinh, kiểm định, đề xuất năng lực
+│   │   ├── grading_worker.py            # Hàng chờ chấm bài học sinh nộp
+│   │   ├── ability_jobs.py              # Đề xuất năng lực sau khi công bố
+│   │   └── migrate.py, create_admin.py  # Lệnh cài đặt
+│   ├── schema/, migrations/             # Schema gốc và các thay đổi
+│   └── tests/
 ├── archive/
 │   └── demo_data/                       # PDF SGK, đề và bài làm mẫu
 ├── docker/                              # Nginx, khởi động và health check
+├── scripts/                             # Chạy cục bộ, sao lưu
+├── docs/                                # Hướng dẫn sử dụng, danh sách việc
 ├── output/                              # Kết quả tạo khi chạy, ngoài Git
 ├── ability_tree.json                   # Dữ liệu cây năng lực
 ├── .env.example                        # Mẫu cấu hình môi trường
-├── compose.yaml
+├── compose.yaml                        # Chạy thật
+├── compose.dev.yaml                    # Postgres cục bộ để phát triển và test
 └── Dockerfile
 ```
 
-## Chạy cả frontend và backend bằng một container
+## Cài đặt lần đầu
 
-Cần Docker Desktop chạy Linux containers và file `.env` tại thư mục gốc đã điền
-các key/kết nối hiện có. Tại thư mục gốc:
+1. Chép `.env.example` thành `.env` rồi điền kết nối Supabase, Gemini và Qdrant.
+2. Tạo bảng trong database. Lệnh nhận ra database trống hoặc database đang có dữ liệu, và chỉ chạy những migration còn thiếu:
+
+   ```bash
+   cd backend
+   DB_URL="$(sed -n 's/^SUPABASE_DB_URL=//p' ../.env)"
+   ../.venv/bin/python -m app.migrate --database-url "$DB_URL" --allow-remote
+   ```
+
+3. Tạo quản trị viên đầu tiên (mật khẩu nhập ở lời nhắc, tối thiểu 8 ký tự):
+
+   ```bash
+   ../.venv/bin/python -m app.create_admin --username quantri --full-name "Tên quản trị viên"
+   ```
+
+4. Chạy ứng dụng, đăng nhập bằng tài khoản vừa tạo, rồi tạo giáo viên và lớp.
+
+### Nâng cấp database đang dùng từ bản chưa có đăng nhập
+
+1. Sao lưu trước: `./scripts/backup_db.sh`.
+2. Kiểm tra lớp cũ có `teacher_id` không. Bảng `users` lúc này còn trống nên migration sẽ dừng, không đổi dữ liệu, nếu còn lớp có `teacher_id`:
+
+   ```sql
+   SELECT id, name, teacher_id FROM public.classrooms WHERE teacher_id IS NOT NULL;
+   ```
+
+   Nếu có, ghi lại rồi đặt `teacher_id` về `NULL`.
+3. Chạy bước 2 và 3 của phần cài đặt lần đầu.
+4. Đăng nhập bằng tài khoản quản trị, tạo giáo viên, rồi vào **Lớp học & phân công** gán giáo viên cho từng lớp cũ. Chưa gán thì giáo viên thấy danh sách lớp trống.
+
+Phiên duyệt đề cũ trong `output/practice-reviews/` không được tự chuyển vào database.
+
+## Chạy bằng Docker
+
+Cần Docker và file `.env` ở thư mục gốc. Tại thư mục gốc:
 
 ```powershell
 docker compose up --build -d
@@ -66,25 +108,61 @@ Nếu cổng 3000 đang được dùng, đặt `$env:APP_PORT="3001"` trước l
 `http://localhost:3001`. Dừng ứng dụng bằng `docker compose down`; output và cache
 vẫn được giữ.
 
-## Chạy dự án
+### Mở cho người dùng thật
 
-Tại thư mục gốc, cài thư viện backend rồi chạy API:
+Container chỉ mở cổng ở `127.0.0.1`. Đặt một proxy HTTPS (Caddy, Nginx, Cloudflare Tunnel…) phía trước và:
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --port 8000
+- Đặt `COOKIE_SECURE=true` trong `.env` để cookie đăng nhập chỉ đi qua HTTPS.
+- Để proxy ghi địa chỉ người dùng vào cuối `X-Forwarded-For` (Caddy và Cloudflare làm sẵn; Nginx dùng `$proxy_add_x_forwarded_for`). Giới hạn đăng nhập sai dựa vào địa chỉ này.
+- Cho phép tải lên ít nhất 110 MB; nếu chấm nhiều em một lượt ở **Đánh giá bài làm** thì cần nhiều hơn. Giới hạn của ứng dụng nằm trong [docker/nginx.conf](docker/nginx.conf).
+- Chỉ chạy một container. Hàng chờ đề xuất năng lực và giới hạn đăng nhập nằm trong bộ nhớ của tiến trình.
+
+### Sao lưu
+
+```bash
+./scripts/backup_db.sh                # ghi vào backups/, giữ 14 bản gần nhất
 ```
 
-Mở terminal frontend ở thư mục gốc:
+Script dùng `SUPABASE_DB_URL` trong `.env`; đặt biến môi trường `BACKUP_DATABASE_URL` hoặc `BACKUP_KEEP` để đổi. Chạy hằng ngày lúc 2 giờ sáng bằng cron: `0 2 * * * /đường/dẫn/scripts/backup_db.sh >> /đường/dẫn/backups/backup.log 2>&1`
 
-```powershell
-cd frontend
-npm ci
-npm run dev
+Khôi phục vào một database trống:
+
+```bash
+docker run --rm -i --network host postgres:17 pg_restore --clean --if-exists --no-owner -d "$URL_DATABASE_TRONG" < backups/eduagent-....dump
 ```
 
-Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc.
+Bản sao lưu có thông tin học sinh, hãy cất nơi an toàn và chép thêm một bản ra máy khác. Tệp PDF nằm ở Supabase Storage, không có trong bản sao lưu này.
+
+## Phát triển cục bộ
+
+Chạy hoàn toàn trên máy: Postgres trong Docker, tệp lưu ở `output/dev-storage`, không động tới Supabase hay Qdrant.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
+(cd frontend && npm ci)
+./scripts/dev_backend.sh     # http://localhost:8001, tự chạy migration
+./scripts/dev_frontend.sh    # http://localhost:3001
+```
+
+Tạo quản trị viên cho database cục bộ:
+
+```bash
+cd backend
+SUPABASE_DB_URL=postgresql://eduagent:eduagent@127.0.0.1:5434/eduagent \
+  ../.venv/bin/python -m app.create_admin --username quantri --full-name "Quản trị"
+```
+
+Kiểm tra trước khi gửi thay đổi (cần `docker compose -f compose.dev.yaml up -d`):
+
+```bash
+cd backend && ../.venv/bin/python -m unittest discover tests
+cd frontend && npx tsc --noEmit && npm run build
+```
+
+Thêm API mới thì phải khai báo quyền của nó trong `backend/tests/test_permission_matrix.py`, nếu không test sẽ báo lỗi.
+
+## AI và xử lý tài liệu
+
 Đặt `GEMINI_API_KEY` cho agent đọc bài, chấm bài, tổng hợp đề xuất và sinh bài luyện.
 Model sinh mặc định là `gemini-3.5-flash-lite`, cấu hình bằng `ASSESSMENT_MODEL`.
 `GEMINI_BASE_URL` mặc định là `https://generativelanguage.googleapis.com/v1beta`.
@@ -98,7 +176,7 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 
 ## Chuẩn bị dữ liệu
 
-- **Supabase:** Dùng cơ sở dữ liệu đã có schema và dữ liệu năng lực của dự án. Nếu cài mới, lấy schema và dữ liệu mẫu của project. Cấu hình bucket để lưu PDF gốc.
+- **Supabase:** Lệnh `app.migrate` tạo bảng và dữ liệu cây năng lực. Tạo bucket riêng tư để lưu PDF.
 - **Qdrant:** Điền URL và API key có quyền đọc, ghi vào `.env`. Học liệu và kho đề tham khảo được lập chỉ mục riêng. Xem tên collection và các biến kết nối trong [.env.example](.env.example).
 
 ## Đánh giá bài làm và sinh đề luyện
@@ -110,14 +188,10 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 5. Chạy đánh giá. Đối chiếu đề và bài làm mà hệ thống đã đọc với PDF gốc, rồi xem nhận xét, lỗi và đề xuất theo từng câu. Kết quả do AI tạo cần được giáo viên kiểm tra, nhất là với chữ viết tay và công thức.
 6. Chọn **Sinh đề luyện** ở kết quả của học sinh để tạo bài tập theo kế hoạch đã lập.
 
-## Xem lại kết quả
+## Dữ liệu được lưu ở đâu
 
-Kết quả đánh giá được lưu cục bộ tại `output/assessment/<run_id>/student-01/`. Các học sinh tiếp theo có thư mục `student-02/`, `student-03/` và tương tự.
+- **Database:** tài khoản, lớp, bài giao, bài nộp, kết quả chấm, phiên duyệt đề, lịch sử năng lực, lượt dùng AI. Xem lại kết quả cũ ở trang hồ sơ của từng học sinh.
+- **Storage:** PDF học liệu, đề kiểm tra, đáp án và bài làm giấy.
+- **`output/assessment/<run_id>/`:** bản ghi chi tiết của từng lượt **Đánh giá bài làm**, dùng để gỡ lỗi và làm học liệu khi sinh đề. Bật **Debug** trước khi chạy nếu cần xem dữ liệu gửi vào model.
 
-| Tệp | Nội dung |
-| --- | --- |
-| `result.json` | Kết quả đầy đủ hoặc thông báo lỗi của lượt đánh giá. |
-| `assessment.json` | Kết quả chấm theo từng câu khi đánh giá thành công. |
-| `generation_plan.json` | Kế hoạch sinh bài luyện khi có dữ liệu. |
-
-Nếu cần kiểm tra hệ thống đã đọc gì, bật **Debug** trước khi chạy đánh giá. Giao diện cho xem dữ liệu gửi vào model và kết quả model trả về. Thư mục kết quả có chứa bài làm và thông tin học sinh.
+Các nơi này đều chứa bài làm và thông tin học sinh.
