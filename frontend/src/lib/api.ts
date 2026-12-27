@@ -21,7 +21,10 @@ import type {
   PracticeReviewHistoryItem,
   Role,
   StudentAccountCredential,
+  StudentAnswers,
+  StudentAssignmentItem,
   StudentProfile,
+  StudentSubmission,
   UsageWindowDays,
 } from "./types";
 
@@ -268,6 +271,19 @@ export const api = {
   getAssignment: (id: string, signal?: AbortSignal) =>
     apiFetch<AssignmentDetail>(`/api/assignments/${id}`, { signal }),
   revokeAssignment: (id: string) => apiFetch<void>(`/api/assignments/${id}`, { method: "DELETE" }),
+
+  listStudentAssignments: (signal?: AbortSignal) =>
+    apiFetch<{ items: StudentAssignmentItem[] }>("/api/student/assignments", { signal }),
+  getStudentSubmission: (id: string, signal?: AbortSignal) =>
+    apiFetch<StudentSubmission>(`/api/student/submissions/${id}`, { signal }),
+  saveStudentAnswers: (id: string, answers: StudentAnswers, init?: Pick<RequestInit, "keepalive" | "signal">) =>
+    apiFetch<{ updated_at: string }>(`/api/student/submissions/${id}/answers`, {
+      method: "PUT", body: JSON.stringify({ answers }), ...init,
+    }),
+  submitStudentAnswers: (id: string, answers: StudentAnswers) =>
+    apiFetch<{ submitted_at: string; is_late: boolean }>(`/api/student/submissions/${id}/submit`, {
+      method: "POST", body: JSON.stringify({ answers }),
+    }),
 
   createDocument: (body: {
     title: string;

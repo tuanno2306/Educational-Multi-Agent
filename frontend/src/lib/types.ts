@@ -288,7 +288,7 @@ interface GeneratedExercise extends Omit<PlannedExercise, "target_question_ids">
   options?: Record<OptionLabel, string>;
 }
 
-type OptionLabel = "A" | "B" | "C" | "D";
+export type OptionLabel = "A" | "B" | "C" | "D";
 
 export interface ProcessingTimingReport {
   policy: "first_full_batch";
@@ -421,4 +421,43 @@ export interface AssignmentDetail {
   has_answer_key: boolean;
   created_at: string;
   submissions: AssignmentSubmission[];
+}
+
+/** Trạng thái đã quy đổi cho học sinh: mọi bước chấm nội bộ đều là "submitted". */
+export type StudentWorkStatus = "assigned" | "in_progress" | "submitted" | "published";
+
+export interface StudentAssignmentItem {
+  submission_id: string;
+  title: string;
+  kind: "practice" | "exam";
+  due_at: string | null;
+  status: StudentWorkStatus;
+  submitted_at: string | null;
+  is_late: boolean;
+  question_count: number;
+  score: number | null;
+}
+
+export interface StudentQuestion {
+  exercise_id: string;
+  number: number;
+  question_type: QuestionType;
+  question: string;
+  hints: string[];
+  options?: Partial<Record<OptionLabel, string>>;
+}
+
+export type StudentAnswers = Record<string, string>;
+
+export interface StudentSubmission {
+  submission_id: string;
+  kind: "practice" | "exam";
+  title: string;
+  instructions: string | null;
+  due_at: string | null;
+  status: StudentWorkStatus;
+  submitted_at: string | null;
+  is_late: boolean;
+  answers: StudentAnswers;
+  questions: StudentQuestion[];
 }
