@@ -4,8 +4,8 @@ import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle, LoaderCircle, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { homeFor, useAuth } from "@/components/AuthProvider";
-import { safeNextPath } from "@/lib/safe-next";
+import { useAuth } from "@/components/AuthProvider";
+import { canVisit, homeFor, resolveAfterLogin } from "@/lib/navigation";
 
 function LoadingScreen({ label = "Đang kiểm tra phiên đăng nhập..." }: { label?: string }) {
   return (
@@ -54,7 +54,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("next")
           : null;
-      router.replace(safeNextPath(nextParam) ?? homeFor(user.role));
+      router.replace(resolveAfterLogin(user.role, nextParam));
+      return;
+    }
+
+    if (!isChangePasswordPage && !canVisit(user.role, pathname)) {
+      router.replace(homeFor(user.role));
     }
   }, [loading, error, user, pathname, isLoginPage, isChangePasswordPage, router]);
 
@@ -107,6 +112,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (isChangePasswordPage) {
     return <>{children}</>;
+  }
+
+  if (!canVisit(user.role, pathname)) {
+    return <LoadingScreen label="Đang chuyển hướng..." />;
   }
 
   return <AppShell>{children}</AppShell>;

@@ -2,13 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { ApiError, UNAUTHORIZED_EVENT, api } from "@/lib/api";
-import type { AuthUser, Role } from "@/lib/types";
-
-export function homeFor(role: Role): string {
-  if (role === "admin") return "/admin";
-  if (role === "student") return "/student";
-  return "/";
-}
+import type { AuthUser } from "@/lib/types";
 
 interface AuthContextValue {
   user: AuthUser | null;

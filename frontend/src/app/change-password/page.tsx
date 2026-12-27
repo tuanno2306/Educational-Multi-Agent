@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeft, Eye, EyeOff, KeyRound, LoaderCircle, LogOut } from "lucide-react";
-import { homeFor, useAuth } from "@/components/AuthProvider";
+import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api";
+import { homeFor } from "@/lib/navigation";
 
 const inputClass =
   "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";

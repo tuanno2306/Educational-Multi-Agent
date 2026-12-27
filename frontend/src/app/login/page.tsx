@@ -3,8 +3,8 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, GraduationCap, LoaderCircle } from "lucide-react";
-import { homeFor, useAuth } from "@/components/AuthProvider";
-import { safeNextPath } from "@/lib/safe-next";
+import { useAuth } from "@/components/AuthProvider";
+import { resolveAfterLogin } from "@/lib/navigation";
 
 const inputClass =
   "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
@@ -29,8 +29,7 @@ function LoginForm() {
       if (loggedIn.must_change_password) {
         router.replace("/change-password");
       } else {
-        const next = safeNextPath(searchParams.get("next"));
-        router.replace(next ?? homeFor(loggedIn.role));
+        router.replace(resolveAfterLogin(loggedIn.role, searchParams.get("next")));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Đăng nhập không thành công.");
