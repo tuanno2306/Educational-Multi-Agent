@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import tempfile
 import unittest
@@ -99,8 +100,20 @@ class GeneratorTests(unittest.TestCase):
         settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test",
                                    assessment_model="test-model", generator_concurrency=2)
         materials = {"nodes_by_id": {"node-a": "Tính diện tích"}, "node_ids_by_question": {"q1": ["node-a"]}}
-        with tempfile.TemporaryDirectory() as temp, \
-             patch.object(practice_reviews, "REVIEW_DIR", Path(temp)), \
+        review_store = {}
+
+        def fake_save_review(item):
+            review_store[UUID(str(item["review_id"])).hex] = copy.deepcopy(item)
+
+        def fake_load_review(review_id):
+            key = review_id.hex if isinstance(review_id, UUID) else UUID(str(review_id)).hex
+            if key not in review_store:
+                raise FileNotFoundError(key)
+            return copy.deepcopy(review_store[key])
+
+        with patch.object(practice_reviews, "save_review", side_effect=fake_save_review), \
+             patch.object(practice_reviews, "load_review", side_effect=fake_load_review), \
+             patch.object(practice_review, "_check_review_access"), \
              patch.object(generator, "load_incorrect_question_materials", return_value=materials) as load_materials, \
              patch.object(practice_review, "get_settings", return_value=settings), \
              patch.object(generator, "get_settings", return_value=settings), \
