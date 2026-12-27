@@ -444,3 +444,64 @@ class StudentAccountsApiTests(DatabaseTestCase):
             self.assertEqual(len(cb), 3)
             usernames = [item["username"] for item in ca + cb]
             self.assertEqual(len(usernames), len(set(usernames)))
+
+    def test_list_classrooms_counts_student_count_and_students_without_account(self):
+        pw_hash = auth.hash_password("MatKhau123")
+        with self.connect() as conn, conn.cursor() as cur:
+            s_inactive_with_acc = self._add_student(
+                cur, self.class1, "INACT2", "Học sinh Nghỉ Có TK", active=False
+            )
+            cur.execute(
+                """
+                INSERT INTO public.users
+                  (username, password_hash, full_name, role, student_id, is_active, must_change_password)
+                VALUES
+                  ('hs.locked1', %s, 'HS 1 Khóa', 'student', %s, false, false),
+                  ('hs.active2', %s, 'HS 2 Hoạt Động', 'student', %s, true, false),
+                  ('hs.inact2', %s, 'HS Nghỉ Có TK', 'student', %s, true, false)
+                """,
+                (pw_hash, self.s1, pw_hash, self.s2, pw_hash, s_inactive_with_acc),
+            )
+            conn.commit()
+
+        # Teacher branch
+        with signed_in(self.app, role="teacher", user_id=self.teacher1):
+            r_teacher = self.client.get("/api/classrooms")
+        self.assertEqual(r_teacher.status_code, 200, r_teacher.text)
+        by_id_teacher = {item["id"]: item for item in r_teacher.json()["items"]}
+        self.assertEqual(by_id_teacher[str(self.class1)]["student_count"], 3)
+        self.assertEqual(by_id_teacher[str(self.class1)]["students_without_account"], 1)
+        self.assertEqual(by_id_teacher[str(self.class_empty)]["student_count"], 0)
+        self.assertEqual(by_id_teacher[str(self.class_empty)]["students_without_account"], 0)
+
+        # Admin branch
+        with signed_in(self.app, role="admin", user_id=self.admin):
+            r_admin = self.client.get("/api/classrooms")
+        self.assertEqual(r_admin.status_code, 200, r_admin.text)
+        by_id_admin = {item["id"]: item for item in r_admin.json()["items"]}
+        self.assertEqual(by_id_admin[str(self.class1)]["student_count"], 3)
+        self.assertEqual(by_id_admin[str(self.class1)]["students_without_account"], 1)
+        self.assertEqual(by_id_admin[str(self.class2)]["student_count"], 1)
+        self.assertEqual(by_id_admin[str(self.class2)]["students_without_account"], 1)
+        self.assertEqual(by_id_admin[str(self.class_empty)]["student_count"], 0)
+        self.assertEqual(by_id_admin[str(self.class_empty)]["students_without_account"], 0)
+
+        # Issue remaining account for class1 -> students_without_account drops to 0, student_count stays 3
+        with signed_in(self.app, role="admin", user_id=self.admin):
+            r_issue = self.client.post(f"/api/classrooms/{self.class1}/student-accounts")
+            self.assertEqual(r_issue.status_code, 200, r_issue.text)
+            self.assertEqual(len(r_issue.json()["created"]), 1)
+            self.assertEqual(r_issue.json()["skipped"], 2)
+
+            after_admin = {
+                item["id"]: item for item in self.client.get("/api/classrooms").json()["items"]
+            }
+            self.assertEqual(after_admin[str(self.class1)]["student_count"], 3)
+            self.assertEqual(after_admin[str(self.class1)]["students_without_account"], 0)
+
+        with signed_in(self.app, role="teacher", user_id=self.teacher1):
+            after_teacher = {
+                item["id"]: item for item in self.client.get("/api/classrooms").json()["items"]
+            }
+            self.assertEqual(after_teacher[str(self.class1)]["student_count"], 3)
+            self.assertEqual(after_teacher[str(self.class1)]["students_without_account"], 0)

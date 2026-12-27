@@ -18,6 +18,7 @@ import {
   type TemporaryPasswordEntry,
 } from "@/components/TemporaryPasswords";
 import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
+import { currentSchoolYear } from "@/lib/school-year";
 import type {
   Classroom,
   DifferentiationBand,
@@ -45,7 +46,7 @@ export default function ClassroomsPage() {
   const [showNewClass, setShowNewClass] = useState(false);
   const [newClassName, setNewClassName] = useState("");
   const [newClassGrade, setNewClassGrade] = useState(5);
-  const [newClassYear, setNewClassYear] = useState("2025-2026");
+  const [newClassYear, setNewClassYear] = useState(() => currentSchoolYear());
 
   const [showNewStudent, setShowNewStudent] = useState(false);
   const [newStudentName, setNewStudentName] = useState("");
@@ -183,7 +184,7 @@ export default function ClassroomsPage() {
       const created = await api.createClassroom({
         name: newClassName.trim(),
         grade_level: Number(newClassGrade),
-        academic_year: newClassYear.trim() || "2025-2026",
+        academic_year: newClassYear.trim() || currentSchoolYear(),
       });
       setClassrooms((prev) => [{ ...created, student_count: 0 }, ...prev]);
       setSelectedClassId(created.id);

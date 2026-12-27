@@ -69,6 +69,22 @@ export interface AdminUserWithPassword {
   temporary_password: string;
 }
 
+export interface AdminOverview {
+  active_users_by_role: Record<Role, number>;
+  classrooms_total: number;
+  classrooms_unassigned: number;
+  students_total: number;
+  students_without_account: number;
+  students_without_classroom: number;
+  documents_by_index_status: {
+    pending: number;
+    indexing: number;
+    ready: number;
+    failed: number;
+    none: number;
+  };
+}
+
 export interface StudentAccountCredential {
   student_id: string;
   full_name: string;
@@ -88,6 +104,7 @@ export interface Classroom {
   school_level: "tieu_hoc" | "thcs" | "thpt";
   academic_year: string | null;
   student_count: number;
+  students_without_account?: number;
   teacher_id?: string | null;
   teacher_name?: string | null;
   created_at: string;

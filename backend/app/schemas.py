@@ -3,12 +3,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.school_year import current_school_year
+
 
 # --- Classrooms & Students ---
 class ClassroomCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=160)
     grade_level: int = Field(..., ge=1, le=12)
-    academic_year: str | None = "2025-2026"
+    academic_year: str | None = Field(default_factory=current_school_year)
 
 
 class StudentCreate(BaseModel):

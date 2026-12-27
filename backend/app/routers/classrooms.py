@@ -69,10 +69,12 @@ def list_classrooms(user: User = Depends(require_staff)):
                 """
                 SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
                        c.teacher_id, u.full_name AS teacher_name,
-                       COUNT(s.id) AS student_count
+                       COUNT(s.id)::int AS student_count,
+                       COUNT(s.id) FILTER (WHERE su.id IS NULL)::int AS students_without_account
                 FROM public.classrooms c
                 LEFT JOIN public.users u ON u.id = c.teacher_id
                 LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+                LEFT JOIN public.users su ON su.student_id = s.id
                 GROUP BY c.id, u.full_name
                 ORDER BY c.created_at DESC
                 """
@@ -82,10 +84,12 @@ def list_classrooms(user: User = Depends(require_staff)):
                 """
                 SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
                        c.teacher_id, u.full_name AS teacher_name,
-                       COUNT(s.id) AS student_count
+                       COUNT(s.id)::int AS student_count,
+                       COUNT(s.id) FILTER (WHERE su.id IS NULL)::int AS students_without_account
                 FROM public.classrooms c
                 LEFT JOIN public.users u ON u.id = c.teacher_id
                 LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+                LEFT JOIN public.users su ON su.student_id = s.id
                 WHERE c.teacher_id = %s
                 GROUP BY c.id, u.full_name
                 ORDER BY c.created_at DESC

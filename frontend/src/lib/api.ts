@@ -1,4 +1,5 @@
 import type {
+  AdminOverview,
   AdminUserItem,
   AdminUserListResponse,
   AdminUserWithPassword,
@@ -132,7 +133,9 @@ export const api = {
       body: JSON.stringify({ current_password, new_password }),
     }),
 
-  getHealth: () => apiFetch<HealthStatus>("/api/health"),
+  getHealth: (signal?: AbortSignal) => apiFetch<HealthStatus>("/api/health", { signal }),
+  getAdminOverview: (signal?: AbortSignal) =>
+    apiFetch<AdminOverview>("/api/admin/overview", { signal }),
 
   listClassrooms: (signal?: AbortSignal) =>
     apiFetch<{ items: Classroom[] }>("/api/classrooms", { signal }),

@@ -75,6 +75,57 @@ def _fetch_user_item(cur: Any, user_id: UUID) -> dict[str, Any] | None:
     return cur.fetchone()
 
 
+@router.get("/overview")
+def admin_overview():
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              u.active_users_by_role,
+              c.classrooms_total,
+              c.classrooms_unassigned,
+              s.students_total,
+              s.students_without_account,
+              s.students_without_classroom,
+              d.documents_by_index_status
+            FROM (
+              SELECT jsonb_build_object(
+                'admin', COUNT(*) FILTER (WHERE role = 'admin')::int,
+                'teacher', COUNT(*) FILTER (WHERE role = 'teacher')::int,
+                'student', COUNT(*) FILTER (WHERE role = 'student')::int
+              ) AS active_users_by_role
+              FROM public.users
+              WHERE is_active = true
+            ) u
+            CROSS JOIN (
+              SELECT COUNT(*)::int AS classrooms_total,
+                     COUNT(*) FILTER (WHERE teacher_id IS NULL)::int AS classrooms_unassigned
+              FROM public.classrooms
+            ) c
+            CROSS JOIN (
+              SELECT COUNT(*)::int AS students_total,
+                     COUNT(*) FILTER (WHERE st.classroom_id IS NOT NULL AND usr.id IS NULL)::int AS students_without_account,
+                     COUNT(*) FILTER (WHERE st.classroom_id IS NULL)::int AS students_without_classroom
+              FROM public.students st
+              LEFT JOIN public.users usr ON usr.student_id = st.id
+              WHERE st.is_active = true
+            ) s
+            CROSS JOIN (
+              SELECT jsonb_build_object(
+                'pending', COUNT(*) FILTER (WHERE di.status = 'pending')::int,
+                'indexing', COUNT(*) FILTER (WHERE di.status = 'indexing')::int,
+                'ready', COUNT(*) FILTER (WHERE di.status = 'ready')::int,
+                'failed', COUNT(*) FILTER (WHERE di.status = 'failed')::int,
+                'none', COUNT(*) FILTER (WHERE di.document_id IS NULL)::int
+              ) AS documents_by_index_status
+              FROM public.documents doc
+              LEFT JOIN public.document_indexes di ON di.document_id = doc.id
+            ) d
+            """
+        )
+        return cur.fetchone()
+
+
 @router.get("/users")
 def list_users(
     role: str | None = None,
@@ -297,10 +348,12 @@ def assign_classroom_teacher(
             """
             SELECT c.id, c.name, c.grade_level, c.school_level, c.academic_year, c.created_at,
                    c.teacher_id, u.full_name AS teacher_name,
-                   COUNT(s.id)::int AS student_count
+                   COUNT(s.id)::int AS student_count,
+                   COUNT(s.id) FILTER (WHERE su.id IS NULL)::int AS students_without_account
             FROM public.classrooms c
             LEFT JOIN public.users u ON u.id = c.teacher_id
             LEFT JOIN public.students s ON s.classroom_id = c.id AND s.is_active = true
+            LEFT JOIN public.users su ON su.student_id = s.id
             WHERE c.id = %s
             GROUP BY c.id, u.full_name
             """,

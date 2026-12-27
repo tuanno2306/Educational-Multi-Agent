@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
+import { Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { AlertCircle, Check, KeyRound, LoaderCircle, Plus, RefreshCw, X } from "lucide-react";
+import {
+  TemporaryPasswords,
+  type TemporaryPasswordEntry,
+} from "@/components/TemporaryPasswords";
 import { api } from "@/lib/api";
+import { currentSchoolYear } from "@/lib/school-year";
 import type { AdminUserItem, Classroom } from "@/lib/types";
 
 const TEACHER_PAGE_SIZE = 200;
@@ -23,11 +29,29 @@ async function fetchAllTeachers(signal?: AbortSignal): Promise<AdminUserItem[]> 
 }
 
 export default function AdminClassroomsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl px-5 py-6 text-sm text-slate-500 lg:px-8">
+          Đang tải trang phân công lớp học…
+        </div>
+      }
+    >
+      <AdminClassroomsContent />
+    </Suspense>
+  );
+}
+
+function AdminClassroomsContent() {
+  const searchParams = useSearchParams();
+  const unassignedParam = searchParams.get("unassigned") === "1";
+  const missingParam = searchParams.get("missing") === "1";
   const [classrooms, setClassrooms] = useState<Classroom[]>([]);
   const [teachers, setTeachers] = useState<AdminUserItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [onlyUnassigned, setOnlyUnassigned] = useState(false);
+  const [onlyUnassigned, setOnlyUnassigned] = useState(() => unassignedParam);
+  const [onlyMissingAccounts, setOnlyMissingAccounts] = useState(() => missingParam);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [pendingTeacher, setPendingTeacher] = useState<Record<string, string>>({});
@@ -35,14 +59,34 @@ export default function AdminClassroomsPage() {
   const [savedRow, setSavedRow] = useState<Record<string, boolean>>({});
   const [rowError, setRowError] = useState<Record<string, string>>({});
 
+  const [issuingClassId, setIssuingClassId] = useState<string | null>(null);
+  const [issueError, setIssueError] = useState<Record<string, string>>({});
+  const [tempPasswords, setTempPasswords] = useState<{
+    title: string;
+    subtitle?: string;
+    entries: TemporaryPasswordEntry[];
+  } | null>(null);
+  const bgRefreshControllerRef = useRef<AbortController | null>(null);
+
   // Create classroom dialog
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newGrade, setNewGrade] = useState(5);
-  const [newYear, setNewYear] = useState("2025-2026");
+  const [newYear, setNewYear] = useState(() => currentSchoolYear());
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    setOnlyUnassigned(unassignedParam);
+    setOnlyMissingAccounts(missingParam);
+  }, [unassignedParam, missingParam]);
+
+  useEffect(() => {
+    return () => {
+      bgRefreshControllerRef.current?.abort();
+    };
+  }, []);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -82,10 +126,88 @@ export default function AdminClassroomsPage() {
     [classrooms]
   );
 
-  const visibleClassrooms = useMemo(
-    () => (onlyUnassigned ? classrooms.filter((c) => !c.teacher_id) : classrooms),
-    [classrooms, onlyUnassigned]
+  const missingAccountsClassCount = useMemo(
+    () => classrooms.filter((c) => (c.students_without_account ?? 0) > 0).length,
+    [classrooms]
   );
+
+  const visibleClassrooms = useMemo(
+    () =>
+      classrooms.filter((c) => {
+        if (onlyUnassigned && c.teacher_id) return false;
+        if (onlyMissingAccounts && (c.students_without_account ?? 0) <= 0) return false;
+        return true;
+      }),
+    [classrooms, onlyUnassigned, onlyMissingAccounts]
+  );
+
+  function refreshClassroomsInBackground() {
+    bgRefreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    bgRefreshControllerRef.current = controller;
+    void api
+      .listClassrooms(controller.signal)
+      .then((clsRes) => {
+        if (!controller.signal.aborted) {
+          setClassrooms(clsRes.items);
+        }
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(e instanceof Error ? e.message : "Không thể tải lại danh sách lớp học.");
+        }
+      });
+  }
+
+  async function handleIssueStudentAccounts(cls: Classroom) {
+    if (issuingClassId || tempPasswords) return;
+    const targetClass = {
+      id: cls.id,
+      name: cls.name,
+      grade_level: cls.grade_level,
+    };
+    setIssuingClassId(targetClass.id);
+    setIssueError((prev) => {
+      const next = { ...prev };
+      delete next[targetClass.id];
+      return next;
+    });
+
+    try {
+      const res = await api.createClassroomStudentAccounts(targetClass.id);
+      if (res.created.length > 0) {
+        setTempPasswords({
+          title: `Đã cấp ${res.created.length} tài khoản học sinh`,
+          subtitle: `${targetClass.name} (Lớp ${targetClass.grade_level})`,
+          entries: res.created.map((item) => ({
+            full_name: item.full_name,
+            username: item.username,
+            temporary_password: item.temporary_password,
+          })),
+        });
+      } else {
+        notify(
+          res.skipped > 0
+            ? `Cả ${res.skipped} học sinh trong lớp ${targetClass.name} đều đã có tài khoản.`
+            : `Lớp ${targetClass.name} chưa có học sinh nào để cấp tài khoản.`
+        );
+      }
+      setClassrooms((prev) =>
+        prev.map((row) =>
+          row.id === targetClass.id ? { ...row, students_without_account: 0 } : row
+        )
+      );
+      refreshClassroomsInBackground();
+    } catch (e: unknown) {
+      setIssueError((prev) => ({
+        ...prev,
+        [targetClass.id]:
+          e instanceof Error ? e.message : "Không thể cấp tài khoản học sinh.",
+      }));
+    } finally {
+      setIssuingClassId(null);
+    }
+  }
 
   async function handleAssignChange(classroom: Classroom, nextValue: string) {
     const classroomId = classroom.id;
@@ -102,7 +224,9 @@ export default function AdminClassroomsPage() {
 
     try {
       const updated = await api.assignClassroomTeacher(classroomId, nextTeacherId);
-      setClassrooms((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
+      setClassrooms((prev) =>
+        prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row))
+      );
       setPendingTeacher((prev) => {
         const next = { ...prev };
         delete next[classroomId];
@@ -131,7 +255,7 @@ export default function AdminClassroomsPage() {
   function openCreateDialog() {
     setNewName("");
     setNewGrade(5);
-    setNewYear("2025-2026");
+    setNewYear(currentSchoolYear());
     setCreateError("");
     setShowCreate(true);
   }
@@ -146,10 +270,16 @@ export default function AdminClassroomsPage() {
       const created = await api.createClassroom({
         name: trimmed,
         grade_level: Number(newGrade),
-        academic_year: newYear.trim() || "2025-2026",
+        academic_year: newYear.trim() || currentSchoolYear(),
       });
       setClassrooms((prev) => [
-        { ...created, teacher_id: null, teacher_name: null, student_count: 0 },
+        {
+          ...created,
+          teacher_id: null,
+          teacher_name: null,
+          student_count: 0,
+          students_without_account: 0,
+        },
         ...prev,
       ]);
       setShowCreate(false);
@@ -224,18 +354,33 @@ export default function AdminClassroomsPage() {
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
-          <input
-            type="checkbox"
-            checked={onlyUnassigned}
-            onChange={(e) => setOnlyUnassigned(e.target.checked)}
-            className="accent-blue-600"
-          />
-          <span>Chưa có giáo viên</span>
-          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
-            {unassignedCount}
-          </span>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={onlyUnassigned}
+              onChange={(e) => setOnlyUnassigned(e.target.checked)}
+              className="accent-blue-600"
+            />
+            <span>Chưa có giáo viên</span>
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+              {unassignedCount}
+            </span>
+          </label>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={onlyMissingAccounts}
+              onChange={(e) => setOnlyMissingAccounts(e.target.checked)}
+              className="accent-blue-600"
+            />
+            <span>Thiếu tài khoản học sinh</span>
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+              {missingAccountsClassCount}
+            </span>
+          </label>
+        </div>
 
         <span className="text-xs text-slate-500">
           Tổng {visibleClassrooms.length} lớp · {activeTeachers.length} giáo viên đang hoạt động
@@ -252,13 +397,14 @@ export default function AdminClassroomsPage() {
                 <th className="px-4 py-3">Khối</th>
                 <th className="px-4 py-3">Năm học</th>
                 <th className="px-4 py-3">Số học sinh</th>
+                <th className="px-4 py-3 min-w-[210px]">Tài khoản học sinh</th>
                 <th className="px-4 py-3 min-w-[260px]">Giáo viên phụ trách</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
                     <span className="inline-flex items-center gap-2">
                       <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
                       Đang tải danh sách lớp học…
@@ -267,9 +413,13 @@ export default function AdminClassroomsPage() {
                 </tr>
               ) : visibleClassrooms.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-400">
-                    {onlyUnassigned
+                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">
+                    {onlyUnassigned && onlyMissingAccounts
+                      ? "Không có lớp nào vừa chưa có giáo viên vừa thiếu tài khoản học sinh."
+                      : onlyUnassigned
                       ? "Tất cả các lớp đều đã được phân công giáo viên."
+                      : onlyMissingAccounts
+                      ? "Tất cả các lớp đều đã cấp đủ tài khoản học sinh."
                       : "Chưa có lớp học nào. Bấm \"Tạo lớp mới\" để bắt đầu."}
                   </td>
                 </tr>
@@ -280,6 +430,9 @@ export default function AdminClassroomsPage() {
                   const isSaving = !!savingRow[cls.id];
                   const isSaved = !!savedRow[cls.id];
                   const errMsg = rowError[cls.id];
+                  const missingAccounts = cls.students_without_account ?? 0;
+                  const isIssuingThis = issuingClassId === cls.id;
+                  const issueErrMsg = issueError[cls.id];
                   const assignedMissingFromActive =
                     !!cls.teacher_id &&
                     !activeTeachers.some((teacher) => teacher.id === cls.teacher_id);
@@ -295,6 +448,46 @@ export default function AdminClassroomsPage() {
                       </td>
                       <td className="px-4 py-3 font-mono text-slate-700 tabular-nums">
                         {cls.student_count}
+                      </td>
+                      <td className="px-4 py-3">
+                        {cls.student_count === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : missingAccounts === 0 ? (
+                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                            Đã đủ
+                          </span>
+                        ) : (
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                                Thiếu {missingAccounts}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={issuingClassId !== null}
+                                onClick={() => handleIssueStudentAccounts(cls)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 transition whitespace-nowrap"
+                              >
+                                {isIssuingThis ? (
+                                  <>
+                                    <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+                                    Đang cấp…
+                                  </>
+                                ) : (
+                                  <>
+                                    <KeyRound className="h-3.5 w-3.5" />
+                                    Cấp tài khoản
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            {issueErrMsg && (
+                              <p role="alert" className="mt-1.5 text-xs text-rose-600">
+                                {issueErrMsg}
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
@@ -363,6 +556,15 @@ export default function AdminClassroomsPage() {
           onYearChange={setNewYear}
           onClose={() => setShowCreate(false)}
           onSubmit={handleCreateClassroom}
+        />
+      )}
+
+      {tempPasswords && (
+        <TemporaryPasswords
+          title={tempPasswords.title}
+          subtitle={tempPasswords.subtitle}
+          entries={tempPasswords.entries}
+          onClose={() => setTempPasswords(null)}
         />
       )}
     </div>
