@@ -1,11 +1,14 @@
 type Guard = () => Promise<boolean>;
-let guard: Guard | null = null;
+const guards = new Set<Guard>();
 
 export function registerNavigationGuard(next: Guard): () => void {
-  guard = next;
-  return () => { if (guard === next) guard = null; };
+  guards.add(next);
+  return () => { guards.delete(next); };
 }
 
 export async function canNavigate(): Promise<boolean> {
-  return guard ? guard() : true;
+  for (const guard of Array.from(guards)) {
+    if (!(await guard())) return false;
+  }
+  return true;
 }

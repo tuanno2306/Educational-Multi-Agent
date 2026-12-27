@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, LoaderCircle } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { GradedQuestion, type QuestionEdit } from "@/components/GradedQuestion";
-import { api } from "@/lib/api";
+import { api, assignmentSubmissionFileUrl } from "@/lib/api";
 import { formatDateTime, formatScore, hasWork, isBeingGraded, submissionStatusMeta } from "@/lib/assignments";
 import { parseScore, suggestScore } from "@/lib/grading";
 import { canNavigate, registerNavigationGuard } from "@/lib/navigation-guard";
@@ -159,6 +159,8 @@ function Review({ submission, siblings, onChange }: {
   const position = siblings.findIndex((item) => item.id === submission.id);
   const previous = position > 0 ? siblings[position - 1] : null;
   const next = position >= 0 ? siblings[position + 1] ?? null : null;
+  const fileUrl = submission.has_file ? assignmentSubmissionFileUrl(submission.id) : null;
+  const showQuestions = submission.mode !== "paper" || marks.length > 0;
   // Câu chưa rõ mà chỉ sửa nhận xét thì chưa lưu được, vì máy chủ cần một kết luận.
   const feedbackOnUnknown = Object.values(edits).some(({ correctness }) => correctness === "unknown");
 
@@ -194,6 +196,7 @@ function Review({ submission, siblings, onChange }: {
         </div>
         <p className="text-sm text-slate-500">
           {submission.classroom_name}
+          {submission.mode === "paper" && " · Nộp bài giấy"}
           {submission.submitted_at && ` · Nộp lúc ${formatDateTime(submission.submitted_at)}`}
           {submission.is_late && <span className="ml-2 font-medium text-rose-700">Nộp muộn</span>}
           {submission.published_at && ` · Công bố lúc ${formatDateTime(submission.published_at)}`}
@@ -222,13 +225,36 @@ function Review({ submission, siblings, onChange }: {
         </p>
       )}
 
+      {fileUrl && (
+        <section aria-labelledby="paper-file-heading" className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="paper-file-heading" className="font-semibold text-slate-900">Tệp bài làm</h2>
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-blue-700 hover:bg-slate-50"
+            >
+              <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+              Mở trong tab mới
+            </a>
+          </div>
+          <iframe
+            src={fileUrl}
+            title={`Bài làm của ${submission.full_name}`}
+            className="h-[70vh] min-h-[420px] w-full rounded-lg border border-slate-200 bg-slate-50"
+          />
+        </section>
+      )}
+
+      {showQuestions && (
       <div className={marks.length > 0 ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" : ""}>
         <div className="space-y-4">
           {questions.map((question) => (
             <GradedQuestion key={question.exercise_id} question={question} edit={edits[question.exercise_id]}
               editable={editable && busy === null} onEdit={edit} />
           ))}
-          {questions.length === 0 && <p className="text-sm text-slate-500">Bài này không có câu hỏi trực tuyến.</p>}
+          {questions.length === 0 && !fileUrl && <p className="text-sm text-slate-500">Bài này không có câu hỏi trực tuyến.</p>}
         </div>
 
         {marks.length > 0 && (
@@ -294,6 +320,7 @@ function Review({ submission, siblings, onChange }: {
           </aside>
         )}
       </div>
+      )}
 
       {confirming === "publish" && score !== null && (
         <ConfirmDialog title="Công bố kết quả?" confirmLabel="Công bố" busyLabel="Đang công bố…" busy={busy !== null} error={error}

@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Check, CheckCircle2, LoaderCircle } from "lucide-react";
+import { ArrowLeft, Camera, Check, CheckCircle2, ExternalLink, Laptop, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { PaperUpload } from "@/components/student/PaperUpload";
 import { QuestionCard, questionAnchor } from "@/components/student/QuestionCard";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, studentSubmissionFileUrl } from "@/lib/api";
 import { describeDue, formatDateTime, formatScore } from "@/lib/assignments";
 import { canNavigate } from "@/lib/navigation-guard";
 import type { StudentAnswers, StudentSubmission } from "@/lib/types";
@@ -79,13 +80,26 @@ export default function StudentWorkPage() {
     );
   }
   if (!isEditable(submission)) return <Shell>{notice && <Notice>{notice}</Notice>}<SubmittedWork submission={submission} /></Shell>;
-  if (submission.kind === "exam" || submission.questions.length === 0) {
+  if (submission.kind === "exam") {
+    return (
+      <Shell>
+        {notice && <Notice>{notice}</Notice>}
+        <WorkHeader submission={submission} />
+        <PaperUpload
+          key={`${submission.submission_id}:${tick}`}
+          submissionId={submission.submission_id}
+          onlineAnsweredCount={0}
+          onClosed={onClosed}
+          onSubmitted={() => reload("")}
+        />
+      </Shell>
+    );
+  }
+  if (submission.questions.length === 0) {
     return (
       <Shell>
         <WorkHeader submission={submission} />
-        <p className="rounded-2xl bg-slate-50 p-5">
-          {submission.kind === "exam" ? "Bài này chưa làm trên máy được. Em làm theo hướng dẫn của thầy cô nhé." : "Bài này chưa có câu hỏi nào. Em báo thầy cô nhé."}
-        </p>
+        <p className="rounded-2xl bg-slate-50 p-5">Bài này chưa có câu hỏi nào. Em báo thầy cô nhé.</p>
       </Shell>
     );
   }
@@ -162,6 +176,8 @@ function WorkHeader({ submission }: { submission: StudentSubmission }) {
 
 function SubmittedWork({ submission }: { submission: StudentSubmission }) {
   const { result } = submission;
+  const isPaper = submission.mode === "paper";
+  const fileUrl = submission.has_file ? studentSubmissionFileUrl(submission.submission_id) : null;
   const results = new Map(result?.questions.map((item) => [item.exercise_id, item]));
   const right = result?.questions.filter(({ correctness }) => correctness === "correct").length ?? 0;
   const submittedAt = submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}. `;
@@ -184,18 +200,40 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
             <p className="whitespace-pre-wrap break-words rounded-xl bg-white px-4 py-3"><strong className="font-semibold">Thầy cô nhận xét: </strong>{result.teacher_comment}</p>
           )}
           {submittedAt && <p className="text-slate-600">{submittedAt}</p>}
+          {fileUrl && (
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-300 bg-white px-4 font-semibold text-blue-800 hover:bg-blue-50"
+            >
+              <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+              Xem bài em đã nộp
+            </a>
+          )}
         </section>
       ) : (
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
           <CheckCircle2 aria-hidden className="mt-0.5 h-6 w-6 shrink-0" />
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-2">
             <p className="text-lg font-semibold">Em đã nộp bài rồi!</p>
             <p>{submittedAt}Khi thầy cô chấm xong, kết quả sẽ hiện ở mục “Bài của em”.</p>
+            {fileUrl && (
+              <a
+                href={fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 font-semibold text-emerald-900 hover:bg-emerald-100/60"
+              >
+                <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
+                Xem bài em đã nộp
+              </a>
+            )}
           </div>
         </div>
       )}
       <WorkHeader submission={submission} />
-      {submission.questions.map((question) => (
+      {!isPaper && submission.questions.map((question) => (
         <QuestionCard key={question.exercise_id} question={question} value={submission.answers[question.exercise_id] ?? ""} readOnly
           result={results.get(question.exercise_id)} />
       ))}
@@ -229,11 +267,19 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
   const { answers, status, setAnswer, submit, saveNow } = useDraft({
     submissionId: submission.submission_id, userId, savedAnswers: submission.answers, restored, onClosed,
   });
+  const [workMode, setWorkMode] = useState<"online" | "paper">("online");
   const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const isAnswered = (exerciseId: string) => Boolean(answers[exerciseId]?.trim());
   const blank = questions.filter(({ exercise_id }) => !isAnswered(exercise_id));
+  const answeredCount = questions.length - blank.length;
+
+  function selectMode(next: "online" | "paper") {
+    if (next === workMode || submitting) return;
+    if (next === "paper") saveNow();
+    setWorkMode(next);
+  }
 
   function jumpTo(number: number) {
     const card = document.getElementById(questionAnchor(number));
@@ -261,36 +307,79 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
   return (
     <Shell>
       <WorkHeader submission={submission} />
-      <div className="sticky top-[55px] z-20 -mx-4 space-y-2 border-b border-slate-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-          <p className="font-semibold text-slate-900">Đã làm {questions.length - blank.length}/{questions.length} câu</p>
-          <SaveStatus status={status} onSave={saveNow} />
-        </div>
-        <nav aria-label="Các câu hỏi" className="flex gap-2 overflow-x-auto p-0.5">
-          {questions.map(({ exercise_id, number }) => {
-            const done = isAnswered(exercise_id);
-            return (
-              <button key={exercise_id} type="button" onClick={() => jumpTo(number)} aria-label={`Câu ${number}, ${done ? "đã làm" : "chưa làm"}`}
-                className={`relative h-11 w-11 shrink-0 rounded-xl border text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                  done ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-slate-300 bg-white text-slate-700"
-                }`}>
-                {number}
-                {done && <Check aria-hidden strokeWidth={3} className="absolute right-0.5 top-0.5 h-3 w-3" />}
-              </button>
-            );
-          })}
-        </nav>
+
+      <div role="group" aria-label="Chọn cách làm bài" className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 sm:grid-cols-2">
+        <button
+          type="button"
+          aria-pressed={workMode === "online"}
+          disabled={submitting}
+          onClick={() => selectMode("online")}
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors ${
+            workMode === "online"
+              ? "bg-white text-blue-700 shadow-sm ring-1 ring-blue-200"
+              : "text-slate-700 hover:bg-white/60"
+          }`}
+        >
+          <Laptop aria-hidden className="h-5 w-5 shrink-0" />
+          <span>Làm trên máy</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={workMode === "paper"}
+          disabled={submitting}
+          onClick={() => selectMode("paper")}
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors ${
+            workMode === "paper"
+              ? "bg-white text-blue-700 shadow-sm ring-1 ring-blue-200"
+              : "text-slate-700 hover:bg-white/60"
+          }`}
+        >
+          <Camera aria-hidden className="h-5 w-5 shrink-0" />
+          <span>Làm ra giấy rồi chụp ảnh</span>
+        </button>
       </div>
 
-      {questions.map((question) => (
-        <QuestionCard key={question.exercise_id} question={question} value={answers[question.exercise_id] ?? ""}
-          disabled={submitting} onChange={setAnswer} />
-      ))}
+      <div className={workMode === "online" ? "space-y-5" : "hidden"}>
+        <div className="sticky top-[55px] z-20 -mx-4 space-y-2 border-b border-slate-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
+            <p className="font-semibold text-slate-900">Đã làm {answeredCount}/{questions.length} câu</p>
+            <SaveStatus status={status} onSave={saveNow} />
+          </div>
+          <nav aria-label="Các câu hỏi" className="flex gap-2 overflow-x-auto p-0.5">
+            {questions.map(({ exercise_id, number }) => {
+              const done = isAnswered(exercise_id);
+              return (
+                <button key={exercise_id} type="button" onClick={() => jumpTo(number)} aria-label={`Câu ${number}, ${done ? "đã làm" : "chưa làm"}`}
+                  className={`relative h-11 w-11 shrink-0 rounded-xl border text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    done ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-slate-300 bg-white text-slate-700"
+                  }`}>
+                  {number}
+                  {done && <Check aria-hidden strokeWidth={3} className="absolute right-0.5 top-0.5 h-3 w-3" />}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
-      <button type="button" onClick={() => { setSubmitError(""); setConfirming(true); }}
-        className="min-h-14 w-full rounded-2xl bg-blue-600 px-6 text-lg font-semibold text-white hover:bg-blue-700">
-        Nộp bài
-      </button>
+        {questions.map((question) => (
+          <QuestionCard key={question.exercise_id} question={question} value={answers[question.exercise_id] ?? ""}
+            disabled={submitting} onChange={setAnswer} />
+        ))}
+
+        <button type="button" onClick={() => { setSubmitError(""); setConfirming(true); }}
+          className="min-h-14 w-full rounded-2xl bg-blue-600 px-6 text-lg font-semibold text-white hover:bg-blue-700">
+          Nộp bài
+        </button>
+      </div>
+
+      <div className={workMode === "paper" ? "" : "hidden"}>
+        <PaperUpload
+          submissionId={submission.submission_id}
+          onlineAnsweredCount={answeredCount}
+          onClosed={onClosed}
+          onSubmitted={onSubmitted}
+        />
+      </div>
 
       {confirming && (
         <ConfirmDialog title="Nộp bài?" confirmLabel="Nộp bài" busyLabel="Đang nộp…" cancelLabel="Làm tiếp"

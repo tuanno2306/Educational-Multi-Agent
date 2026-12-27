@@ -462,6 +462,7 @@ export interface SubmissionDetail {
   full_name: string;
   status: SubmissionStatus;
   mode: "online" | "paper" | null;
+  has_file: boolean;
   submitted_at: string | null;
   is_late: boolean;
   graded_at: string | null;
@@ -518,12 +519,23 @@ export interface StudentSubmission {
   instructions: string | null;
   due_at: string | null;
   status: StudentWorkStatus;
+  mode: "online" | "paper" | null;
+  has_file: boolean;
   submitted_at: string | null;
   is_late: boolean;
   answers: StudentAnswers;
   questions: StudentQuestion[];
   /** Chỉ có sau khi thầy cô công bố. */
   result?: StudentResult;
+}
+
+export interface PaperSubmissionResult {
+  submission_id: string;
+  status: StudentWorkStatus;
+  mode: "paper";
+  has_file: boolean;
+  submitted_at: string;
+  is_late: boolean;
 }
 
 export interface StudentQuestionResult {

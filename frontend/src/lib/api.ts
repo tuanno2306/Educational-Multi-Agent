@@ -17,6 +17,7 @@ import type {
   GeneratorInput,
   GeneratorResult,
   HealthStatus,
+  PaperSubmissionResult,
   PracticeReview,
   PracticeReviewHistoryItem,
   PublishAllResult,
@@ -81,6 +82,101 @@ export function fileProxyUrl(pathOrUrl?: string | null): string | null {
   if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) return pathOrUrl;
   if (pathOrUrl.startsWith("/api/files/")) return `${API_BASE}${pathOrUrl}`;
   return `${API_BASE}/api/files/${pathOrUrl}`;
+}
+
+export function studentSubmissionFileUrl(submissionId: string): string {
+  return `${API_BASE}/api/student/submissions/${encodeURIComponent(submissionId)}/file`;
+}
+
+export function assignmentSubmissionFileUrl(submissionId: string): string {
+  return `${API_BASE}/api/assignments/submissions/${encodeURIComponent(submissionId)}/file`;
+}
+
+export interface PaperUploadHandle {
+  promise: Promise<PaperSubmissionResult>;
+  abort: () => void;
+}
+
+export function uploadStudentPaper(
+  submissionId: string,
+  files: File[],
+  onProgress?: (percent: number) => void
+): PaperUploadHandle {
+  const xhr = new XMLHttpRequest();
+  let aborted = false;
+
+  const promise = new Promise<PaperSubmissionResult>((resolve, reject) => {
+    const form = new FormData();
+    for (const file of files) {
+      form.append("files", file, file.name);
+    }
+
+    xhr.open("POST", `${API_BASE}/api/student/submissions/${encodeURIComponent(submissionId)}/paper`);
+    xhr.withCredentials = true;
+    xhr.timeout = 120_000;
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as PaperSubmissionResult);
+        } catch {
+          reject(new ApiError("Phản hồi từ máy chủ không hợp lệ.", xhr.status));
+        }
+        return;
+      }
+      let msg = `Lỗi API (${xhr.status})`;
+      try {
+        const err = JSON.parse(xhr.responseText);
+        if (err?.detail) {
+          msg = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
+        }
+      } catch {
+        // giữ thông báo mặc định
+      }
+      reject(new ApiError(msg, xhr.status));
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new ApiError(
+          "Chưa nộp được vì mất kết nối mạng. Danh sách tệp vẫn còn nguyên, em thử lại nhé.",
+          0
+        )
+      );
+    };
+
+    xhr.ontimeout = () => {
+      reject(
+        new ApiError(
+          "Tải bài lên quá lâu. Em kiểm tra kết nối mạng rồi thử lại nhé.",
+          0
+        )
+      );
+    };
+
+    xhr.onabort = () => {
+      if (aborted) reject(new ApiError("Đã hủy gửi bài.", 0));
+    };
+
+    xhr.send(form);
+  });
+
+  return {
+    promise,
+    abort: () => {
+      aborted = true;
+      xhr.abort();
+    },
+  };
 }
 
 export const UNAUTHORIZED_EVENT = "eduagent:unauthorized";
