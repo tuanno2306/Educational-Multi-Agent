@@ -216,7 +216,7 @@ class NextPlanUnitTests(unittest.TestCase):
         eq, ea, ep = planning_input(exam_sub)
         self.assertEqual(len(eq), 1)
         self.assertEqual(eq[0]["id"], "q1")
-        self.assertEqual(eq[0]["text"], "Bài 1a: Tính diện tích tam giác.")
+        self.assertEqual((eq[0]["label"], eq[0]["text"]), ("Bài 1a", "Tính diện tích tam giác."))
         self.assertEqual(eq[0]["diagram_description"], "Tam giác vuông cạnh 3 cm, 4 cm")
         self.assertNotIn("DAP_AN_EXAM_BI_MAT", json.dumps(eq, ensure_ascii=False))
         self.assertEqual(ea[0]["performance"]["correctness"], "partially_correct")

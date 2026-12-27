@@ -19,22 +19,21 @@ def _parsed_question(question: PaperQuestion) -> dict[str, Any] | None:
     else:
         stem, diagram = raw, ""
     stem = stem.strip()
-    label = text_field(question.exercise, "label").strip()
-    if label and stem and not stem.startswith(label):
-        stem = f"{label}: {stem}"
     options = option_fields(question.exercise)
     lines = [stem, *(f"{opt_label}. {opt_text}" for opt_label, opt_text in options.items())]
     text = "\n".join(line for line in lines if line).strip()
     if not text:
         return None
     try:
-        return ParsedQuestion.model_validate({
+        parsed = ParsedQuestion.model_validate({
             "id": question.exercise_id,
             "text": text,
             "diagram_description": diagram.strip(),
             "references": [],
             "source_pages": [],
         }).model_dump()
+        # Tên câu trên đề, để giáo viên không phải đọc mã nội bộ như "q2" hay "multiple_choice:0".
+        return {**parsed, "label": text_field(question.exercise, "label").strip() or f"Câu {question.number}"}
     except ValidationError:
         return None
 

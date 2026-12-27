@@ -9,7 +9,7 @@ import type { GeneratorInput, GeneratorResult, PracticeReview as Review } from "
 import { PracticePaper } from "./PracticePaper";
 import { PracticeReview } from "./PracticeReview";
 
-export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
+export function ExerciseGenerator({ input, nameOf = String }: { input: GeneratorInput; nameOf?: (id: string) => string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<GeneratorResult | null>(null);
@@ -74,7 +74,7 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
         <h5 className="font-semibold">{title}</h5>
         {input.generation_plan[key].map((slot, index) => <div key={index} className="rounded-lg bg-slate-50 p-3">
           <p>{index + 1}. {slot.learning_objective}</p>
-          <p className="mt-1 text-xs text-slate-500">Từ {slot.target_question_ids.join(", ")} · {difficultyLabels[slot.difficulty]}</p>
+          <p className="mt-1 text-xs text-slate-500">Từ {slot.target_question_ids.map(nameOf).join(", ")} · {difficultyLabels[slot.difficulty]}</p>
           <p className="mt-1 text-xs text-slate-600">{slot.difficulty_reason}</p>
           {slot.support && <p className="mt-1 text-xs text-slate-600">Hỗ trợ: {slot.support}</p>}
         </div>)}

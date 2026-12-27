@@ -121,16 +121,16 @@ Nếu có nhiều người: sau mốc 1, C và D làm song song được; trong 
 
 ## G. Bài giấy và đề kiểm tra
 
-- [ ] **G1. Nộp ảnh hoặc PDF** (M) · Cần: E3
+- [x] **G1. Nộp ảnh hoặc PDF** (M) · Cần: E3
   Ghép ảnh thành một PDF bằng Pillow, xoay đúng chiều, tối đa 20 trang, lưu qua `storage_service`. Có xem trước và sắp xếp trang. Tệp chỉ chủ bài và giáo viên của lớp mở được.
-- [ ] **G2. Giao đề kiểm tra cho cả lớp** (M) · Cần: E2
+- [x] **G2. Giao đề kiểm tra cho cả lớp** (M) · Cần: E2
   Tải PDF đề, đáp án (tùy chọn), chọn học liệu.
-- [ ] **G3. Tách `run_baseline`** (M) · Cần: không
+- [x] **G3. Tách `run_baseline`** (M) · Cần: không
   Thành `grade_questions` và `recommend_and_plan`; hàm cũ gọi lại hai hàm này.
   *Xong khi:* `test_assessment_baseline.py` đạt mà không phải sửa.
-- [ ] **G4. Chấm bài giấy trong hàng chờ** (L) · Cần: F3, G1, G2, G3
+- [x] **G4. Chấm bài giấy trong hàng chờ** (L) · Cần: F3, G1, G2, G3
   Dùng lại `read_answers`, `_retrieved_material_parts`. Đề chung chỉ tách câu một lần cho cả lớp.
-- [ ] **G5. Tạo đề tiếp theo** (M) · Cần: G3, C3, F4
+- [x] **G5. Tạo đề tiếp theo** (M) · Cần: G3, C3, F4
   Từ bài đã công bố, chọn số câu rồi chạy `recommend_and_plan`, nối vào luồng sinh đề hiện có.
 
 ## H. Năng lực và thống kê

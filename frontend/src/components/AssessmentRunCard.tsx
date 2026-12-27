@@ -1,6 +1,6 @@
 "use client";
 
-import { buildGeneratorGroups } from "@/lib/generator";
+import { buildGeneratorGroups, questionNamer } from "@/lib/generator";
 import { AssessmentDebug } from "@/components/AssessmentDebug";
 import { AssessmentResult } from "@/components/AssessmentResult";
 import { ExerciseGenerator } from "@/components/ExerciseGenerator";
@@ -26,6 +26,7 @@ export function AssessmentRunCard({
     typeof r.learning_profile?.grade_level === "number"
       ? r.learning_profile.grade_level
       : fallbackGradeLevel;
+  const nameOf = questionNamer(r.parsed_questions);
   const hasParsedQuestions = (r.parsed_questions?.length ?? 0) > 0;
 
   return (
@@ -37,7 +38,7 @@ export function AssessmentRunCard({
       {r.error ? (
         <p className="text-sm text-rose-600">{r.error}</p>
       ) : r.assessment ? (
-        <AssessmentResult data={r.assessment} />
+        <AssessmentResult data={r.assessment} nameOf={nameOf} />
       ) : (
         <MathMarkdown content={r.result || "Model không trả về nội dung."} />
       )}
@@ -51,6 +52,7 @@ export function AssessmentRunCard({
         r.practice_config && (
           <ExerciseGenerator
             key={`${r.run_id ?? ""}:${r.created_at ?? ""}`}
+            nameOf={nameOf}
             input={{
               assessment_run_id: r.run_id,
               student_profile_id: r.profile_id,
@@ -78,7 +80,7 @@ export function AssessmentRunCard({
           <div className="mt-3 space-y-3">
             {r.parsed_questions.map((q) => (
               <div key={q.id} className="border-t border-slate-100 pt-2">
-                <strong>{q.id}</strong>
+                <strong>{nameOf(q.id)}</strong>
                 <p className="whitespace-pre-wrap">{q.text}</p>
                 {q.diagram_description && (
                   <p className="mt-1 text-slate-600">Hình: {q.diagram_description}</p>

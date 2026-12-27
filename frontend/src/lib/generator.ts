@@ -9,6 +9,12 @@ export const questionFormats: { key: QuestionType; title: string }[] = [
 export const defaultPracticeConfig = (): PracticeConfig => ({ multiple_choice: 5, fill_blank: 0, short_answer: 0, written: 3 });
 export const difficultyLabels = { foundation: "Nền tảng", standard: "Cơ bản", application: "Vận dụng", advanced: "Nâng cao" };
 
+/** Tên câu để hiện cho giáo viên; kết quả cũ không có nhãn thì dùng mã câu. */
+export function questionNamer(questions: ParsedExamQuestion[] | null | undefined): (id: string) => string {
+  const labels = new Map(questions?.map(({ id, label }) => [id, label]));
+  return (id) => labels.get(id) || id;
+}
+
 const MAX_QUERY_LENGTH = 4000;
 const separator = " - ";
 

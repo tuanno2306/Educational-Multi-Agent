@@ -175,6 +175,8 @@ export interface DocumentItem {
 
 export interface ParsedExamQuestion {
   id: string;
+  /** Tên câu trên đề; chỉ có ở kết quả tạo từ bài đã giao. */
+  label?: string;
   text: string;
   diagram_description: string;
   references: string[];
