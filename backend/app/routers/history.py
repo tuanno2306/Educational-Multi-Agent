@@ -1,12 +1,28 @@
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict
 
+from app.ability_scores import apply_scores
 from app.access import require_profile
 from app.auth import User, require_staff
 from app.db import get_conn
+from app.papers import assignment_questions, text_field
 
 router = APIRouter(prefix="/api", tags=["history"])
+
+TWO_PLACES = Decimal("0.01")
+PROPOSAL_NOT_FOUND = "Không tìm thấy đề xuất điểm năng lực."
+STALE_PROPOSAL_MESSAGE = "Điểm năng lực đã thay đổi sau khi có đề xuất này. Hãy xem lại."
+
+
+class AcceptProposalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scores: dict[str, Any] | None = None
 
 
 @router.get("/profiles/{profile_id}/assessments")
@@ -192,3 +208,288 @@ def list_profile_ability_history(profile_id: UUID, user: User = Depends(require_
             for row in cur.fetchall()
         ]
         return {"dimensions": dimensions, "items": items}
+
+
+def _to_score_dec(raw: Any) -> Decimal | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        dec = Decimal(str(raw))
+    except Exception:
+        return None
+    if not dec.is_finite():
+        return None
+    return dec.quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _score_float(raw: Any) -> float | None:
+    dec = _to_score_dec(raw)
+    return float(dec) if dec is not None else None
+
+
+def _profile_dimensions_and_scores(cur: Any, profile_id: UUID) -> tuple[dict[str, str], dict[str, Decimal]]:
+    cur.execute(
+        """
+        SELECT ad.code, ad.name_vi
+        FROM public.student_profiles sp
+        JOIN public.ability_dimensions ad ON ad.ability_tree_id = sp.ability_tree_id
+        WHERE sp.id = %s
+        """,
+        (profile_id,),
+    )
+    dim_names = {row["code"]: row["name_vi"] for row in cur.fetchall()}
+
+    cur.execute(
+        """
+        SELECT ad.code, sas.score
+        FROM public.student_ability_scores sas
+        JOIN public.ability_dimensions ad ON ad.id = sas.dimension_id
+        WHERE sas.student_profile_id = %s
+        """,
+        (profile_id,),
+    )
+    live_scores = {
+        row["code"]: Decimal(row["score"]).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+        for row in cur.fetchall()
+    }
+    return dim_names, live_scores
+
+
+def _serialize_proposal(
+    row: dict[str, Any],
+    dim_names: dict[str, str],
+    live_scores: dict[str, Decimal],
+) -> dict[str, Any]:
+    labels_by_id = {
+        q.exercise_id: text_field(q.exercise, "label").strip() or f"Câu {q.number}"
+        for q in assignment_questions(row.get("kind"), row.get("paper"), row.get("parsed_questions"))
+    }
+    raw_changes = row.get("changes") if isinstance(row.get("changes"), list) else []
+    is_stale = False
+    changes: list[dict[str, Any]] = []
+    for item in raw_changes:
+        if not isinstance(item, dict):
+            continue
+        code = item.get("dimension_code") if isinstance(item.get("dimension_code"), str) else ""
+        curr_dec = _to_score_dec(item.get("current_score"))
+        live_dec = live_scores.get(code)
+        if live_dec != curr_dec:
+            is_stale = True
+        raw_ev = item.get("evidence_question_ids") if isinstance(item.get("evidence_question_ids"), list) else []
+        evidence = [
+            {"exercise_id": qid, "label": labels_by_id.get(qid, qid)}
+            for qid in raw_ev
+            if isinstance(qid, str) and qid
+        ]
+        serialized: dict[str, Any] = {
+            "dimension_code": code,
+            "dimension_name": dim_names.get(code, code),
+            "current_score": float(curr_dec) if curr_dec is not None else None,
+            "proposed_score": _score_float(item.get("proposed_score")),
+            "live_score": float(live_dec) if live_dec is not None else None,
+            "reason": item.get("reason") if isinstance(item.get("reason"), str) else "",
+            "evidence": evidence,
+        }
+        if item.get("accepted_score") is not None:
+            serialized["accepted_score"] = _score_float(item.get("accepted_score"))
+        changes.append(serialized)
+
+    return {
+        "id": row["id"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "decided_at": row["decided_at"],
+        "decided_by_name": row["decided_by_name"],
+        "summary": row["summary"],
+        "submission_id": row["submission_id"],
+        "assignment_title": row["assignment_title"],
+        "is_stale": is_stale and row["status"] == "pending",
+        "changes": changes,
+    }
+
+
+_SELECT_PROPOSALS = """
+    SELECT ap.id,
+           ap.profile_id,
+           ap.submission_id,
+           ap.status,
+           ap.changes,
+           ap.summary,
+           ap.decided_at,
+           ap.created_at,
+           u.full_name AS decided_by_name,
+           a.title AS assignment_title,
+           a.kind,
+           a.paper,
+           a.parsed_questions
+    FROM public.ability_proposals ap
+    LEFT JOIN public.users u ON u.id = ap.decided_by
+    LEFT JOIN public.submissions s ON s.id = ap.submission_id
+    LEFT JOIN public.assignments a ON a.id = s.assignment_id
+"""
+
+
+def _fetch_proposal_row(cur: Any, proposal_id: UUID) -> dict[str, Any]:
+    cur.execute(_SELECT_PROPOSALS + "    WHERE ap.id = %s", (proposal_id,))
+    return cur.fetchone()
+
+
+def _lock_proposal_for_decision(cur: Any, user: User, proposal_id: UUID) -> tuple[UUID, dict[str, Any]]:
+    """Thứ tự khóa chung của hệ thống: bài nộp → hồ sơ → đề xuất (tránh deadlock với ability_jobs)."""
+    cur.execute("SELECT profile_id FROM public.ability_proposals WHERE id = %s", (proposal_id,))
+    meta = cur.fetchone()
+    if meta is None:
+        raise HTTPException(404, PROPOSAL_NOT_FOUND)
+
+    profile_id = meta["profile_id"]
+    try:
+        require_profile(cur, user, profile_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, PROPOSAL_NOT_FOUND) from exc
+        raise
+
+    cur.execute("SELECT id FROM public.student_profiles WHERE id = %s FOR UPDATE", (profile_id,))
+    if cur.fetchone() is None:
+        raise HTTPException(404, PROPOSAL_NOT_FOUND)
+
+    cur.execute(
+        """
+        SELECT id, profile_id, submission_id, status, changes, summary
+        FROM public.ability_proposals
+        WHERE id = %s
+        FOR UPDATE
+        """,
+        (proposal_id,),
+    )
+    proposal = cur.fetchone()
+    if proposal is None:
+        raise HTTPException(404, PROPOSAL_NOT_FOUND)
+    if proposal["status"] != "pending":
+        raise HTTPException(409, "Đề xuất này đã được xử lý rồi.")
+    return profile_id, proposal
+
+
+@router.get("/profiles/{profile_id}/ability-proposals")
+def list_profile_ability_proposals(
+    profile_id: UUID,
+    status: Literal["pending", "accepted", "dismissed", "all"] = "pending",
+    user: User = Depends(require_staff),
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        require_profile(cur, user, profile_id)
+        dim_names, live_scores = _profile_dimensions_and_scores(cur, profile_id)
+
+        cur.execute(
+            _SELECT_PROPOSALS + """
+            WHERE ap.profile_id = %s AND (%s = 'all' OR ap.status = %s)
+            ORDER BY ap.created_at DESC, ap.id DESC
+            LIMIT 50
+            """,
+            (profile_id, status, status),
+        )
+        rows = cur.fetchall()
+        return {"items": [_serialize_proposal(row, dim_names, live_scores) for row in rows]}
+
+
+@router.post("/ability-proposals/{proposal_id}/accept")
+def accept_ability_proposal(
+    proposal_id: UUID,
+    payload: AcceptProposalRequest | None = None,
+    user: User = Depends(require_staff),
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        try:
+            profile_id, proposal = _lock_proposal_for_decision(cur, user, proposal_id)
+            dim_names, live_scores = _profile_dimensions_and_scores(cur, profile_id)
+            raw_changes = [dict(c) for c in proposal["changes"]] if isinstance(proposal["changes"], list) else []
+            proposal_dims = {
+                c["dimension_code"]
+                for c in raw_changes
+                if isinstance(c, dict) and isinstance(c.get("dimension_code"), str)
+            }
+
+            explicit_scores = payload.scores if payload is not None else None
+            if explicit_scores is None:
+                for change in raw_changes:
+                    code = change.get("dimension_code")
+                    if live_scores.get(code) != _to_score_dec(change.get("current_score")):
+                        raise HTTPException(409, STALE_PROPOSAL_MESSAGE)
+                scores_to_apply: dict[str, Any] = {
+                    change["dimension_code"]: change["proposed_score"]
+                    for change in raw_changes
+                    if isinstance(change.get("dimension_code"), str)
+                }
+            else:
+                if not explicit_scores:
+                    raise HTTPException(400, "Cần gửi ít nhất một điểm năng lực.")
+                for code in explicit_scores:
+                    if code not in proposal_dims:
+                        raise HTTPException(400, f"Mã năng lực không có trong đề xuất: {code}.")
+                scores_to_apply = explicit_scores
+
+            apply_scores(
+                cur,
+                profile_id,
+                scores=scores_to_apply,
+                plain_text_profile=None,
+                input_mode=None,
+                source="proposal",
+                changed_by=user.id,
+                proposal_id=proposal_id,
+            )
+
+            applied_rounded = {code: _score_float(val) for code, val in scores_to_apply.items()}
+            updated_changes = []
+            for change in raw_changes:
+                item = dict(change)
+                code = item.get("dimension_code")
+                if code in applied_rounded:
+                    item["accepted_score"] = applied_rounded[code]
+                updated_changes.append(item)
+
+            cur.execute(
+                """
+                UPDATE public.ability_proposals
+                SET status = 'accepted',
+                    changes = %s::jsonb,
+                    decided_by = %s,
+                    decided_at = now()
+                WHERE id = %s AND status = 'pending'
+                """,
+                (Jsonb(updated_changes), user.id, proposal_id),
+            )
+            _, new_live_scores = _profile_dimensions_and_scores(cur, profile_id)
+            refreshed = _fetch_proposal_row(cur, proposal_id)
+            conn.commit()
+            return _serialize_proposal(refreshed, dim_names, new_live_scores)
+        except HTTPException:
+            conn.rollback()
+            raise
+        except ValueError as exc:
+            conn.rollback()
+            raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/ability-proposals/{proposal_id}/dismiss")
+def dismiss_ability_proposal(proposal_id: UUID, user: User = Depends(require_staff)):
+    with get_conn() as conn, conn.cursor() as cur:
+        try:
+            profile_id, _proposal = _lock_proposal_for_decision(cur, user, proposal_id)
+            cur.execute(
+                """
+                UPDATE public.ability_proposals
+                SET status = 'dismissed',
+                    decided_by = %s,
+                    decided_at = now()
+                WHERE id = %s AND status = 'pending'
+                """,
+                (user.id, proposal_id),
+            )
+            dim_names, live_scores = _profile_dimensions_and_scores(cur, profile_id)
+            refreshed = _fetch_proposal_row(cur, proposal_id)
+            conn.commit()
+            return _serialize_proposal(refreshed, dim_names, live_scores)
+        except HTTPException:
+            conn.rollback()
+            raise

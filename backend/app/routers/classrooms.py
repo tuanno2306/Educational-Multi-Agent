@@ -122,10 +122,19 @@ def list_classroom_students(classroom_id: UUID, user: User = Depends(require_sta
         require_classroom(cur, user, classroom_id)
         cur.execute(
             """
-            SELECT v.*, s.is_active, u.username, u.is_active AS account_active
+            SELECT v.*,
+                   s.is_active,
+                   u.username,
+                   u.is_active AS account_active,
+                   COALESCE(pp.cnt, 0)::int AS pending_proposals
             FROM public.v_student_assessment_context v
             JOIN public.students s ON s.id = v.student_id
             LEFT JOIN public.users u ON u.student_id = v.student_id
+            LEFT JOIN LATERAL (
+              SELECT COUNT(*)::int AS cnt
+              FROM public.ability_proposals ap
+              WHERE ap.profile_id = v.student_profile_id AND ap.status = 'pending'
+            ) pp ON true
             WHERE v.classroom_id = %s
             ORDER BY v.student_code NULLS LAST, v.full_name
             """,

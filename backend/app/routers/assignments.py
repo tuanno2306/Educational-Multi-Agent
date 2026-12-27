@@ -159,6 +159,7 @@ def _serialize_submission(row: dict[str, Any]) -> dict[str, Any]:
         "is_late": bool(row["is_late"]),
         "has_file": bool(row["has_file"]),
         "score": float(row["score"]) if row["score"] is not None else None,
+        "pending_proposals": int(row.get("pending_proposals") or 0),
     }
 
 
@@ -635,10 +636,13 @@ def get_assignment(
                    sub.submitted_at,
                    (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
                    (sub.file_key IS NOT NULL AND btrim(sub.file_key) <> '') AS has_file,
-                   sub.score
+                   sub.score,
+                   CASE WHEN ap.id IS NOT NULL THEN 1 ELSE 0 END AS pending_proposals
             FROM public.submissions sub
             JOIN public.students st ON st.id = sub.student_id
             JOIN public.assignments a ON a.id = sub.assignment_id
+            LEFT JOIN public.ability_proposals ap
+              ON ap.submission_id = sub.id AND ap.status = 'pending'
             WHERE sub.assignment_id = %s
             ORDER BY st.full_name ASC, sub.id ASC
             """,
