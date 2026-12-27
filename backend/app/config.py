@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_secret_key: str = ""
     supabase_storage_bucket: str = "educational-assets"
+    local_storage_dir: str = ""
 
     # Frontend CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
