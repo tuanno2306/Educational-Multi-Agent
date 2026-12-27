@@ -461,6 +461,16 @@ export default function ClassroomsPage() {
                   )}
                 </div>
 
+                <div className="mt-3">
+                  <Link
+                    href={`/students/${selectedStudent.student_profile_id}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 transition"
+                  >
+                    Xem hồ sơ
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+
                 {/* Radar Chart */}
                 <div className="mt-4 rounded-xl border border-slate-200/80 bg-white p-4">
                   <AbilityRadarChart abilities={selectedStudent.abilities} size={255} />

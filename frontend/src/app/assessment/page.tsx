@@ -3,12 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, ClipboardCheck, FileUp, LoaderCircle, Users } from "lucide-react";
 import { api, authFetch } from "@/lib/api";
-import { buildGeneratorGroups, defaultPracticeConfig, questionFormats } from "@/lib/generator";
-import { AssessmentResult } from "@/components/AssessmentResult";
-import { AssessmentDebug, type AssessmentDebugData } from "@/components/AssessmentDebug";
-import { ExerciseGenerator } from "@/components/ExerciseGenerator";
-import { MathMarkdown } from "@/components/MathMarkdown";
-import type { AssessmentData, Classroom, DocumentItem, GenerationPlan, ParsedExamQuestion, PracticeConfig, StudentProfile } from "@/lib/types";
+import { defaultPracticeConfig, questionFormats } from "@/lib/generator";
+import { AssessmentRunCard } from "@/components/AssessmentRunCard";
+import type { AssessmentRunResult, Classroom, DocumentItem, PracticeConfig, StudentProfile } from "@/lib/types";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 
 const input = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
@@ -16,7 +13,6 @@ const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const accept = ".pdf,application/pdf";
 type PageRange = { start: string; end: string };
 type Selection = { teacherFeedback: string; answer: File | null; exam: File | null; answerKey: File | null; answerPages: PageRange; examPages: PageRange; answerKeyPages: PageRange; practiceConfig: PracticeConfig };
-type Result = { run_id?: string; grading_mode?: "self" | "answer_key"; saved_path?: string; save_error?: string; debug?: AssessmentDebugData | null; assessment?: AssessmentData; profile_id: string; student_name: string; result: string | null; error: string | null; parsed_questions?: ParsedExamQuestion[] | null; generation_plan?: GenerationPlan | null; learning_profile: Record<string, unknown>; practice_config: PracticeConfig };
 const emptyRange = (): PageRange => ({ start: "", end: "" });
 const emptySelection = (): Selection => ({ teacherFeedback: "", answer: null, exam: null, answerKey: null, answerPages: emptyRange(), examPages: emptyRange(), answerKeyPages: emptyRange(), practiceConfig: defaultPracticeConfig() });
 const rangePayload = (range: PageRange) => ({ start: range.start ? Number(range.start) : null, end: range.end ? Number(range.end) : null });
@@ -42,7 +38,7 @@ export default function AssessmentPage() {
   const [sharedAnswerKeyPages, setSharedAnswerKeyPages] = useState<PageRange>(emptyRange());
   const [docPages, setDocPages] = useState<Record<string, PageRange>>({});
   const [retrievalQuery, setRetrievalQuery] = useState("");
-  const [results, setResults] = useState<Result[]>([]);
+  const [results, setResults] = useState<AssessmentRunResult[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [debug, setDebug] = useState(false);
@@ -177,29 +173,13 @@ export default function AssessmentPage() {
     {warnings.length > 0 && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><strong>Cảnh báo xử lý:</strong>{warnings.map((warning, index) => <p key={index} className="mt-1">{warning}</p>)}</div>}
     {results.length > 0 && <section className="space-y-3">
       <h2 className="text-xl font-semibold">Kết quả tham khảo</h2>
-      {results.map((r) => {
-        const gradeLevel = typeof r.learning_profile?.grade_level === "number" ? r.learning_profile.grade_level : students.find((student) => student.student_profile_id === r.profile_id)?.grade_level;
-        return <article key={r.profile_id} className={panel}>
-          <h3 className="mb-3 font-semibold">{r.student_name}</h3>
-          {r.grading_mode === "answer_key" && <p className="mb-3 text-xs font-medium text-blue-700">Chấm theo đáp án giáo viên</p>}
-          {r.error ? <p className="text-sm text-rose-600">{r.error}</p> : r.assessment ? <AssessmentResult data={r.assessment} /> : <MathMarkdown content={r.result || "Model không trả về nội dung."} />}
-          {!r.error && r.assessment && r.parsed_questions?.length && gradeLevel && r.generation_plan && (
-            <ExerciseGenerator key={r.run_id} input={{ assessment_run_id: r.run_id, student_profile_id: r.profile_id, grade_level: gradeLevel, groups: buildGeneratorGroups(r.assessment, r.parsed_questions), learning_profile: r.learning_profile, practice_config: r.practice_config, generation_plan: r.generation_plan }} />
-          )}
-          {r.saved_path && <p className="mt-3 break-all text-xs text-slate-600">Folder: {r.saved_path}</p>}
-          {r.save_error && <p className="mt-3 text-sm text-amber-700">{r.save_error}</p>}
-          {r.debug && <AssessmentDebug data={r.debug} />}
-          {r.parsed_questions && <details className="mt-5 rounded-lg border border-slate-200 p-3 text-sm">
-            <summary className="cursor-pointer font-medium text-slate-700">Xem đề đã tách để tìm học liệu</summary>
-            <p className="mt-2 text-xs text-amber-700">Model có thể đọc sai hoặc bỏ sót câu, hình và tham chiếu; hãy đối chiếu đề gốc.</p>
-            <div className="mt-3 space-y-3">{r.parsed_questions.map((q) => <div key={q.id} className="border-t border-slate-100 pt-2">
-              <strong>{q.id}</strong><p className="whitespace-pre-wrap">{q.text}</p>
-              {q.diagram_description && <p className="mt-1 text-slate-600">Hình: {q.diagram_description}</p>}
-              {q.references.length > 0 && <p className="mt-1 text-slate-500">Tham chiếu: {q.references.join(", ")}</p>}
-            </div>)}</div>
-          </details>}
-        </article>;
-      })}
+      {results.map((r) => (
+        <AssessmentRunCard
+          key={r.profile_id}
+          result={r}
+          fallbackGradeLevel={students.find((student) => student.student_profile_id === r.profile_id)?.grade_level}
+        />
+      ))}
     </section>}
   </div>;
 }

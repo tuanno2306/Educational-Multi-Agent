@@ -1,4 +1,6 @@
 import type {
+  AssessmentHistoryItem,
+  AssessmentRunResult,
   AuthUser,
   Classroom,
   DifferentiationBand,
@@ -8,6 +10,7 @@ import type {
   GeneratorResult,
   HealthStatus,
   PracticeReview,
+  PracticeReviewHistoryItem,
   StudentProfile,
 } from "./types";
 
@@ -131,6 +134,18 @@ export const api = {
 
   listClassroomStudents: (classroomId: string) =>
     apiFetch<{ items: StudentProfile[] }>(`/api/classrooms/${classroomId}/students`),
+
+  getProfile: (profileId: string, signal?: AbortSignal) =>
+    apiFetch<StudentProfile>(`/api/profiles/${profileId}`, { signal }),
+
+  listProfileAssessments: (profileId: string, signal?: AbortSignal) =>
+    apiFetch<{ items: AssessmentHistoryItem[] }>(`/api/profiles/${profileId}/assessments`, { signal }),
+
+  getAssessmentResult: (resultId: string, signal?: AbortSignal) =>
+    apiFetch<AssessmentRunResult>(`/api/assessments/${resultId}`, { signal }),
+
+  listProfilePracticeReviews: (profileId: string, signal?: AbortSignal) =>
+    apiFetch<{ items: PracticeReviewHistoryItem[] }>(`/api/profiles/${profileId}/practice-reviews`, { signal }),
 
   createStudent: (body: {
     classroom_id: string;

@@ -1,3 +1,5 @@
+import type { AssessmentDebugData } from "@/components/AssessmentDebug";
+
 export type Role = "admin" | "teacher" | "student";
 
 export interface AuthUser {
@@ -100,6 +102,55 @@ export interface AssessmentData {
     errors: { error_type: string; description: string; evidence: string; possible_cause: string | null; severity: string }[];
   }[];
   recommendations: AssessmentRecommendation[];
+}
+
+export interface AssessmentRunResult {
+  id?: string;
+  result_id?: string;
+  run_id?: string;
+  source?: "upload" | "submission";
+  grading_mode?: "self" | "answer_key";
+  created_at?: string;
+  saved_path?: string;
+  save_error?: string;
+  debug?: AssessmentDebugData | null;
+  assessment?: AssessmentData | null;
+  profile_id: string;
+  student_name: string;
+  result?: string | null;
+  error: string | null;
+  parsed_questions?: ParsedExamQuestion[] | null;
+  generation_plan?: GenerationPlan | null;
+  learning_profile?: Record<string, unknown> | null;
+  practice_config?: PracticeConfig | null;
+}
+
+export interface CorrectnessCounts {
+  correct: number;
+  partially_correct: number;
+  incorrect: number;
+  unknown: number;
+}
+
+export interface AssessmentHistoryItem {
+  id: string;
+  run_id: string;
+  created_at: string;
+  source: "upload" | "submission";
+  grading_mode: "self" | "answer_key";
+  error: string | null;
+  question_count: number;
+  correctness_counts: CorrectnessCounts;
+  has_plan: boolean;
+}
+
+export interface PracticeReviewHistoryItem {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  version_count: number;
+  question_count: number;
+  status: "approved" | "draft";
 }
 
 export interface GeneratorInput {
