@@ -4,7 +4,7 @@ EduAgent Studio là ứng dụng hỗ trợ giáo viên đánh giá bài làm m�
 
 Từ kết quả đánh giá, hệ thống lập kế hoạch và sinh bài luyện theo dạng câu, số lượng và mức hỗ trợ phù hợp. Giáo viên có thể tải sách giáo khoa, học liệu và đề mẫu để hệ thống tìm nội dung tham khảo khi đánh giá hoặc sinh bài.
 
-**Trạng thái hiện tại:** Đã triển khai luồng đánh giá, sinh bài luyện, vòng lặp kiểm định và duyệt đề luyện. Dashboard theo dõi tiến độ và chức năng chấm theo đáp án do giáo viên cung cấp chưa được triển khai.
+**Trạng thái hiện tại:** Đã triển khai đánh giá bài làm, chấm theo PDF đáp án giáo viên, sinh đề luyện, kiểm định và duyệt đề luyện. Dashboard theo dõi tiến độ chưa được triển khai.
 
 ## Cấu trúc thư mục
 
@@ -106,9 +106,11 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 1. Mở **Lớp học & Hồ sơ HS** để chọn hoặc tạo lớp và hồ sơ học sinh.
 2. Nếu muốn dùng tài liệu tham khảo, tải sách hoặc tài liệu PDF lên **Học liệu**. Tải đề mẫu lên **Kho đề tham khảo** để dùng khi sinh bài luyện. Chờ tài liệu lập chỉ mục xong. Có thể thử với các tệp trong [archive/demo_data](archive/demo_data).
 3. Mở **Đánh giá bài làm**, chọn học sinh và tải đề chung hoặc đề riêng cùng bài làm tương ứng. Mỗi tệp PDF tối đa 50 MB. Với tệp dài, chọn tối đa 20 trang cần đọc.
-4. Chọn học liệu nếu cần và đặt số câu luyện cho từng học sinh. Có bốn dạng bài gồm trắc nghiệm, điền khuyết, trả lời ngắn và tự luận. Mặc định mỗi đề luyện có 5 câu trắc nghiệm và 3 câu tự luận. Đặt tất cả về 0 nếu chỉ muốn đánh giá.
-5. Chạy đánh giá. Đối chiếu đề và bài làm mà hệ thống đã đọc với PDF gốc, rồi xem nhận xét, lỗi và đề xuất theo từng câu. Kết quả do AI tạo cần được giáo viên kiểm tra, nhất là với chữ viết tay và công thức.
-6. Chọn **Sinh đề luyện** ở kết quả của học sinh để tạo bài tập theo kế hoạch đã lập.
+4. **Chọn cách chấm.** Để dùng đáp án của giáo viên, bật **Chấm theo đáp án giáo viên** và tải PDF bảng đáp án, lời giải hoặc hướng dẫn chấm. Tải một PDF đáp án cho đề chung, hoặc PDF tương ứng cho từng học sinh nếu dùng đề riêng. Để hệ thống tự đánh giá dựa trên đề và bài làm, bỏ chọn mục này.
+5. Chọn học liệu nếu cần và đặt số câu luyện cho từng học sinh. Có bốn dạng bài gồm trắc nghiệm, điền khuyết, trả lời ngắn và tự luận. Mặc định mỗi đề luyện có 5 câu trắc nghiệm và 3 câu tự luận. Đặt tất cả về 0 nếu chỉ muốn đánh giá.
+6. **Chạy đánh giá.** Xem nhận xét, lỗi và đề xuất theo từng câu, rồi đối chiếu bản đọc với PDF gốc, nhất là chữ viết tay và công thức. Khi có đáp án giáo viên, AI dùng đáp án hoặc hướng dẫn chấm tương ứng với từng câu, từng ý. Nếu phần đáp án thiếu hoặc chưa rõ đến mức không đủ căn cứ, kết quả câu đó được đánh dấu chưa xác định.
+7. Chọn **Sinh đề luyện** ở kết quả của học sinh để tạo bài tập theo kế hoạch đã lập.
+8. Trong phiên duyệt đề luyện, chọn **Đánh giá đề**. Nếu cần chỉnh sửa, nhập yêu cầu, xem các câu được đề xuất sửa rồi xác nhận sinh lại. Khi đã kiểm tra, chọn **Duyệt bản đề này**.
 
 ## Xem lại kết quả
 
