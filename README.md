@@ -43,28 +43,18 @@ Từ kết quả đánh giá, hệ thống lập kế hoạch và sinh bài luy�
 
 ## Chạy cả frontend và backend bằng một container
 
-Cần Docker Desktop chạy Linux containers và file `.env` tại thư mục gốc đã điền
-các key/kết nối hiện có. Tại thư mục gốc:
+Cần Docker Desktop chạy Linux containers và file `.env` tại thư mục gốc đã điền các key/kết nối hiện có. Tại thư mục gốc:
 
 ```powershell
 docker compose up --build -d
 docker compose logs -f app
 ```
 
-Mở `http://localhost:3000`. `Dockerfile` chạy `npm ci` và **`npm run build`** ở bước
-build, dùng [Next.js standalone](https://nextjs.org/docs/app/api-reference/config/next-config-js/output)
-khi chạy. Một container chứa Next.js, Uvicorn và Nginx; frontend gọi `/api` cùng
-địa chỉ qua Nginx. Cổng backend 8000 chỉ dùng nội bộ container. Một service thoát thì container dừng các service còn lại; Compose khởi động lại.
+Mở `http://localhost:3000`. `Dockerfile` chạy `npm ci` và **`npm run build`** ở bước build, dùng [Next.js standalone](https://nextjs.org/docs/app/api-reference/config/next-config-js/output) khi chạy. Một container chứa Next.js, Uvicorn và Nginx; frontend gọi `/api` cùng địa chỉ qua Nginx. Cổng backend 8000 chỉ dùng nội bộ container. Một service thoát thì container dừng các service còn lại; Compose khởi động lại.
 
-Docker chạy Docling trực tiếp với OCR RapidOCR, dùng PyTorch CPU.
-Gemini ở nhánh RAG chỉ tạo embedding. Model layout/table được cache trong
-`./.cache/huggingface`; tokenizer đóng sẵn trong image. Kết quả
-Assessment ghi vào `./output` trên máy qua bind mount. `.env`, PDF, output và
-`node_modules` cục bộ được loại khỏi build context; key chỉ được truyền lúc chạy.
+Docker chạy Docling trực tiếp với OCR RapidOCR, dùng PyTorch CPU. Gemini ở nhánh RAG chỉ tạo embedding. Model layout/table được cache trong `./.cache/huggingface`; tokenizer đóng sẵn trong image. Kết quả Assessment ghi vào `./output` trên máy qua bind mount. `.env`, PDF, output và `node_modules` cục bộ được loại khỏi build context; key chỉ được truyền lúc chạy.
 
-Nếu cổng 3000 đang được dùng, đặt `$env:APP_PORT="3001"` trước lệnh Compose để mở
-`http://localhost:3001`. Dừng ứng dụng bằng `docker compose down`; output và cache
-vẫn được giữ.
+Nếu cổng 3000 đang được dùng, đặt `$env:APP_PORT="3001"` trước lệnh Compose để mở `http://localhost:3001`. Dừng ứng dụng bằng `docker compose down`; output và cache vẫn được giữ.
 
 ## Chạy dự án
 
@@ -84,17 +74,7 @@ npm ci
 npm run dev
 ```
 
-Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc.
-Đặt `GEMINI_API_KEY` cho agent đọc bài, chấm bài, tổng hợp đề xuất và sinh bài luyện.
-Model sinh mặc định là `gemini-3.5-flash-lite`, cấu hình bằng `ASSESSMENT_MODEL`.
-`GEMINI_BASE_URL` mặc định là `https://generativelanguage.googleapis.com/v1beta`.
-Embedding dùng `gemini-embedding-2`, dùng chung
-`GEMINI_API_KEY`, trả một vector 1024 chiều riêng cho mỗi đoạn. Query có prefix
-`task: search result | query:`; tài liệu có prefix `title: none | text:`.
-Vector được chuẩn hóa L2 trước khi gửi Qdrant.
-PDF được parse local bằng Docling, OCR RapidOCR `lang=["vi"]`, layout và bảng
-xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví dụ
-`6–10/70`) và số trang đã xong. Chỉ text/bảng được chunk và đưa vào embedding, không chunk ảnh.
+Truy cập `http://localhost:3000`. Backend đọc `.env` tại thư mục gốc. Đặt `GEMINI_API_KEY` cho agent đọc bài, chấm bài, tổng hợp đề xuất và sinh bài luyện. Model sinh mặc định là `gemini-3.5-flash-lite`, cấu hình bằng `ASSESSMENT_MODEL`. `GEMINI_BASE_URL` mặc định là `https://generativelanguage.googleapis.com/v1beta`. Embedding dùng `gemini-embedding-2`, dùng chung `GEMINI_API_KEY`, trả một vector 1024 chiều riêng cho mỗi đoạn. Query có prefix `task: search result | query:`; tài liệu có prefix `title: none | text:`. Vector được chuẩn hóa L2 trước khi gửi Qdrant. PDF được parse local bằng Docling, OCR RapidOCR `lang=["vi"]`, layout và bảng xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví dụ `6–10/70`) và số trang đã xong. Chỉ text/bảng được chunk và đưa vào embedding, không chunk ảnh.
 
 ## Chuẩn bị dữ liệu
 
