@@ -72,7 +72,7 @@ export default function StudentHomePage() {
 
       {!items && !error && (
         <p role="status" className="flex items-center gap-2 py-8 text-slate-600">
-          <LoaderCircle className="h-5 w-5 animate-spin text-blue-600" />Đang tải bài của em…
+          <LoaderCircle className="h-5 w-5 animate-spin text-ink-600" />Đang tải bài của em…
         </p>
       )}
 
@@ -102,7 +102,7 @@ export default function StudentHomePage() {
           {done.map((item) => (
             <WorkCard key={item.submission_id} item={item}>
               <p className="text-slate-600">
-                {item.score === null ? "Thầy cô đã trả bài" : <>Điểm <strong className="text-xl font-semibold text-emerald-700">{formatScore(item.score)}</strong>/10</>}
+                {item.score === null ? "Thầy cô đã trả bài" : <>Điểm <strong className="font-hand text-3xl font-normal leading-none text-pen">{formatScore(item.score)}</strong>/10</>}
               </p>
             </WorkCard>
           ))}
@@ -141,12 +141,12 @@ function WorkCard({ item, action, children }: { item: StudentAssignmentItem; act
     <li>
       <Link
         href={`/student/work/${item.submission_id}`}
-        className="flex min-h-[4.5rem] items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-blue-300 hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="flex min-h-[4.5rem] items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-ink-300 hover:bg-ink-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-500"
       >
         <div className="min-w-0 flex-1 space-y-1">
           <p className="break-words text-lg font-semibold leading-snug text-slate-900">{item.title}</p>
           {children}
-          {action && <p className="pt-1 font-semibold text-blue-700">{action}</p>}
+          {action && <p className="pt-1 font-semibold text-ink-700">{action}</p>}
         </div>
         <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-slate-400" />
       </Link>

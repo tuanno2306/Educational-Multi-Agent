@@ -20,7 +20,7 @@ import type { AssignExamConfig, Classroom, DocumentItem, StudentProfile } from "
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const fieldClass =
-  "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:opacity-60";
+  "mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100 disabled:opacity-60";
 const panelClass = "space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5";
 
 /** Giá trị cho <input type="datetime-local"> theo giờ của máy. */
@@ -321,7 +321,7 @@ export default function NewExamAssignmentPage() {
       </Link>
 
       <header className="space-y-1 border-b border-slate-200 pb-5">
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">Giao đề kiểm tra</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Giao đề kiểm tra</h1>
         <p className="text-sm text-slate-500">
           Tải PDF đề kiểm tra để giao cho cả lớp hoặc một nhóm học sinh. Học sinh xem đề và nộp ảnh/PDF bài làm.
         </p>
@@ -337,7 +337,7 @@ export default function NewExamAssignmentPage() {
       <form onSubmit={handleSubmit} className="space-y-5">
         <section aria-labelledby={`${id}-sec-class`} className={panelClass}>
           <div className="flex items-center gap-2">
-            <Users aria-hidden className="h-5 w-5 text-blue-600" />
+            <Users aria-hidden className="h-5 w-5 text-ink-600" />
             <h2 id={`${id}-sec-class`} className="font-semibold text-slate-900">1. Chọn lớp và học sinh</h2>
           </div>
 
@@ -365,7 +365,7 @@ export default function NewExamAssignmentPage() {
             <div className="space-y-3">
               {loadingStudents ? (
                 <p role="status" className="flex items-center gap-2 text-sm text-slate-500">
-                  <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+                  <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
                   Đang tải danh sách học sinh…
                 </p>
               ) : studentsError ? (
@@ -414,7 +414,7 @@ export default function NewExamAssignmentPage() {
                           key={student.student_id}
                           htmlFor={checkboxId}
                           className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition ${
-                            checked ? "border-blue-300 bg-blue-50/70" : "border-slate-200 bg-white"
+                            checked ? "border-ink-300 bg-ink-50/70" : "border-slate-200 bg-white"
                           }`}
                         >
                           <input
@@ -423,7 +423,7 @@ export default function NewExamAssignmentPage() {
                             checked={checked}
                             disabled={busy}
                             onChange={() => toggleStudent(student.student_id)}
-                            className="h-4 w-4 shrink-0 accent-blue-600"
+                            className="h-4 w-4 shrink-0 accent-ink-600"
                           />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium text-slate-900">{student.full_name}</span>
@@ -449,7 +449,7 @@ export default function NewExamAssignmentPage() {
 
         <section aria-labelledby={`${id}-sec-info`} className={panelClass}>
           <div className="flex items-center gap-2">
-            <FileText aria-hidden className="h-5 w-5 text-blue-600" />
+            <FileText aria-hidden className="h-5 w-5 text-ink-600" />
             <h2 id={`${id}-sec-info`} className="font-semibold text-slate-900">2. Thông tin đề kiểm tra</h2>
           </div>
 
@@ -506,7 +506,7 @@ export default function NewExamAssignmentPage() {
 
         <section aria-labelledby={`${id}-sec-files`} className={panelClass}>
           <div className="flex items-center gap-2">
-            <FileUp aria-hidden className="h-5 w-5 text-blue-600" />
+            <FileUp aria-hidden className="h-5 w-5 text-ink-600" />
             <h2 id={`${id}-sec-files`} className="font-semibold text-slate-900">3. Tệp đề và đáp án (PDF)</h2>
           </div>
 
@@ -524,7 +524,7 @@ export default function NewExamAssignmentPage() {
               className="block w-full text-sm text-slate-700 file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-4 file:text-sm file:font-medium file:text-slate-800 hover:file:bg-slate-50 disabled:opacity-60"
             />
             {examFile && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-sm">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-ink-200 bg-ink-50/70 px-3 py-2 text-sm">
                 <span className="min-w-0 flex-1 truncate font-medium text-slate-900" title={examFile.name}>
                   {examFile.name} <span className="font-normal text-slate-600">({formatSize(examFile.size)})</span>
                 </span>
@@ -584,7 +584,7 @@ export default function NewExamAssignmentPage() {
 
         <section aria-labelledby={`${id}-sec-docs`} className={panelClass}>
           <div className="flex flex-wrap items-center gap-2">
-            <BookOpen aria-hidden className="h-5 w-5 text-blue-600" />
+            <BookOpen aria-hidden className="h-5 w-5 text-ink-600" />
             <h2 id={`${id}-sec-docs`} className="font-semibold text-slate-900">4. Học liệu tham khảo</h2>
             <span className="text-xs text-slate-500">Không bắt buộc</span>
           </div>
@@ -604,7 +604,7 @@ export default function NewExamAssignmentPage() {
                     className={`flex min-h-11 items-center gap-3 rounded-xl border px-3 py-2 text-sm ${
                       ready
                         ? checked
-                          ? "cursor-pointer border-blue-300 bg-blue-50/70"
+                          ? "cursor-pointer border-ink-300 bg-ink-50/70"
                           : "cursor-pointer border-slate-200 bg-white"
                         : "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
                     }`}
@@ -615,7 +615,7 @@ export default function NewExamAssignmentPage() {
                       disabled={!ready || busy}
                       checked={checked}
                       onChange={() => toggleDocument(doc.id)}
-                      className="h-4 w-4 shrink-0 accent-blue-600"
+                      className="h-4 w-4 shrink-0 accent-ink-600"
                     />
                     <span className="min-w-0 flex-1 break-words">
                       <span className={ready ? "font-medium text-slate-900" : ""}>{doc.title}</span>
@@ -647,7 +647,7 @@ export default function NewExamAssignmentPage() {
           <button
             type="submit"
             disabled={busy || submitBlocker !== null}
-            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-base font-semibold text-white hover:bg-blue-700 disabled:opacity-50 sm:w-auto"
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-ink-600 px-6 text-base font-semibold text-white hover:bg-ink-700 disabled:opacity-50 sm:w-auto"
           >
             {busy ? <LoaderCircle className="h-5 w-5 animate-spin" /> : <Send className="h-4 w-4" />}
             {busy ? "Đang giao đề…" : "Giao đề kiểm tra"}

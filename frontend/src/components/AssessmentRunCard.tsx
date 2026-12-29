@@ -33,7 +33,7 @@ export function AssessmentRunCard({
     <article className={className}>
       {showStudentName && <h3 className="mb-3 font-semibold">{r.student_name}</h3>}
       {r.grading_mode === "answer_key" && (
-        <p className="mb-3 text-xs font-medium text-blue-700">Chấm theo đáp án giáo viên</p>
+        <p className="mb-3 text-xs font-medium text-ink-700">Chấm theo đáp án giáo viên</p>
       )}
       {r.error ? (
         <p className="text-sm text-rose-600">{r.error}</p>

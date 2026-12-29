@@ -86,7 +86,7 @@ export function ScoreTrend({
                     y1={y}
                     x2={svgWidth - PAD_RIGHT}
                     y2={y}
-                    stroke="#e2e8f0"
+                    stroke="#DAD7E6"
                     strokeWidth={1}
                     strokeDasharray={level === 5 ? "3 3" : undefined}
                   />
@@ -95,8 +95,8 @@ export function ScoreTrend({
                     y={y + 3}
                     textAnchor="end"
                     fontSize="10"
-                    fill="#94a3b8"
-                    className="font-mono"
+                    fill="#5A5573"
+                    className="tabular-nums"
                   >
                     {level}
                   </text>
@@ -140,7 +140,7 @@ export function ScoreTrend({
                     width={BAR_WIDTH}
                     height={barH}
                     rx={6}
-                    fill={isActive ? "#1d4ed8" : "#2563eb"}
+                    fill={isActive ? "#341F70" : "#4B2E9E"}
                     opacity={isActive ? 1 : 0.88}
                   />
                   <text
@@ -150,7 +150,7 @@ export function ScoreTrend({
                     fontSize="11"
                     fontWeight="600"
                     fill="#1e293b"
-                    className="font-mono"
+                    className="tabular-nums"
                   >
                     {formatScore(item.score)}
                   </text>
@@ -159,7 +159,7 @@ export function ScoreTrend({
                     y={PAD_TOP + PLOT_H + 16}
                     textAnchor="middle"
                     fontSize="10"
-                    fill={isActive ? "#1d4ed8" : "#475569"}
+                    fill={isActive ? "#341F70" : "#4B4664"}
                     fontWeight={isActive ? "600" : "400"}
                   >
                     {truncateLabel(item.title)}
@@ -184,12 +184,12 @@ export function ScoreTrend({
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <strong className="font-mono text-sm text-blue-700">
+                <strong className="text-sm text-ink-700">
                   {formatScore(activeItem.score)}/10
                 </strong>
                 <Link
                   href={`/student/work/${activeItem.submission_id}`}
-                  className="font-medium text-blue-700 hover:underline"
+                  className="font-medium text-ink-700 hover:underline"
                 >
                   Xem bài
                 </Link>
@@ -223,7 +223,7 @@ export function ScoreTrend({
                   <td className="px-3 py-2 font-medium text-slate-900">
                     <Link
                       href={`/student/work/${item.submission_id}`}
-                      className="text-blue-700 hover:underline"
+                      className="text-ink-700 hover:underline"
                     >
                       {item.title}
                     </Link>
@@ -234,7 +234,7 @@ export function ScoreTrend({
                   <td className="whitespace-nowrap px-3 py-2 text-slate-600">
                     {formatDateTime(item.published_at)}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-semibold tabular-nums text-slate-900">
+                  <td className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums text-slate-900">
                     {formatScore(item.score)}/10
                   </td>
                 </tr>

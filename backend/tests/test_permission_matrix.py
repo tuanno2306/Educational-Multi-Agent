@@ -40,6 +40,8 @@ def _blank_pdf() -> bytes:
 
 
 PDF = _blank_pdf()
+EXAM_QUESTIONS = [{"id": "q1", "label": "Câu 1", "question_type": "written", "text": "Tính 2 + 2", "options": [],
+                   "diagram_description": "", "reference_answer": "4"}]
 CONFIG = {"multiple_choice": 1, "fill_blank": 0, "short_answer": 0, "written": 0}
 
 # Thứ tự: chưa đăng nhập, học sinh của dữ liệu, học sinh lớp khác, giáo viên của lớp, giáo viên khác, admin.
@@ -143,6 +145,9 @@ ROUTES = [
     route("DELETE", "/api/assignments/{assignment_id}", OWNED, ids={"assignment_id": "new_assignment"}),
     route("GET", "/api/assignments/{assignment_id}/exam", OWNED, ids={"assignment_id": "exam"}),
     route("GET", "/api/assignments/{assignment_id}/answer-key", OWNED, ids={"assignment_id": "exam"}),
+    route("PUT", "/api/assignments/{assignment_id}/questions", OWNED, ids={"assignment_id": "read_exam"},
+          body=js(lambda t: {"questions": EXAM_QUESTIONS})),
+    route("POST", "/api/assignments/{assignment_id}/read-questions", OWNED, ids={"assignment_id": "failed_exam"}),
     route("POST", "/api/assignments/{assignment_id}/publish", OWNED, ids={"assignment_id": "assignment"}),
     route("GET", "/api/assignments/submissions/{submission_id}", OWNED, ids={"submission_id": "graded_work"}),
     route("GET", "/api/assignments/submissions/{submission_id}/file", OWNED, ids={"submission_id": "paper_work"}),
@@ -320,9 +325,9 @@ class PermissionMatrixTests(DatabaseTestCase):
             def practice():
                 return insert("assignments", classroom_id=t.classroom, created_by=t.teacher, kind="practice", title="BAI_LUYEN", paper=PAPER)
 
-            def exam():
+            def exam(**values):
                 return insert("assignments", classroom_id=t.classroom, created_by=t.teacher, kind="exam", title="BAI_KIEM_TRA",
-                              exam_key="assignments/a/exam.pdf", answer_key_key="assignments/a/answer-key.pdf")
+                              exam_key="assignments/a/exam.pdf", answer_key_key="assignments/a/answer-key.pdf", **values)
 
             def work(assignment, status="assigned", **values):
                 if status != "assigned":
@@ -330,6 +335,8 @@ class PermissionMatrixTests(DatabaseTestCase):
                 return insert("submissions", assignment_id=assignment, student_id=t.student, status=status, **values)
 
             t.assignment, t.new_assignment, t.exam = practice(), practice(), exam()
+            t.read_exam = exam(parsed_questions=Jsonb(EXAM_QUESTIONS))
+            t.failed_exam = exam(questions_error="Lỗi")
             t.graded_work = work(t.assignment, "graded", result=graded(), score=7.5)
             t.new_work = work(t.new_assignment)
             t.exam_work = work(t.exam)

@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Camera, Check, CheckCircle2, ExternalLink, Laptop, LoaderCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Camera, Check, ExternalLink, Laptop, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { PaperUpload } from "@/components/student/PaperUpload";
-import { QuestionCard, questionAnchor } from "@/components/student/QuestionCard";
+import { QuestionCard } from "@/components/student/QuestionCard";
+import { MarkGroup, ScoreBox, type MarkedQuestion } from "@/components/student/ScoreBox";
 import { api, ApiError, studentSubmissionExamUrl, studentSubmissionFileUrl } from "@/lib/api";
-import { describeDue, formatDateTime, formatScore } from "@/lib/assignments";
+import { describeDue, formatDateTime } from "@/lib/assignments";
 import { canNavigate } from "@/lib/navigation-guard";
-import type { StudentAnswers, StudentQuestion, StudentSubmission } from "@/lib/types";
+import type { StudentAnswers, StudentQuestion, StudentQuestionResult, StudentSubmission } from "@/lib/types";
 import { clearLocalDraft, readLocalDraft, useDraft, type DraftStatus, type LocalDraft } from "@/lib/useDraft";
 
 const isEditable = ({ status }: StudentSubmission) => status === "assigned" || status === "in_progress";
@@ -74,7 +75,7 @@ export default function StudentWorkPage() {
     return (
       <Shell>
         <p role="status" className="flex items-center gap-2 py-8 text-slate-600">
-          <LoaderCircle className="h-5 w-5 animate-spin text-blue-600" />Đang mở bài…
+          <LoaderCircle className="h-5 w-5 animate-spin text-ink-600" />Đang mở bài…
         </p>
       </Shell>
     );
@@ -112,7 +113,7 @@ export default function StudentWorkPage() {
           <p>Máy này còn giữ bài em làm lúc {formatDateTime(new Date(localDraft.at).toISOString())}, khác với bản đã lưu trên hệ thống. Em muốn làm tiếp bản nào?</p>
           <div className="flex flex-wrap gap-3">
             <button type="button" onClick={() => setRestored(localDraft.answers)}
-              className="min-h-12 rounded-xl bg-blue-600 px-5 font-semibold text-white hover:bg-blue-700">
+              className="min-h-12 rounded-xl bg-ink-600 px-5 font-semibold text-white hover:bg-ink-700">
               Bản trên máy này ({countAnswered(submission, localDraft.answers)} câu)
             </button>
             <button type="button" onClick={() => { clearLocalDraft(userId, id); setLocalDraft(null); }}
@@ -137,7 +138,7 @@ function countAnswered(submission: StudentSubmission, answers: StudentAnswers) {
 function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   return (
-    <div className="mx-auto max-w-3xl space-y-5 px-4 py-5 text-base text-slate-800 sm:px-6">
+    <div className="mx-auto max-w-3xl space-y-4 px-4 pt-3 text-base text-slate-800 sm:px-6">
       <Link
         href="/student"
         onClick={async (event) => {
@@ -169,7 +170,7 @@ function WorkHeader({ submission }: { submission: StudentSubmission }) {
         </p>
       )}
       {submission.instructions && (
-        <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 px-4 py-3"><strong className="font-semibold">Thầy cô dặn: </strong>{submission.instructions}</p>
+        <p className="whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white px-4 py-3"><strong className="font-semibold">Thầy cô dặn: </strong>{submission.instructions}</p>
       )}
     </header>
   );
@@ -186,7 +187,7 @@ function ExamPromptCard({ submission }: { submission: StudentSubmission }) {
           href={examUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-base font-semibold text-white hover:bg-blue-700 sm:w-auto"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-ink-600 px-5 text-base font-semibold text-white hover:bg-ink-700 sm:w-auto"
         >
           <ExternalLink aria-hidden className="h-5 w-5 shrink-0" />
           Mở đề
@@ -202,12 +203,14 @@ function ExamPromptCard({ submission }: { submission: StudentSubmission }) {
 }
 
 function SubmittedWork({ submission }: { submission: StudentSubmission }) {
-  const { result } = submission;
+  const { result, preliminary } = submission;
   const isPaper = submission.mode === "paper";
   const fileUrl = submission.has_file ? studentSubmissionFileUrl(submission.submission_id) : null;
-  const results = new Map(result?.questions.map((item) => [item.exercise_id, item]));
-  const right = result?.questions.filter(({ correctness }) => correctness === "correct").length ?? 0;
-  const submittedAt = submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}. `;
+  const results = new Map<string, StudentQuestionResult>(
+    result?.questions.map((item) => [item.exercise_id, item])
+      ?? preliminary?.questions.map((item) => [item.exercise_id, { ...item, feedback: "" }]),
+  );
+  const submittedAt = submission.submitted_at && `Nộp lúc ${formatDateTime(submission.submitted_at)}${submission.is_late ? " (nộp muộn)" : ""}`;
   const displayQuestions: StudentQuestion[] = submission.kind === "exam"
     ? (result?.questions ?? []).map((item, index) => ({
         exercise_id: item.exercise_id,
@@ -218,62 +221,33 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
         hints: [],
       }))
     : submission.questions;
+  const showQuestions = !isPaper || Boolean(result);
+  const mark = (question: StudentQuestion): MarkedQuestion => ({
+    number: question.number, mark: results.get(question.exercise_id)?.correctness ?? "pending",
+  });
+  const isChoice = (question: StudentQuestion) => Boolean(question.options && Object.keys(question.options).length);
+  const choices = showQuestions ? displayQuestions.filter(isChoice).map(mark) : [];
+  const others = showQuestions ? displayQuestions.filter((question) => !isChoice(question)).map(mark) : [];
+  const review = preliminary && preliminary.correct < preliminary.total
+    ? "Đáp án và lời giải sẽ mở khi thầy cô trả bài." : undefined;
   return (
     <>
-      {result ? (
-        <section aria-labelledby="result-heading" className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50 p-5">
-          <h2 id="result-heading" className="text-lg font-semibold text-slate-900">Thầy cô đã trả bài</h2>
-          {result.score !== null && (
-            <p className="text-slate-700">Điểm của em: <strong className="text-3xl font-semibold text-blue-700">{formatScore(result.score)}</strong>/10</p>
-          )}
-          {result.questions.length > 0 && (
-            <p>
-              {right === result.questions.length ? `Em làm đúng cả ${right} câu, giỏi lắm!`
-                : right > 0 ? `Em làm đúng ${right}/${result.questions.length} câu. Em xem lại các câu còn lại nhé.`
-                : submission.kind === "exam"
-                  ? "Bài này hơi khó. Em xem lại nhận xét từng câu rồi thử làm lại nhé."
-                  : "Bài này hơi khó. Em xem lời giải từng câu rồi thử làm lại nhé."}
-            </p>
-          )}
-          {result.teacher_comment && (
-            <p className="whitespace-pre-wrap break-words rounded-xl bg-white px-4 py-3"><strong className="font-semibold">Thầy cô nhận xét: </strong>{result.teacher_comment}</p>
-          )}
-          {submittedAt && <p className="text-slate-600">{submittedAt}</p>}
-          {fileUrl && (
-            <a
-              href={fileUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-300 bg-white px-4 font-semibold text-blue-800 hover:bg-blue-50"
-            >
-              <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
-              Xem bài em đã nộp
-            </a>
-          )}
-        </section>
-      ) : (
-        <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
-          <CheckCircle2 aria-hidden className="mt-0.5 h-6 w-6 shrink-0" />
-          <div className="min-w-0 space-y-2">
-            <p className="text-lg font-semibold">Em đã nộp bài rồi!</p>
-            <p>{submittedAt}Khi thầy cô chấm xong, kết quả sẽ hiện ở mục “Bài của em”.</p>
-            {fileUrl && (
-              <a
-                href={fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 font-semibold text-emerald-900 hover:bg-emerald-100/60"
-              >
-                <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
-                Xem bài em đã nộp
-              </a>
-            )}
-          </div>
-        </div>
+      <div role={result ? undefined : "status"}>
+        <p className="text-2xl font-semibold text-slate-900">{result ? "Thầy cô đã trả bài" : "Em đã nộp bài"}</p>
+        {submittedAt && <p className="text-slate-500">{submittedAt}</p>}
+      </div>
+      <ScoreBox returned={Boolean(result)} score={result?.score ?? null} comment={result?.teacher_comment ?? null} />
+      <MarkGroup title="Trắc nghiệm" questions={choices} note={review} />
+      <MarkGroup title={choices.length > 0 ? "Các câu còn lại" : "Kết quả từng câu"} questions={others} />
+      {fileUrl && (
+        <a href={fileUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 font-semibold text-slate-900 hover:bg-slate-50">
+          <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />Xem bài em đã nộp
+        </a>
       )}
       <WorkHeader submission={submission} />
       <ExamPromptCard submission={submission} />
-      {(!isPaper || Boolean(result)) && displayQuestions.map((question) => (
+      {showQuestions && displayQuestions.map((question) => (
         <QuestionCard
           key={question.exercise_id}
           question={question}
@@ -281,6 +255,7 @@ function SubmittedWork({ submission }: { submission: StudentSubmission }) {
           readOnly
           hideAnswer={isPaper}
           result={results.get(question.exercise_id)}
+          pending={Boolean(preliminary)}
         />
       ))}
     </>
@@ -300,7 +275,7 @@ function SaveStatus({ status, onSave }: { status: DraftStatus; onSave: () => voi
     <span className="flex flex-wrap items-center justify-end gap-x-3">
       <span role="status" className={failed ? "font-medium text-rose-700" : "text-slate-600"}>{text}</span>
       {(failed || status.kind === "pending") && (
-        <button type="button" onClick={onSave} className="min-h-11 font-semibold text-blue-700 underline">Lưu ngay</button>
+        <button type="button" onClick={onSave} className="min-h-11 font-semibold text-ink-700 underline">Lưu ngay</button>
       )}
     </span>
   );
@@ -318,6 +293,15 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const isAnswered = (exerciseId: string) => Boolean(answers[exerciseId]?.trim());
+  const [index, setIndex] = useState(0);
+  const question = questions[index];
+  const panel = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    window.scrollTo(0, 0);
+    panel.current?.querySelector<HTMLElement>("section")?.focus({ preventScroll: true });
+  }, [index]);
   const blank = questions.filter(({ exercise_id }) => !isAnswered(exercise_id));
   const answeredCount = questions.length - blank.length;
 
@@ -327,10 +311,14 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
     setWorkMode(next);
   }
 
-  function jumpTo(number: number) {
-    const card = document.getElementById(questionAnchor(number));
-    card?.scrollIntoView({ block: "start" });
-    card?.focus({ preventScroll: true });
+  function goTo(next: number) {
+    moved.current = true;
+    setIndex(next);
+  }
+
+  function askSubmit() {
+    setSubmitError("");
+    setConfirming(true);
   }
 
   async function handleSubmit() {
@@ -354,16 +342,16 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
     <Shell>
       <WorkHeader submission={submission} />
 
-      <div role="group" aria-label="Chọn cách làm bài" className="grid grid-cols-1 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 sm:grid-cols-2">
+      <div role="group" aria-label="Chọn cách làm bài" className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-white p-1">
         <button
           type="button"
           aria-pressed={workMode === "online"}
           disabled={submitting}
           onClick={() => selectMode("online")}
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors ${
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 font-semibold transition-colors ${
             workMode === "online"
-              ? "bg-white text-blue-700 shadow-sm ring-1 ring-blue-200"
-              : "text-slate-700 hover:bg-white/60"
+              ? "bg-ink-100 text-ink-600"
+              : "text-slate-600 hover:bg-slate-50"
           }`}
         >
           <Laptop aria-hidden className="h-5 w-5 shrink-0" />
@@ -374,30 +362,28 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
           aria-pressed={workMode === "paper"}
           disabled={submitting}
           onClick={() => selectMode("paper")}
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-base font-semibold transition-colors ${
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 font-semibold transition-colors ${
             workMode === "paper"
-              ? "bg-white text-blue-700 shadow-sm ring-1 ring-blue-200"
-              : "text-slate-700 hover:bg-white/60"
+              ? "bg-ink-100 text-ink-600"
+              : "text-slate-600 hover:bg-slate-50"
           }`}
         >
           <Camera aria-hidden className="h-5 w-5 shrink-0" />
-          <span>Làm ra giấy rồi chụp ảnh</span>
+          <span>Chụp bài giấy</span>
         </button>
       </div>
 
-      <div className={workMode === "online" ? "space-y-5" : "hidden"}>
-        <div className="sticky top-[55px] z-20 -mx-4 space-y-2 border-b border-slate-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:top-0">
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-            <p className="font-semibold text-slate-900">Đã làm {answeredCount}/{questions.length} câu</p>
-            <SaveStatus status={status} onSave={saveNow} />
-          </div>
-          <nav aria-label="Các câu hỏi" className="flex gap-2 overflow-x-auto p-0.5">
-            {questions.map(({ exercise_id, number }) => {
+      <div className={workMode === "online" ? "space-y-4" : "hidden"}>
+        <div className="space-y-2">
+          <nav aria-label="Các câu hỏi" className="grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1">
+            {questions.map(({ exercise_id, number }, position) => {
               const done = isAnswered(exercise_id);
+              const current = position === index;
               return (
-                <button key={exercise_id} type="button" onClick={() => jumpTo(number)} aria-label={`Câu ${number}, ${done ? "đã làm" : "chưa làm"}`}
-                  className={`relative h-11 w-11 shrink-0 rounded-xl border text-base font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                    done ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-slate-300 bg-white text-slate-700"
+                <button key={exercise_id} type="button" onClick={() => goTo(position)} aria-current={current ? "step" : undefined}
+                  aria-label={`Câu ${number}, ${done ? "đã làm" : "chưa làm"}`}
+                  className={`relative h-11 rounded-lg border font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-500 focus-visible:ring-offset-2 ${
+                    current ? "border-ink-600 bg-ink-600 text-white" : done ? "border-ink-300 bg-ink-100 text-ink-600" : "border-slate-200 bg-white text-slate-500"
                   }`}>
                   {number}
                   {done && <Check aria-hidden strokeWidth={3} className="absolute right-0.5 top-0.5 h-3 w-3" />}
@@ -405,17 +391,35 @@ function WorkEditor({ submission, userId, restored, onClosed, onSubmitted }: {
               );
             })}
           </nav>
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 text-sm text-slate-600">
+            <p>Đã làm {answeredCount} trong {questions.length} câu</p>
+            <SaveStatus status={status} onSave={saveNow} />
+          </div>
         </div>
 
-        {questions.map((question) => (
+        <div ref={panel}>
           <QuestionCard key={question.exercise_id} question={question} value={answers[question.exercise_id] ?? ""}
-            disabled={submitting} onChange={setAnswer} />
-        ))}
+            focused disabled={submitting} onChange={setAnswer} />
+        </div>
 
-        <button type="button" onClick={() => { setSubmitError(""); setConfirming(true); }}
-          className="min-h-14 w-full rounded-2xl bg-blue-600 px-6 text-lg font-semibold text-white hover:bg-blue-700">
-          Nộp bài
-        </button>
+        <div className="sticky bottom-0 z-20 -mx-4 grid grid-cols-[1fr_2fr] gap-2.5 border-t border-slate-200 bg-white px-4 py-3 sm:-mx-6 sm:px-6">
+          <button type="button" disabled={index === 0} onClick={() => goTo(index - 1)}
+            className="min-h-[3.25rem] rounded-xl border border-slate-200 bg-white font-semibold text-slate-900 hover:bg-slate-50 disabled:text-slate-400">
+            Câu trước
+          </button>
+          {index < questions.length - 1 ? (
+            <button type="button" onClick={() => goTo(index + 1)} className="min-h-[3.25rem] rounded-xl bg-ink-600 font-semibold text-white hover:bg-ink-700">
+              Câu tiếp theo
+            </button>
+          ) : (
+            <button type="button" onClick={askSubmit} className="min-h-[3.25rem] rounded-xl bg-ink-600 font-semibold text-white hover:bg-ink-700">
+              Nộp bài
+            </button>
+          )}
+        </div>
+        {index < questions.length - 1 && (
+          <button type="button" onClick={askSubmit} className="min-h-11 w-full font-semibold text-ink-600 underline underline-offset-4">Nộp bài</button>
+        )}
       </div>
 
       <div className={workMode === "paper" ? "" : "hidden"}>

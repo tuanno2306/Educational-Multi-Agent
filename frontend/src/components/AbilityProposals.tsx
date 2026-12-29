@@ -142,7 +142,7 @@ export function AbilityProposals({ profileId, onProfileUpdated }: AbilityProposa
     >
       <div className="mb-4 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Sparkles aria-hidden className="h-5 w-5 text-blue-600" />
+          <Sparkles aria-hidden className="h-5 w-5 text-ink-600" />
           <h2 id="ability-proposals-heading" className="text-base font-semibold text-slate-900">
             Đề xuất cập nhật năng lực ({proposals.length})
           </h2>
@@ -272,7 +272,7 @@ function ProposalCard({
         <div className="min-w-0 space-y-0.5">
           <Link
             href={`/assignments/submissions/${proposal.submission_id}`}
-            className="inline-flex items-center gap-1 break-words text-sm font-semibold text-blue-700 hover:underline"
+            className="inline-flex items-center gap-1 break-words text-sm font-semibold text-ink-700 hover:underline"
           >
             {proposal.assignment_title || "Bài làm đã nộp"}
             <ArrowUpRight aria-hidden className="h-3.5 w-3.5 shrink-0" />
@@ -325,7 +325,7 @@ function ProposalCard({
                       setError("");
                       setSelected((prev) => ({ ...prev, [code]: event.target.checked }));
                     }}
-                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-ink-600 focus:ring-ink-500"
                   />
                   <span className="min-w-0 space-y-1">
                     <span className="block break-words text-sm font-semibold text-slate-900">
@@ -334,19 +334,19 @@ function ProposalCard({
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
                       <span>
                         {proposal.is_stale ? "Lúc đề xuất: " : "Điểm hiện tại: "}
-                        <strong className="font-mono text-slate-900">
+                        <strong className="text-slate-900">
                           {formatScoreOrDash(change.current_score)}
                         </strong>
                       </span>
                       {proposal.is_stale && (
                         <span className="text-amber-800">
                           · Điểm hiện tại:{" "}
-                          <strong className="font-mono">{formatScoreOrDash(change.live_score)}</strong>
+                          <strong className="tabular-nums">{formatScoreOrDash(change.live_score)}</strong>
                         </span>
                       )}
                       <span>
                         → Đề xuất:{" "}
-                        <strong className="font-mono text-blue-700">
+                        <strong className="text-ink-700">
                           {formatScoreOrDash(change.proposed_score)}
                         </strong>
                       </span>
@@ -371,8 +371,8 @@ function ProposalCard({
                         setError("");
                         setInputs((prev) => ({ ...prev, [code]: event.target.value }));
                       }}
-                      className={`min-h-11 w-24 rounded-lg border px-3 py-2 font-mono text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100 disabled:text-slate-500 ${
-                        invalid ? "border-rose-400" : "border-slate-300 focus:border-blue-500"
+                      className={`min-h-11 w-24 rounded-lg border px-3 py-2 text-sm font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-ink-100 disabled:bg-slate-100 disabled:text-slate-500 ${
+                        invalid ? "border-rose-400" : "border-slate-300 focus:border-ink-500"
                       }`}
                     />
                     <span className="text-xs text-slate-500">/10</span>
@@ -394,7 +394,7 @@ function ProposalCard({
                     <Link
                       key={ev.exercise_id}
                       href={`/assignments/submissions/${proposal.submission_id}`}
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                      className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:border-ink-300 hover:text-ink-700"
                     >
                       {ev.label}
                     </Link>
@@ -417,7 +417,7 @@ function ProposalCard({
           type="button"
           disabled={!canApply}
           onClick={apply}
-          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-ink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
         >
           {busy === "accept" ? (
             <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" />

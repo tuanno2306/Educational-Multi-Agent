@@ -185,6 +185,25 @@ def get_classroom_overview(
             for row in cur.fetchall()
             if (reasons := _attention_reasons(row))
         ]
+        # Mỗi em chỉ lấy đề mới nhất: đề nháp cũ đã có đề khác thay thì không cần duyệt nữa.
+        cur.execute(
+            """
+            SELECT id, full_name, created_at FROM (
+              SELECT DISTINCT ON (pr.profile_id)
+                     pr.id, st.full_name, pr.created_at, pr.approved_version_id
+              FROM public.practice_reviews pr
+              JOIN public.student_profiles sp ON sp.id = pr.profile_id
+              JOIN public.students st ON st.id = sp.student_id
+              WHERE st.classroom_id = %(classroom)s AND st.is_active AND pr.created_at >= %(since)s
+              ORDER BY pr.profile_id, pr.created_at DESC, pr.id DESC
+            ) latest
+            WHERE NULLIF(btrim(approved_version_id), '') IS NULL
+            ORDER BY created_at DESC, id
+            LIMIT 20
+            """,
+            params,
+        )
+        draft_reviews = cur.fetchall()
         # sort ổn định nên các em cùng số lý do vẫn theo tên.
         attention.sort(key=lambda item: -len(item["reasons"]))
 
@@ -199,6 +218,7 @@ def get_classroom_overview(
         "waiting_review": totals["waiting_review"],
         "failed": totals["failed"],
         "pending_proposals": totals["pending_proposals"],
+        "draft_reviews": draft_reviews,
         "score_by_assignment": score_by_assignment,
         "common_errors": common_errors,
         "attention": attention,

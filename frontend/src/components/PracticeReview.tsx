@@ -116,7 +116,7 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
           </option>)}
         </select>
       </label>
-      {showLink && <Link className="text-sm font-medium text-blue-700 underline" href={`/practice-review/${review.review_id}`}>Mở phiên duyệt</Link>}
+      {showLink && <Link className="text-sm font-medium text-ink-700 underline" href={`/practice-review/${review.review_id}`}>Mở phiên duyệt</Link>}
     </div>
     {activity && <p role="status" className="text-sm text-slate-600">{activity}</p>}
     {error && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
@@ -133,7 +133,7 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
     {isCurrent && isOpen && version.evaluation && <section aria-label="Quyết định của giáo viên" className="space-y-3 rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h5 className="font-semibold">Duyệt đề luyện</h5>
-        <button type="button" className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+        <button type="button" className="rounded-lg bg-ink-700 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
           disabled={busy} onClick={approve}>Duyệt bản đề này</button>
       </div>
       <label className="block text-sm font-medium">
@@ -144,7 +144,7 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
           placeholder="Ví dụ, sửa câu 3 vì thiếu dữ kiện." />
       </label>
       <button type="button" className={buttonClass} disabled={busy || !instruction.trim()} onClick={propose}>Đề xuất các câu cần sửa</button>
-      {proposal && <div className="space-y-2 rounded-lg bg-blue-50 p-3 text-sm">
+      {proposal && <div className="space-y-2 rounded-lg bg-ink-50 p-3 text-sm">
         {proposal.clarification && <p>{proposal.clarification}</p>}
         {proposal.targets.length > 0 && <>
           <div>
@@ -157,7 +157,7 @@ export function PracticeReview({ initialReview, showLink = false }: { initialRev
               Câu {questionNumbers.get(target.exercise_id)}
             </li>)}
           </ul>
-          <button type="button" className="rounded-lg bg-blue-700 px-3 py-2 text-white disabled:opacity-50"
+          <button type="button" className="rounded-lg bg-ink-700 px-3 py-2 text-white disabled:opacity-50"
             disabled={busy} onClick={confirm}>Xác nhận sinh lại các câu trên</button>
         </>}
       </div>}

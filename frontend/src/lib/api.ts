@@ -19,6 +19,7 @@ import type {
   DifferentiationBand,
   DocumentItem,
   DocumentLibrary,
+  ExamQuestion,
   GeneratorInput,
   GeneratorResult,
   HealthStatus,
@@ -63,8 +64,8 @@ export const BAND_META: Record<
   kha: {
     label: "Vận dụng (Khá)",
     short: "Khá",
-    badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-    dotClass: "bg-blue-500",
+    badgeClass: "bg-ink-50 text-ink-700 border-ink-200",
+    dotClass: "bg-ink-500",
     range: "31–40 đ",
   },
   gioi: {
@@ -426,6 +427,11 @@ export const api = {
     ),
   getAssignment: (id: string, signal?: AbortSignal) =>
     apiFetch<AssignmentDetail>(`/api/assignments/${id}`, { signal }),
+  /** Xác nhận câu hỏi máy đọc từ đề, có thể kèm sửa. `regrade`: đồng ý chấm lại các bài đã chấm. */
+  reviewExamQuestions: (id: string, body: { questions: ExamQuestion[]; regrade: boolean }) =>
+    apiFetch<AssignmentDetail>(`/api/assignments/${id}/questions`, { method: "PUT", body: JSON.stringify(body) }),
+  retryExamReading: (id: string) =>
+    apiFetch<AssignmentDetail>(`/api/assignments/${id}/read-questions`, { method: "POST" }),
   revokeAssignment: (id: string) => apiFetch<void>(`/api/assignments/${id}`, { method: "DELETE" }),
 
   publishAssignment: (id: string) =>

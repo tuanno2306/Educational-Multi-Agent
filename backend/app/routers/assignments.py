@@ -28,7 +28,15 @@ from app.config import get_settings
 from app.db import get_conn
 from app.learning_profile import build_learning_profile
 from app.next_plan import planning_input
-from app.papers import assignment_questions, option_fields, paper_questions, text_field
+from app.papers import (
+    assignment_questions,
+    editable_exam_questions,
+    exam_questions_state,
+    option_fields,
+    paper_questions,
+    parse_mc_choice,
+    text_field,
+)
 from app.routers.generator import run_until_disconnect
 from app.routers.history import fetch_assessment_result
 from app.school_year import VN_TZ
@@ -62,6 +70,32 @@ class AssignExamConfig(BaseModel):
     document_ids: list[UUID] | None = None
 
 
+class ExamOptionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: Literal["A", "B", "C", "D"]
+    text: str = Field(max_length=2000)
+
+
+class ExamQuestionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str | None = Field(default=None, max_length=64)  # None: câu giáo viên thêm
+    label: str = Field(max_length=200)
+    question_type: Literal["multiple_choice", "fill_blank", "short_answer", "written"]
+    text: str = Field(max_length=10000)
+    options: list[ExamOptionInput] = Field(default_factory=list, max_length=4)
+    diagram_description: str = Field(default="", max_length=5000)
+    reference_answer: str | None = Field(default=None, max_length=10000)
+
+
+class ExamQuestionsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    questions: list[ExamQuestionInput] = Field(min_length=1, max_length=60)
+    regrade: bool = False  # đồng ý chấm lại các bài đã chấm theo câu hỏi cũ
+
+
 class QuestionReview(BaseModel):
     exercise_id: str
     correctness: Literal["correct", "partially_correct", "incorrect"]
@@ -88,6 +122,7 @@ class NextPlanRequest(BaseModel):
 
 UNKNOWN_RESULT = "Còn câu chưa rõ kết quả. Hãy quyết định đúng hay sai trước khi công bố."
 MISSING_SCORE = "Bài chưa có điểm. Hãy nhập điểm trước khi công bố."
+UNREVIEWED_EXAM = "Hãy kiểm tra và xác nhận câu hỏi máy đọc từ đề trước khi công bố."
 
 
 def _clean_title(raw: str | None) -> str:
@@ -182,6 +217,10 @@ def _serialize_assignment_detail(
         "paper": assignment["paper"],
         "has_exam_file": bool(exam_key and str(exam_key).strip()),
         "has_answer_key": bool(answer_key_key and str(answer_key_key).strip()),
+        "questions_state": exam_questions_state(assignment),
+        "questions_error": assignment.get("questions_error"),
+        "questions_reviewed_at": assignment.get("questions_reviewed_at"),
+        "exam_questions": editable_exam_questions(assignment.get("parsed_questions")),
         "created_at": assignment["created_at"],
         "submissions": [_serialize_submission(row) for row in submissions],
     }
@@ -557,6 +596,7 @@ async def assign_exam(
         )
         raise
 
+    grading_worker.wake()  # đọc đề ngay để giáo viên kiểm tra
     return _serialize_assignment_detail(assignment, submissions)
 
 
@@ -591,6 +631,12 @@ def list_assignments(
                    a.created_at,
                    (a.exam_key IS NOT NULL AND btrim(a.exam_key) <> '') AS has_exam_file,
                    (a.answer_key_key IS NOT NULL AND btrim(a.answer_key_key) <> '') AS has_answer_key,
+                   CASE WHEN a.kind <> 'exam' THEN NULL
+                        WHEN a.parsed_questions IS NULL OR a.parsed_questions = '[]'::jsonb
+                          THEN CASE WHEN a.questions_error IS NULL THEN 'reading' ELSE 'error' END
+                        WHEN a.questions_reviewed_at IS NULL THEN 'needs_review'
+                        ELSE 'reviewed'
+                   END AS questions_state,
                    COUNT(sub.id)::int AS total_submissions,
                    jsonb_build_object(
                      'assigned', COUNT(*) FILTER (WHERE sub.status = 'assigned')::int,
@@ -619,37 +665,151 @@ def list_assignments(
         return {"items": cur.fetchall()}
 
 
+def _load_assignment_detail(cur: Any, user: User, assignment_id: UUID) -> dict[str, Any]:
+    assignment = require_assignment(cur, user, assignment_id)
+    cur.execute(
+        """
+        SELECT sub.id,
+               sub.student_id,
+               st.full_name,
+               sub.status,
+               sub.mode,
+               sub.submitted_at,
+               (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
+               (sub.file_key IS NOT NULL AND btrim(sub.file_key) <> '') AS has_file,
+               sub.score,
+               CASE WHEN ap.id IS NOT NULL THEN 1 ELSE 0 END AS pending_proposals
+        FROM public.submissions sub
+        JOIN public.students st ON st.id = sub.student_id
+        JOIN public.assignments a ON a.id = sub.assignment_id
+        LEFT JOIN public.ability_proposals ap
+          ON ap.submission_id = sub.id AND ap.status = 'pending'
+        WHERE sub.assignment_id = %s
+        ORDER BY st.full_name ASC, sub.id ASC
+        """,
+        (assignment_id,),
+    )
+    return _serialize_assignment_detail(assignment, cur.fetchall())
+
+
 @router.get("/{assignment_id}")
 def get_assignment(
     assignment_id: UUID,
     user: User = Depends(require_staff),
 ):
     with get_conn() as conn, conn.cursor() as cur:
-        assignment = require_assignment(cur, user, assignment_id)
+        return _load_assignment_detail(cur, user, assignment_id)
+
+
+def _clean_exam_questions(questions: list[ExamQuestionInput], current_ids: set[str]) -> list[dict[str, Any]]:
+    """Kiểm tra câu hỏi giáo viên gửi lên và giữ mã câu cũ; câu mới nhận mã chưa dùng."""
+    cleaned: list[dict[str, Any]] = []
+    used = set(current_ids)
+    seen: set[str] = set()
+    for number, question in enumerate(questions, start=1):
+        fields = {
+            "label": question.label.strip() or f"Câu {number}",
+            "text": question.text.strip(),
+            "diagram_description": question.diagram_description.strip(),
+            "reference_answer": (question.reference_answer or "").strip() or None,
+        }
+        label = fields["label"]
+        options = [{"label": option.label, "text": option.text.strip()} for option in question.options]
+        if any("\x00" in text for text in (*filter(None, fields.values()), *(option["text"] for option in options))):
+            raise HTTPException(400, f"{label.replace(chr(0), '')}: nội dung chứa ký tự không hợp lệ.")
+        if not fields["text"]:
+            raise HTTPException(400, f"{label}: nội dung câu hỏi đang trống.")
+        if question.question_type == "multiple_choice":
+            labels = [option["label"] for option in options]
+            if len(labels) < 2 or len(set(labels)) != len(labels):
+                raise HTTPException(400, f"{label}: câu trắc nghiệm cần ít nhất 2 phương án khác nhau.")
+            options.sort(key=lambda option: option["label"])
+            if fields["reference_answer"]:
+                fields["reference_answer"] = parse_mc_choice(fields["reference_answer"])
+                if fields["reference_answer"] not in labels:
+                    raise HTTPException(400, f"{label}: đáp án phải là một trong các phương án của câu.")
+        elif options:
+            raise HTTPException(400, f"{label}: chỉ câu trắc nghiệm mới có phương án.")
+
+        question_id = question.id
+        if question_id is None:
+            index = 1
+            while f"q{index}" in used:
+                index += 1
+            question_id = f"q{index}"
+            used.add(question_id)
+        elif question_id not in current_ids or question_id in seen:
+            raise HTTPException(400, f"{label}: mã câu hỏi không hợp lệ.")
+        seen.add(question_id)
+        cleaned.append({"id": question_id, "question_type": question.question_type, "options": options, **fields})
+    return cleaned
+
+
+def _grading_content(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Phần ảnh hưởng tới việc chấm: mọi thứ trừ tên câu."""
+    return [{key: value for key, value in question.items() if key != "label"} for question in questions]
+
+
+@router.put("/{assignment_id}/questions")
+def review_exam_questions(assignment_id: UUID, payload: ExamQuestionsUpdate, user: User = Depends(require_staff)):
+    """Giáo viên xác nhận câu hỏi máy đọc từ đề, có thể kèm sửa. Sửa nội dung thì chấm lại bài đã chấm."""
+    with get_conn() as conn, conn.cursor() as cur:
+        require_assignment(cur, user, assignment_id)
+        cur.execute("SELECT kind, parsed_questions FROM public.assignments WHERE id = %s FOR UPDATE", (assignment_id,))
+        row = cur.fetchone()
+        if row is None:
+            raise HTTPException(404, "Không tìm thấy bài giao.")
+        if row["kind"] != "exam":
+            raise HTTPException(409, "Chỉ đề kiểm tra mới cần xác nhận câu hỏi.")
+        current = editable_exam_questions(row["parsed_questions"])
+        if not current:
+            raise HTTPException(409, "Máy chưa đọc xong đề. Hãy thử lại sau ít phút.")
+        questions = _clean_exam_questions(payload.questions, {question["id"] for question in current})
+
+        if _grading_content(questions) != _grading_content(current):
+            cur.execute(
+                "SELECT status FROM public.submissions WHERE assignment_id = %s ORDER BY id FOR UPDATE", (assignment_id,))
+            statuses = [sub["status"] for sub in cur.fetchall()]
+            if "published" in statuses:
+                raise HTTPException(
+                    409, f"Có {statuses.count('published')} bài đã công bố theo câu hỏi cũ. Hãy gỡ công bố trước khi sửa câu hỏi.")
+            if "graded" in statuses and not payload.regrade:
+                raise HTTPException(409, f"Có {statuses.count('graded')} bài đã chấm theo câu hỏi cũ, cần chấm lại sau khi sửa.")
+            # Gồm cả bài đang chấm dở: lượt đó dùng câu hỏi cũ, đổi trạng thái thì kết quả của nó bị bỏ.
+            cur.execute(
+                """
+                UPDATE public.submissions
+                SET status = 'submitted', attempts = 0, result = NULL, score = NULL, error = NULL,
+                    graded_at = NULL, updated_at = now()
+                WHERE assignment_id = %s AND status IN ('graded', 'grading', 'failed')
+                """,
+                (assignment_id,),
+            )
         cur.execute(
             """
-            SELECT sub.id,
-                   sub.student_id,
-                   st.full_name,
-                   sub.status,
-                   sub.mode,
-                   sub.submitted_at,
-                   (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
-                   (sub.file_key IS NOT NULL AND btrim(sub.file_key) <> '') AS has_file,
-                   sub.score,
-                   CASE WHEN ap.id IS NOT NULL THEN 1 ELSE 0 END AS pending_proposals
-            FROM public.submissions sub
-            JOIN public.students st ON st.id = sub.student_id
-            JOIN public.assignments a ON a.id = sub.assignment_id
-            LEFT JOIN public.ability_proposals ap
-              ON ap.submission_id = sub.id AND ap.status = 'pending'
-            WHERE sub.assignment_id = %s
-            ORDER BY st.full_name ASC, sub.id ASC
+            UPDATE public.assignments
+            SET parsed_questions = %s, questions_reviewed_at = now(), questions_reviewed_by = %s
+            WHERE id = %s
             """,
-            (assignment_id,),
+            (Jsonb(questions), user.id, assignment_id),
         )
-        submissions = cur.fetchall()
-    return _serialize_assignment_detail(assignment, submissions)
+        detail = _load_assignment_detail(cur, user, assignment_id)
+        conn.commit()
+    grading_worker.wake()
+    return detail
+
+
+@router.post("/{assignment_id}/read-questions")
+def retry_exam_reading(assignment_id: UUID, user: User = Depends(require_staff)):
+    """Cho máy đọc lại đề sau khi đọc lỗi."""
+    with get_conn() as conn, conn.cursor() as cur:
+        if exam_questions_state(require_assignment(cur, user, assignment_id)) != "error":
+            raise HTTPException(409, "Chỉ đọc lại được khi máy đọc đề bị lỗi.")
+        cur.execute("UPDATE public.assignments SET questions_error = NULL WHERE id = %s", (assignment_id,))
+        detail = _load_assignment_detail(cur, user, assignment_id)
+        conn.commit()
+    grading_worker.wake()
+    return detail
 
 
 @router.delete("/{assignment_id}", status_code=204)
@@ -735,6 +895,7 @@ def _serialize_review(row: dict[str, Any]) -> dict[str, Any]:
             "profile_id", "full_name", "status", "mode", "submitted_at", "is_late", "graded_at", "published_at",
             "teacher_comment", "error",
         )},
+        "questions_state": exam_questions_state(row),
         "has_file": bool(row.get("file_key") and str(row["file_key"]).strip()),
         "has_answer_key": bool(row.get("answer_key_key") and str(row["answer_key_key"]).strip()),
         "score": _score(row["score"]),
@@ -774,6 +935,9 @@ def review_submission(submission_id: UUID, payload: SubmissionReview, user: User
             feedback = item.get("feedback") if change.feedback is None else _clean_text(change.feedback) or ""
             if change.correctness == item.get("correctness") and feedback == item.get("feedback"):
                 continue
+            if item.get("graded_by") != "teacher":
+                # Bản sửa ghi đè, nên giữ kết quả gốc của máy để đo độ chính xác khi chấm.
+                item["machine"] = {key: item.get(key) for key in ("correctness", "feedback", "errors", "graded_by")}
             if change.correctness == "correct":
                 item["errors"] = []
             item.update(correctness=change.correctness, feedback=feedback, graded_by="teacher")
@@ -814,6 +978,8 @@ def publish_submission(submission_id: UUID, user: User = Depends(require_staff))
             raise HTTPException(409, "Bài này đã công bố rồi.")
         if row["status"] != "graded":
             raise HTTPException(409, "Bài chưa chấm xong nên chưa công bố được.")
+        if exam_questions_state(row) not in (None, "reviewed"):
+            raise HTTPException(409, UNREVIEWED_EXAM)
         if blocker := _publish_blocker(row["result"], row["score"]):
             raise HTTPException(409, blocker)
         cur.execute(
@@ -1095,7 +1261,7 @@ def get_assignment_answer_key(assignment_id: UUID, user: User = Depends(require_
 def publish_assignment(assignment_id: UUID, user: User = Depends(require_staff)):
     """Công bố mọi bài đủ điều kiện; bài đã nộp mà chưa công bố được thì trả kèm lý do."""
     with get_conn() as conn, conn.cursor() as cur:
-        require_assignment(cur, user, assignment_id)
+        assignment = require_assignment(cur, user, assignment_id)
         cur.execute(
             """
             SELECT sub.id, st.full_name, sub.status, sub.result, sub.score
@@ -1114,6 +1280,8 @@ def publish_assignment(assignment_id: UUID, user: User = Depends(require_staff))
                 skipped.append({"submission_id": row["id"], "full_name": row["full_name"], "reason": reason})
             else:
                 ready.append(row["id"])
+        if ready and exam_questions_state(assignment) not in (None, "reviewed"):
+            raise HTTPException(409, UNREVIEWED_EXAM)
         cur.execute(
             """
             UPDATE public.submissions SET status = 'published', published_at = now(), updated_at = now()

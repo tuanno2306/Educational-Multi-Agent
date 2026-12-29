@@ -6,7 +6,7 @@ import unittest
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 import httpx
@@ -40,6 +40,12 @@ def generator_input():
 
 
 class GeneratorTests(unittest.TestCase):
+    def setUp(self):
+        # Không gọi Gemini thật nên không chờ hạn mức 70 giây; bộ giới hạn được kiểm tra ở test_gemini.py.
+        limiter = patch.object(gemini, "_reserve_request", new_callable=AsyncMock)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+
     def test_review_replaces_only_confirmed_exercises_and_keeps_old_version_on_failure(self):
         body = generator_input()
         body.update(assessment_run_id="abc", student_profile_id="student-a")

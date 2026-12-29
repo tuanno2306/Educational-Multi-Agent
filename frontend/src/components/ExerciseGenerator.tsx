@@ -63,7 +63,7 @@ export function ExerciseGenerator({ input, nameOf = String }: { input: Generator
         <p className="mt-1 text-xs text-slate-500">{questionFormats.filter(({ key }) => input.practice_config[key] > 0).map(({ key, title }) => `${input.practice_config[key]} ${title.toLowerCase()}`).join(" · ") || "Đã chọn chỉ đánh giá, không sinh bài luyện."}</p>
       </div>
       {!review && targetCount > 0 && total > 0 && <button type="button" disabled={busy || plannedCount !== total} onClick={generate}
-        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+        className="inline-flex items-center gap-2 rounded-lg bg-ink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50">
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
         {busy ? "Đang sinh đề…" : result ? "Sinh lại đề luyện" : "Sinh đề luyện"}
       </button>}

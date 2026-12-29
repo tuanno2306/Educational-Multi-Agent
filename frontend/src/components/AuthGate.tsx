@@ -11,7 +11,7 @@ function LoadingScreen({ label = "Đang kiểm tra phiên đăng nhập..." }: {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
       <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-sm">
-        <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+        <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
         <span>{label}</span>
       </div>
     </div>
@@ -84,7 +84,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => refresh()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-ink-700"
           >
             <RefreshCw className="h-4 w-4" />
             Thử lại

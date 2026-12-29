@@ -14,7 +14,7 @@ from app.auth import User, require_student
 from app.db import get_conn
 from app.papers import assignment_questions, option_fields, paper_questions, text_field
 from app.storage import storage_service
-from app.submission_grading import result_questions
+from app.submission_grading import grade_multiple_choice, result_questions
 
 router = APIRouter(prefix="/api/student", tags=["student"])
 logger = logging.getLogger("eduagent")
@@ -86,6 +86,23 @@ def _student_result(row: dict[str, Any]) -> dict[str, Any]:
         "score": float(row["score"]) if row["score"] is not None else None,
         "teacher_comment": row["teacher_comment"],
         "published_at": row["published_at"],
+        "questions": questions,
+    }
+
+
+def _preliminary_result(row: dict[str, Any], answers: dict[str, str]) -> dict[str, Any] | None:
+    """Kết quả trắc nghiệm báo ngay sau khi nộp online, trước khi giáo viên công bố.
+
+    Chỉ gồm đúng/sai: đáp án, lời giải, điểm và phần AI hay giáo viên đang chấm vẫn giữ kín.
+    """
+    if row["kind"] != "practice" or row["mode"] != "online":
+        return None
+    questions = grade_multiple_choice(row["paper"], answers)
+    if not questions:
+        return None
+    return {
+        "correct": sum(item["correctness"] == "correct" for item in questions),
+        "total": len(questions),
         "questions": questions,
     }
 
@@ -276,6 +293,10 @@ def get_student_submission(
     }
     if row["status"] == "published":
         detail["result"] = _student_result(row)
+    elif row["status"] not in _EDITABLE_STATUSES:
+        preliminary = _preliminary_result(row, answers)
+        if preliminary is not None:
+            detail["preliminary"] = preliminary
     return detail
 
 

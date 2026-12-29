@@ -2,12 +2,12 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   BookOpen,
+  CalendarCheck,
   ClipboardList,
-  Cpu,
-  Files,
   LayoutDashboard,
   School,
   Send,
+  Sparkles,
   TrendingUp,
   UserCog,
   Users,
@@ -18,94 +18,31 @@ import type { Role } from "./types";
 export interface NavItem {
   href: string;
   label: string;
-  desc: string;
   icon: LucideIcon;
+  /** Các trang khác cũng thuộc mục này. */
+  also?: string[];
 }
+
+const LIBRARY: NavItem = { href: "/materials", label: "Kho tài liệu", icon: BookOpen, also: ["/reference-exams"] };
 
 export const NAV_BY_ROLE: Record<Role, NavItem[]> = {
   teacher: [
-    {
-      href: "/",
-      label: "Lớp học & Hồ sơ HS",
-      desc: "5 năng lực GDPT 2018",
-      icon: Users,
-    },
-    {
-      href: "/materials",
-      label: "Học liệu",
-      desc: "Đề cương và tài liệu giảng dạy",
-      icon: BookOpen,
-    },
-    {
-      href: "/reference-exams",
-      label: "Kho đề tham khảo",
-      desc: "Nguồn gợi ý cho bài tập mới",
-      icon: Files,
-    },
-    {
-      href: "/assessment",
-      label: "Đánh giá bài làm",
-      desc: "Đề, bài làm và hồ sơ năng lực",
-      icon: Cpu,
-    },
-    {
-      href: "/assignments",
-      label: "Giao bài",
-      desc: "Bài đã giao và tình trạng nộp",
-      icon: Send,
-    },
+    { href: "/", label: "Hôm nay", icon: CalendarCheck },
+    { href: "/classrooms", label: "Lớp học", icon: Users, also: ["/students"] },
+    { href: "/assignments", label: "Bài đã giao", icon: Send, also: ["/practice-review"] },
+    { href: "/assessment", label: "Gia sư AI", icon: Sparkles },
+    LIBRARY,
   ],
   admin: [
-    {
-      href: "/admin",
-      label: "Tổng quan",
-      desc: "Quản trị hệ thống",
-      icon: LayoutDashboard,
-    },
-    {
-      href: "/admin/users",
-      label: "Tài khoản",
-      desc: "Quản lý tài khoản và vai trò",
-      icon: UserCog,
-    },
-    {
-      href: "/admin/classrooms",
-      label: "Lớp học & phân công",
-      desc: "Phân công giáo viên phụ trách lớp",
-      icon: School,
-    },
-    {
-      href: "/admin/usage",
-      label: "Lượt dùng AI",
-      desc: "Thống kê mức sử dụng theo người dùng",
-      icon: Activity,
-    },
-    {
-      href: "/materials",
-      label: "Học liệu",
-      desc: "Đề cương và tài liệu giảng dạy",
-      icon: BookOpen,
-    },
-    {
-      href: "/reference-exams",
-      label: "Kho đề tham khảo",
-      desc: "Nguồn gợi ý cho bài tập mới",
-      icon: Files,
-    },
+    { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
+    { href: "/admin/users", label: "Tài khoản", icon: UserCog },
+    { href: "/admin/classrooms", label: "Lớp học và phân công", icon: School },
+    { href: "/admin/usage", label: "Lượt dùng AI", icon: Activity },
+    LIBRARY,
   ],
   student: [
-    {
-      href: "/student",
-      label: "Bài của em",
-      desc: "Bài luyện tập được giao",
-      icon: ClipboardList,
-    },
-    {
-      href: "/student/progress",
-      label: "Tiến bộ của em",
-      desc: "Theo dõi kết quả luyện tập",
-      icon: TrendingUp,
-    },
+    { href: "/student", label: "Bài của em", icon: ClipboardList, also: ["/student/work"] },
+    { href: "/student/progress", label: "Tiến bộ của em", icon: TrendingUp },
   ],
 };
 
@@ -113,12 +50,6 @@ export const ROLE_LABEL: Record<Role, string> = {
   admin: "Quản trị viên",
   teacher: "Giáo viên",
   student: "Học sinh",
-};
-
-export const ROLE_SUBTITLE: Record<Role, string> = {
-  admin: "Quản trị hệ thống",
-  teacher: "Toán GDPT 2018 • Lớp 1–12",
-  student: "Góc học tập cá nhân",
 };
 
 export function homeFor(role: Role): string {
@@ -154,9 +85,12 @@ export function resolveAfterLogin(role: Role, rawNext: string | null): string {
   return homeFor(role);
 }
 
-export function isNavActive(href: string, pathname: string): boolean {
+const isUnder = (href: string, pathname: string) => pathname === href || pathname.startsWith(`${href}/`);
+
+export function isNavActive({ href, also = [] }: NavItem, pathname: string): boolean {
+  if (also.some((item) => isUnder(item, pathname))) return true;
   if (href === "/" || href === "/admin" || href === "/student") {
     return pathname === href;
   }
-  return pathname === href || pathname.startsWith(`${href}/`);
+  return isUnder(href, pathname);
 }

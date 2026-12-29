@@ -119,7 +119,7 @@ class AbilityHistoryMigrationAndSchemaTests(DatabaseTestCase):
 
             before = snapshot()
 
-        self.assertEqual(migrate(db_url), ["006"])
+        self.assertEqual(migrate(db_url)[0], "006")
         self.assertEqual(migrate(db_url), [])
 
         with psycopg.connect(db_url, row_factory=dict_row) as conn, conn.cursor() as cur:

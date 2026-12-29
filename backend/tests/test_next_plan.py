@@ -692,11 +692,11 @@ class NextPlanApiTests(DatabaseTestCase):
             return _gemini_plan_response(["sa:1"], cfg1)
 
         def call_once():
-            with TestClient(self.app) as client:
-                return client.post(
-                    f"/api/assignments/submissions/{sub_race}/next-plan",
-                    json={"practice_config": cfg1},
-                )
+            # Không dùng "with": lifespan sẽ mở kết nối và tiến trình chấm nền tới database thật trong .env.
+            return TestClient(self.app).post(
+                f"/api/assignments/submissions/{sub_race}/next-plan",
+                json={"practice_config": cfg1},
+            )
 
         with self._patch_httpx(concurrent_handler), signed_in(self.app, role="teacher", user_id=self.teacher):
             with ThreadPoolExecutor(max_workers=2) as pool:

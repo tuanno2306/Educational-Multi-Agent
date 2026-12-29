@@ -157,6 +157,21 @@ class GradeReviewTests(SubmissionTestCase):
                 ),
             ).fetchone()["id"]
 
+    def confirm_questions(self, assignment, **body):
+        questions = self.call("GET", str(assignment))["exam_questions"]
+        return self.call("PUT", f"{assignment}/questions", {"questions": questions, **body})
+
+    def test_first_teacher_edit_keeps_the_machine_result(self):
+        submission = self.add("graded", result=graded("correct", "incorrect"), score=5)
+        for correctness, feedback in (("correct", "Tốt."), ("partially_correct", "Xem lại đơn vị.")):
+            body = self.call("PATCH", f"submissions/{submission}", {
+                "questions": [{"exercise_id": "short_answer:1", "correctness": correctness, "feedback": feedback}]})
+        untouched, edited = [q["result"] for q in body["questions"]]
+        self.assertNotIn("machine", untouched)
+        self.assertEqual((edited["correctness"], edited["graded_by"]), ("partially_correct", "teacher"))
+        self.assertEqual(edited["machine"], {
+            "correctness": "incorrect", "feedback": "Em xem lại đơn vị.", "errors": [ERROR], "graded_by": "ai"})
+
     def test_exam_review_lifecycle_labels_patch_publish_unpublish_regrade_and_access(self):
         parsed = [
             {
@@ -255,6 +270,12 @@ class GradeReviewTests(SubmissionTestCase):
         self.assertEqual(patched["questions"][1]["student_answer"], "Chu vi = 16 cm")
         self.assertEqual(patched["questions"][1]["result"]["read_answer"], "Chu vi = 16 cm")
 
+        # Chưa xác nhận câu hỏi máy đọc từ đề thì chưa công bố được, kể cả công bố cả lớp.
+        for url in (f"{path}/publish", f"{exam_asg}/publish"):
+            self.assertEqual(self.call("POST", url, status=409)["detail"], assignments.UNREVIEWED_EXAM)
+        self.assertEqual(self.row(sub)["status"], "graded")
+        self.confirm_questions(exam_asg)
+
         # Công bố, gỡ công bố, rồi chấm lại.
         pub = self.call("POST", f"{path}/publish")
         self.assertEqual(pub["status"], "published")
@@ -285,6 +306,7 @@ class GradeReviewTests(SubmissionTestCase):
                              result=unknown_res, score=None, name="Bình")
         s_wait = self.add("submitted", assignment=exam_asg, mode="paper", file_key="submissions/w.pdf", name="Chi")
 
+        self.confirm_questions(exam_asg)
         res = self.call("POST", f"{exam_asg}/publish")
         self.assertEqual(res["published"], 1)
         self.assertEqual([(item["full_name"], item["reason"]) for item in res["skipped"]], [

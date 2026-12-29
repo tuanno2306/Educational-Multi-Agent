@@ -65,7 +65,7 @@ export default function SubmissionPage() {
   if (!submission) {
     return (
       <p role="status" className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-10 text-sm text-slate-500 lg:px-8">
-        <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />Đang tải bài làm…
+        <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />Đang tải bài làm…
       </p>
     );
   }
@@ -163,6 +163,7 @@ function Review({ submission, siblings, onChange }: {
   }
 
   const status = submissionStatusMeta[submission.status];
+  const questionsReady = submission.kind !== "exam" || submission.questions_state === "reviewed";
   const position = siblings.findIndex((item) => item.id === submission.id);
   const previous = position > 0 ? siblings[position - 1] : null;
   const next = position >= 0 ? siblings[position + 1] ?? null : null;
@@ -215,7 +216,7 @@ function Review({ submission, siblings, onChange }: {
 
       <header className="space-y-1 border-b border-slate-200 pb-5">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900">Bài làm của {submission.full_name}</h1>
+          <h1 className="break-words text-2xl font-semibold text-slate-900">Bài làm của {submission.full_name}</h1>
           <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${status.badgeClass}`}>{status.label}</span>
         </div>
         <p className="text-sm text-slate-500">
@@ -233,8 +234,17 @@ function Review({ submission, siblings, onChange }: {
           <span>Bài này không có tệp đáp án. Hãy kiểm tra kỹ kết quả AI chấm.</span>
         </p>
       )}
+      {editable && !questionsReady && (
+        <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Thầy cô chưa xác nhận câu hỏi máy đọc từ đề nên chưa công bố được.{" "}
+            <Link href={`/assignments/${submission.assignment_id}`} onClick={(event) => go(event, `/assignments/${submission.assignment_id}`)} className="font-semibold underline underline-offset-2">Kiểm tra câu hỏi</Link>
+          </span>
+        </p>
+      )}
       {isBeingGraded(submission.status) && (
-        <p role="status" className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-800">
+        <p role="status" className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
           <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" />
           {submission.status === "grading" ? "Đang chấm bài." : "Bài đang chờ chấm."} Trang này tự cập nhật khi chấm xong.
         </p>
@@ -263,7 +273,7 @@ function Review({ submission, siblings, onChange }: {
               href={fileUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-blue-700 hover:bg-slate-50"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-ink-700 hover:bg-slate-50"
             >
               <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
               Mở trong tab mới
@@ -303,7 +313,7 @@ function Review({ submission, siblings, onChange }: {
                       value={manualScore ?? (suggested === null ? "" : formatScore(suggested))}
                       onChange={(event) => { setSaved(false); setManualScore(event.target.value); }}
                       aria-invalid={scoreInvalid} aria-describedby="score-hint"
-                      className={`w-24 rounded-lg border px-3 py-2 text-lg font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-100 ${scoreInvalid ? "border-rose-400" : "border-slate-300 focus:border-blue-500"}`} />
+                      className={`w-24 rounded-lg border px-3 py-2 text-lg font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-ink-100 ${scoreInvalid ? "border-rose-400" : "border-slate-300 focus:border-ink-500"}`} />
                     <span className="text-slate-500">/10</span>
                   </div>
                   <p id="score-hint" className={`text-xs ${scoreInvalid ? "text-rose-700" : "text-slate-500"}`}>
@@ -312,7 +322,7 @@ function Review({ submission, siblings, onChange }: {
                       : `Điểm gợi ý: ${formatScore(suggested)}`}
                   </p>
                   {manualScore !== null && (
-                    <button type="button" onClick={() => { setSaved(false); setManualScore(null); }} className="text-xs font-medium text-blue-700 hover:underline">Dùng điểm gợi ý</button>
+                    <button type="button" onClick={() => { setSaved(false); setManualScore(null); }} className="text-xs font-medium text-ink-700 hover:underline">Dùng điểm gợi ý</button>
                   )}
                 </div>
                 <div className="space-y-1.5">
@@ -320,7 +330,7 @@ function Review({ submission, siblings, onChange }: {
                   <textarea id="comment" rows={4} maxLength={2000} value={comment} disabled={busy !== null}
                     onChange={(event) => { setSaved(false); setComment(event.target.value); }}
                     placeholder="Học sinh sẽ thấy sau khi công bố"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100" />
                 </div>
                 {feedbackOnUnknown && <p className="text-xs text-violet-800">Câu chưa rõ cần được chọn đúng hay sai thì nhận xét mới lưu được.</p>}
                 {error && !confirming && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
@@ -330,8 +340,8 @@ function Review({ submission, siblings, onChange }: {
                     className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50">
                     {busy === "save" ? "Đang lưu…" : "Lưu"}
                   </button>
-                  <button type="button" disabled={busy !== null || undecided > 0 || score === null} onClick={() => { setError(""); setConfirming("publish"); }}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+                  <button type="button" disabled={busy !== null || undecided > 0 || score === null || !questionsReady} onClick={() => { setError(""); setConfirming("publish"); }}
+                    className="rounded-lg bg-ink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50">
                     {dirty ? "Lưu và công bố" : "Công bố"}
                   </button>
                   <button type="button" disabled={busy !== null} onClick={() => { setError(""); setConfirming("regrade"); }}
@@ -469,7 +479,7 @@ function NextPlanSection({ submission, onNavigate }: {
           <Link
             href={`/students/${submission.profile_id}`}
             onClick={(event) => onNavigate(event, `/students/${submission.profile_id}`)}
-            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-blue-700 hover:underline"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink-700 hover:underline"
           >
             Xem các đề luyện và kế hoạch trước
             <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
@@ -484,7 +494,7 @@ function NextPlanSection({ submission, onNavigate }: {
           type="button"
           disabled={busy || !valid}
           onClick={createPlan}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-ink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
         >
           {busy ? <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" /> : <Sparkles aria-hidden className="h-4 w-4" />}
           {busy ? "Đang lập kế hoạch…" : "Lập kế hoạch"}

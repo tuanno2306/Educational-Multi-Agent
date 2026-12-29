@@ -136,7 +136,7 @@ export function TemporaryPasswords({
                 className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 print:break-inside-avoid print:rounded-lg print:border-2 print:border-dashed print:border-slate-400 print:bg-white print:p-5"
               >
                 {subtitle && (
-                  <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400 print:text-slate-500">
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400 print:text-slate-500">
                     {subtitle}
                   </p>
                 )}
@@ -152,12 +152,12 @@ export function TemporaryPasswords({
                   </div>
                   <div className="flex items-baseline justify-between gap-2">
                     <dt className="text-slate-500">Mật khẩu tạm:</dt>
-                    <dd className="rounded bg-white px-2 py-0.5 font-mono font-semibold tracking-wider text-blue-700 ring-1 ring-slate-200 select-all print:bg-transparent print:px-0 print:text-slate-900 print:ring-0">
+                    <dd className="rounded bg-white px-2 py-0.5 font-mono font-semibold tracking-wider text-ink-700 ring-1 ring-slate-200 select-all print:bg-transparent print:px-0 print:text-slate-900 print:ring-0">
                       {item.temporary_password}
                     </dd>
                   </div>
                 </dl>
-                <p className="mt-2.5 hidden text-[11px] text-slate-500 print:block">
+                <p className="mt-2.5 hidden text-xs text-slate-500 print:block">
                   Đổi mật khẩu ngay sau lần đăng nhập đầu tiên.
                 </p>
               </div>
@@ -198,7 +198,7 @@ export function TemporaryPasswords({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-ink-600 px-4 py-2 text-xs font-semibold text-white hover:bg-ink-700 transition"
           >
             Tôi đã lưu
           </button>

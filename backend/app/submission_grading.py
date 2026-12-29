@@ -2,7 +2,6 @@
 
 import asyncio
 from decimal import ROUND_HALF_UP, Decimal
-import re
 from typing import Any
 
 import httpx
@@ -12,17 +11,12 @@ from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.submission_grader import grade_answers
 from app.auto_grade import grade_locally, same_value
 from app.multimodal import file_parts_from_bytes
-from app.papers import PaperQuestion, exam_questions, option_fields, paper_questions, text_field
+from app.papers import PaperQuestion, exam_questions, option_fields, paper_questions, parse_mc_choice, text_field
 
 _POINTS = {"correct": Decimal(1), "partially_correct": Decimal("0.5"), "incorrect": Decimal(0)}
 SUBMISSION_PDF_ERROR = "Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh."
 EXAM_PDF_ERROR = "Không mở được tệp PDF đề kiểm tra. Hãy kiểm tra lại tệp đề."
 ANSWER_KEY_PDF_ERROR = "Không mở được tệp PDF đáp án. Hãy kiểm tra lại tệp đáp án."
-_MC_SELECTION_RE = re.compile(
-    r"^\s*(?:(?:câu|đáp\s*án|phương\s*án|chọn)\s+)?"
-    r"(?:\(\s*([A-Da-d])\s*\)\.?|\[\s*([A-Da-d])\s*\]\.?|([A-Da-d])[\.\)\:]?)\s*$",
-    re.IGNORECASE,
-)
 
 
 class PaperFileError(Exception):
@@ -64,6 +58,29 @@ def _mc_answer_with_text(question: PaperQuestion, answer: str) -> str:
     return f"{label}. {option_text}" if option_text else answer
 
 
+def _local_reference(question: PaperQuestion) -> str:
+    reference = text_field(question.exercise, "answer")
+    return (parse_mc_choice(reference) or "") if question.question_type == "multiple_choice" else reference
+
+
+def grade_multiple_choice(paper: Any, answers: Any) -> list[dict[str, str]]:
+    """Đúng/sai các câu trắc nghiệm, tính bằng code để báo ngay cho học sinh sau khi nộp.
+
+    Bỏ qua câu có đáp án không rõ A-D: câu đó phải chờ AI và giáo viên.
+    """
+    answers = answers if isinstance(answers, dict) else {}
+    graded = []
+    for question in paper_questions(paper):
+        reference = _local_reference(question)
+        if question.question_type != "multiple_choice" or not reference:
+            continue
+        answer = answers.get(question.exercise_id)
+        correctness = grade_locally("multiple_choice", reference, answer if isinstance(answer, str) else "")
+        if correctness is not None:
+            graded.append({"exercise_id": question.exercise_id, "correctness": correctness})
+    return graded
+
+
 async def _grade_questions(
     questions: list[PaperQuestion],
     answers: dict[str, str],
@@ -79,9 +96,7 @@ async def _grade_questions(
     for question in questions:
         answer = answers.get(question.exercise_id)
         answer = answer if isinstance(answer, str) else ""
-        reference = text_field(question.exercise, "answer")
-        local_reference = (_parse_mc_choice(reference) or "") if question.question_type == "multiple_choice" else reference
-        grade = grade_locally(question.question_type, local_reference, answer)
+        grade = grade_locally(question.question_type, _local_reference(question), answer)
         if not answer.strip():
             results[question.exercise_id] = _result(question, "incorrect", "not_attempted", "Em chưa làm câu này.")
         elif grade is not None:
@@ -139,16 +154,6 @@ def _is_blank_item(item: dict[str, Any]) -> bool:
     return item.get("reading_status") == "blank" or item.get("answer_completion") == "not_attempted"
 
 
-def _parse_mc_choice(raw: Any) -> str | None:
-    if not isinstance(raw, str):
-        return None
-    match = _MC_SELECTION_RE.match(raw)
-    if not match:
-        return None
-    letter = next(group for group in match.groups() if group is not None)
-    return letter.upper()
-
-
 def _part_prefix(item: dict[str, Any], *, shared_label: bool) -> str:
     label = item.get("part_label").strip() if isinstance(item.get("part_label"), str) else ""
     part_id = item.get("part_id").strip() if isinstance(item.get("part_id"), str) else ""
@@ -196,7 +201,7 @@ def _extract_paper_answer(question: PaperQuestion, items: list[dict[str, Any]]) 
         for item in items:
             if _is_blank_item(item):
                 continue
-            choice = _parse_mc_choice(item.get("student_selection"))
+            choice = parse_mc_choice(item.get("student_selection"))
             if choice is None:
                 return "unknown", ""
             choices.add(choice)

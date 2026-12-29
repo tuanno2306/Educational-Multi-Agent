@@ -452,6 +452,50 @@ class StudentApiTests(DatabaseTestCase):
         set_status("graded")  # gỡ công bố: mất ngay
         self.assertNotIn("result", fetch().json())
 
+    def test_multiple_choice_result_shows_after_submit_without_leaking_answers(self):
+        paper = _sample_paper_with_secrets()
+        template = paper["sections"][0]["exercises"][0]
+        paper["sections"][0]["exercises"] = [
+            {**template, "exercise_id": f"multiple_choice:{index}", "answer": answer}
+            for index, answer in enumerate(("B", "C.", "A", SECRET_ANSWER_1))
+        ]
+        _, sub_id = self._create_assignment_and_submission(student_id=self.student1, paper=paper)
+        url = f"/api/student/submissions/{sub_id}"
+
+        def set_status(status, mode="online"):
+            with self.connect() as conn:
+                conn.execute(
+                    "UPDATE public.submissions SET status = %s, mode = %s, score = 9, published_at = now(), result = %s WHERE id = %s",
+                    (status, mode, Jsonb({"questions": [
+                        {"exercise_id": "multiple_choice:0", "correctness": "incorrect", "feedback": SECRET_RESULT_1}]}), sub_id))
+
+        with patch.object(student_router.grading_worker, "wake"), signed_in(
+                self.app, role="student", user_id=self.student1_user, student_id=self.student1):
+            answers = {"multiple_choice:0": "B", "multiple_choice:1": "A", "multiple_choice:3": "A", "written:0": "60"}
+            self.assertEqual(self.client.put(f"{url}/answers", json={"answers": answers}).status_code, 200)
+            self.assertNotIn("preliminary", self.client.get(url).json())  # chưa nộp thì không được dò đáp án
+            self.assertEqual(self.client.post(f"{url}/submit", json={"answers": answers}).status_code, 200)
+
+            expected = {"correct": 1, "total": 3, "questions": [
+                {"exercise_id": "multiple_choice:0", "correctness": "correct"},
+                {"exercise_id": "multiple_choice:1", "correctness": "incorrect"},
+                {"exercise_id": "multiple_choice:2", "correctness": "incorrect"}]}
+            self.assertEqual(self.client.get(url).json()["preliminary"], expected)
+            for status in ("submitted", "grading", "failed", "graded"):
+                set_status(status)
+                response = self.client.get(url)
+                self.assertEqual(response.json()["preliminary"], expected)  # không theo phần đang chấm
+                self.assertNotIn("result", response.json())
+                for secret in (*ALL_SECRETS, '"score"', '"correct_answer"', '"solution"'):
+                    self.assertNotIn(secret, response.text)
+
+            set_status("graded", mode="paper")  # bài giấy: máy có thể đọc nhầm, phải chờ giáo viên
+            self.assertNotIn("preliminary", self.client.get(url).json())
+            set_status("published")
+            body = self.client.get(url).json()
+            self.assertNotIn("preliminary", body)
+            self.assertEqual(body["result"]["score"], 9)
+
     def test_submitting_wakes_the_grading_worker_once(self):
         _, sub_id = self._create_assignment_and_submission(student_id=self.student1)
         with patch.object(student_router.grading_worker, "wake") as wake, signed_in(

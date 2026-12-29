@@ -11,7 +11,7 @@ def embedded_text_parts(data, label, page_start=None, page_end=None):
     try:
         reader = PdfReader(io.BytesIO(data))
         start = page_start or 1
-        end = page_end or (len(reader.pages) if page_start is None else start)
+        end = page_end or len(reader.pages)
         parts = []
         remaining = 80_000
         for index in range(start - 1, end):

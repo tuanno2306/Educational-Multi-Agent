@@ -42,8 +42,8 @@ export default function AssignmentsPage() {
     <div className="mx-auto max-w-5xl space-y-6 px-5 py-6 lg:px-8">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Giao bài</h1>
-          <p className="mt-1 text-sm text-slate-500">Bài đã giao và tình trạng nộp của học sinh.</p>
+          <h1 className="text-2xl font-semibold text-slate-900">Bài đã giao</h1>
+          <p className="mt-1 text-sm text-slate-500">Theo dõi tình trạng nộp, xem và trả bài cho học sinh.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Lọc theo lớp" value={classroomId} onChange={(event) => setClassroomId(event.target.value)}
@@ -56,7 +56,7 @@ export default function AssignmentsPage() {
             <RefreshCw className="h-4 w-4" />Làm mới
           </button>
           <Link href="/assignments/new"
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 text-sm font-semibold text-white hover:bg-blue-700">
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-ink-600 px-3.5 text-sm font-semibold text-white hover:bg-ink-700">
             <Plus className="h-4 w-4" />Giao đề kiểm tra
           </Link>
         </div>
@@ -71,7 +71,7 @@ export default function AssignmentsPage() {
 
       {loading && !items && (
         <p role="status" className="flex items-center gap-2 py-8 text-sm text-slate-500">
-          <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />Đang tải bài đã giao…
+          <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />Đang tải bài đã giao…
         </p>
       )}
 
@@ -79,14 +79,14 @@ export default function AssignmentsPage() {
         <div className="rounded-2xl border border-dashed border-slate-300 px-6 py-12 text-center text-sm text-slate-600">
           <p className="font-medium text-slate-800">{classroomId ? "Lớp này chưa có bài nào được giao." : "Chưa có bài nào được giao."}</p>
           <p className="mx-auto mt-2 max-w-md">
-            Bấm <Link href="/assignments/new" className="font-medium text-blue-700 underline">Giao đề kiểm tra</Link> cho cả lớp,
-            hoặc mở hồ sơ học sinh ở trang <Link href="/" className="font-medium text-blue-700 underline">Lớp học</Link> để duyệt và giao đề luyện.
+            Bấm <Link href="/assignments/new" className="font-medium text-ink-700 underline">Giao đề kiểm tra</Link> cho cả lớp,
+            hoặc mở hồ sơ học sinh ở trang <Link href="/classrooms" className="font-medium text-ink-700 underline">Lớp học</Link> để duyệt và giao đề luyện.
           </p>
         </div>
       )}
 
       {items && items.length > 0 && (
-        <ul aria-busy={loading} className={`divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 ${loading ? "opacity-60" : ""}`}>
+        <ul aria-busy={loading} className={`divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white ${loading ? "opacity-60" : ""}`}>
           {items.map((item) => <AssignmentRow key={item.id} item={item} />)}
         </ul>
       )}
@@ -100,13 +100,13 @@ function AssignmentRow({ item }: { item: AssignmentListItem }) {
   const overdue = item.due_at !== null && new Date(item.due_at).getTime() < Date.now() && submitted < item.total_submissions;
   return (
     <li>
-      <Link href={`/assignments/${item.id}`} className="flex items-center gap-4 px-4 py-3.5 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500">
+      <Link href={`/assignments/${item.id}`} className="flex items-center gap-4 px-4 py-3.5 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-500">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="break-words font-medium text-slate-900">{item.title}</p>
             <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${
               item.kind === "exam"
-                ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                ? "border-sky-200 bg-sky-50 text-sky-700"
                 : "border-slate-200 bg-slate-50 text-slate-700"
             }`}>
               {item.kind === "exam" ? "Đề kiểm tra" : "Đề luyện"}
@@ -123,7 +123,7 @@ function AssignmentRow({ item }: { item: AssignmentListItem }) {
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <p className="font-mono text-sm font-semibold tabular-nums text-slate-900">{submitted}/{item.total_submissions}</p>
+          <p className="text-sm font-semibold tabular-nums text-slate-900">{submitted}/{item.total_submissions}</p>
           <p className="text-xs text-slate-500">đã nộp</p>
         </div>
         <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-slate-400" />

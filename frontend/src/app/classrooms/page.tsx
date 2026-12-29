@@ -299,8 +299,8 @@ export default function ClassroomsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Lớp học & Hồ sơ năng lực phân hóa
+          <h1 className="text-2xl font-semibold text-slate-900">
+            Lớp học
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             Theo dõi và cập nhật 5 thành tố năng lực Toán học GDPT 2018 (thang 10).
@@ -311,7 +311,7 @@ export default function ClassroomsPage() {
           <select
             value={selectedClassId}
             onChange={(e) => setSelectedClassId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm focus:border-ink-500 focus:outline-none"
           >
             {classrooms.map((c) => (
               <option key={c.id} value={c.id}>
@@ -353,7 +353,7 @@ export default function ClassroomsPage() {
             type="button"
             onClick={handleIssueStudentAccounts}
             disabled={!activeClass || issuingAccounts}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm font-medium text-ink-700 hover:bg-ink-50 disabled:opacity-50 transition"
           >
             <UserCheck className="h-4 w-4" />
             {issuingAccounts ? "Đang cấp tài khoản..." : "Cấp tài khoản học sinh"}
@@ -361,9 +361,9 @@ export default function ClassroomsPage() {
 
           <Link
             href="/assessment"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-ink-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-ink-700 transition"
           >
-            Mở Đánh giá bài làm
+            Gia sư AI
             <ArrowUpRight className="h-4 w-4" />
           </Link>
         </div>
@@ -395,16 +395,16 @@ export default function ClassroomsPage() {
               onClick={() => setBandFilter(active ? "ALL" : code)}
               className={`rounded-xl border p-4 text-left transition ${
                 active
-                  ? "border-blue-500 bg-blue-50/30 ring-1 ring-blue-500/20"
+                  ? "border-ink-500 bg-ink-50/30 ring-1 ring-ink-500/20"
                   : "border-slate-200 bg-white hover:bg-slate-50/70"
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
                   {meta.short}
                 </span>
-                <span className="font-mono text-xs text-slate-400">{meta.range}</span>
+                <span className="whitespace-nowrap text-xs text-slate-500">{meta.range}</span>
               </div>
               <div className="mt-3 flex items-baseline justify-between">
                 <span className="text-2xl font-semibold tabular-nums text-slate-900">
@@ -430,7 +430,7 @@ export default function ClassroomsPage() {
                 <button
                   type="button"
                   onClick={() => setBandFilter("ALL")}
-                  className="text-xs text-blue-600 hover:underline"
+                  className="text-xs text-ink-600 hover:underline"
                 >
                   Xóa bộ lọc
                 </button>
@@ -462,7 +462,7 @@ export default function ClassroomsPage() {
                   <div
                     key={st.student_profile_id}
                     className={`px-4 py-3.5 transition ${
-                      isSelected ? "bg-blue-50/50" : "hover:bg-slate-50/70"
+                      isSelected ? "bg-ink-50/50" : "hover:bg-slate-50/70"
                     }`}
                   >
                     <button
@@ -475,7 +475,7 @@ export default function ClassroomsPage() {
                           <div
                             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold border ${
                               isSelected
-                                ? "border-blue-300 bg-blue-600 text-white"
+                                ? "border-ink-300 bg-ink-600 text-white"
                                 : "border-slate-200 bg-slate-50 text-slate-700"
                             }`}
                           >
@@ -487,17 +487,17 @@ export default function ClassroomsPage() {
                                 {st.full_name}
                               </span>
                               {st.student_code && (
-                                <span className="font-mono text-xs text-slate-400">
+                                <span className="text-xs text-slate-400">
                                   {st.student_code}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                            <div className="mt-0.5 flex items-center gap-1.5 text-xs">
                               {st.username ? (
                                 <>
-                                  <span className="font-mono text-slate-500">@{st.username}</span>
+                                  <span className="text-slate-500">@{st.username}</span>
                                   {st.account_active === false && (
-                                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700">
                                       Đã khóa
                                     </span>
                                   )}
@@ -510,7 +510,7 @@ export default function ClassroomsPage() {
                         </div>
 
                         <div className="text-right shrink-0 space-y-1">
-                          <div className="font-mono text-sm font-semibold text-slate-900">
+                          <div className="text-sm font-semibold text-slate-900">
                             {st.current_total_score !== null
                               ? `${Number(st.current_total_score).toFixed(1)}`
                               : "—"}
@@ -518,7 +518,7 @@ export default function ClassroomsPage() {
                           </div>
                           {band && (
                             <span
-                              className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${band.badgeClass}`}
+                              className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${band.badgeClass}`}
                             >
                               {band.short}
                             </span>
@@ -533,13 +533,13 @@ export default function ClassroomsPage() {
                           const val = ab ? Number(ab.score) : 0;
                           return (
                             <div key={d.code} className="space-y-0.5">
-                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                              <div className="flex items-center justify-between text-xs text-slate-400">
                                 <span className="truncate">{d.short.split(" ")[0]}</span>
-                                <span className="font-mono text-slate-600">{val.toFixed(1)}</span>
+                                <span className="text-slate-600">{val.toFixed(1)}</span>
                               </div>
                               <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-blue-500"
+                                  className="h-full rounded-full bg-ink-500"
                                   style={{ width: `${Math.min(100, val * 10)}%` }}
                                 />
                               </div>
@@ -583,7 +583,7 @@ export default function ClassroomsPage() {
                       <h2 className="text-base font-semibold text-slate-900">
                         {selectedStudent.full_name}
                       </h2>
-                      <span className="font-mono text-xs text-slate-400">
+                      <span className="text-xs text-slate-400">
                         {selectedStudent.student_code}
                       </span>
                     </div>
@@ -610,14 +610,14 @@ export default function ClassroomsPage() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Link
                     href={`/students/${selectedStudent.student_profile_id}`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 transition"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 hover:bg-ink-50 transition"
                   >
                     Xem hồ sơ
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                   {selectedStudent.username ? (
                     <>
-                      <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-600">
+                      <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600">
                         @{selectedStudent.username}
                       </span>
                       <button
@@ -653,7 +653,7 @@ export default function ClassroomsPage() {
                           <div key={dim.code} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
                               <span className="font-medium text-slate-700">{dim.name}</span>
-                              <span className="font-mono font-semibold text-blue-700">
+                              <span className="font-semibold text-ink-700">
                                 {val.toFixed(1)} / 10
                               </span>
                             </div>
@@ -669,7 +669,7 @@ export default function ClassroomsPage() {
                                   [dim.code]: Number(e.target.value),
                                 }))
                               }
-                              className="w-full accent-blue-600"
+                              className="w-full accent-ink-600"
                             />
                           </div>
                         );
@@ -705,7 +705,7 @@ export default function ClassroomsPage() {
                           value={editPlainText}
                           onChange={(e) => setEditPlainText(e.target.value)}
                           placeholder="Ví dụ: Học sinh tính nhẩm nhanh nhưng hay quên điều kiện xác định..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-ink-500 focus:outline-none"
                         />
                       </div>
 
@@ -715,7 +715,7 @@ export default function ClassroomsPage() {
                       type="button"
                       onClick={handleSaveTeacherUpdate}
                       disabled={savingEdit}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-ink-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50 transition"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {savingEdit ? "Đang lưu..." : "Lưu hiệu chỉnh hồ sơ"}
@@ -751,7 +751,7 @@ export default function ClassroomsPage() {
                   max={12}
                   value={newClassGrade}
                   onChange={(e) => setNewClassGrade(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
               </div>
               <div>
@@ -774,7 +774,7 @@ export default function ClassroomsPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700"
               >
                 Tạo lớp
               </button>
@@ -809,7 +809,7 @@ export default function ClassroomsPage() {
                   value={newStudentCode}
                   onChange={(e) => setNewStudentCode(e.target.value)}
                   placeholder="HS5A1-06"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
               </div>
             </div>
@@ -835,7 +835,7 @@ export default function ClassroomsPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700"
               >
                 Thêm học sinh
               </button>
@@ -862,7 +862,7 @@ export default function ClassroomsPage() {
             )}
             <p className="text-sm text-slate-700">
               Tạo mật khẩu tạm mới cho học sinh <strong>{confirmResetStudent.full_name}</strong> (
-              <span className="font-mono">@{confirmResetStudent.username}</span>)? Phiên đăng nhập
+              <span className="tabular-nums">@{confirmResetStudent.username}</span>)? Phiên đăng nhập
               cũ của học sinh sẽ bị đăng xuất ngay.
             </p>
             <div className="flex justify-end gap-2">
@@ -878,7 +878,7 @@ export default function ClassroomsPage() {
                 type="button"
                 disabled={resettingStudent}
                 onClick={handleConfirmResetStudentPassword}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50"
               >
                 {resettingStudent ? "Đang tạo..." : "Đặt lại mật khẩu"}
               </button>

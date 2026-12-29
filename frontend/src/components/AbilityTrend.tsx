@@ -29,7 +29,7 @@ const PAD_TOP = 12;
 const PAD_BOTTOM = 24;
 const PLOT_W = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
-const LINE_COLOR = "#2563eb";
+const LINE_COLOR = "#4B2E9E";
 const GRID_LEVELS = [1, 5, 10] as const;
 
 const shortDateFormat = new Intl.DateTimeFormat("vi-VN", {
@@ -138,7 +138,7 @@ export function AbilityTrend<T extends AbilityTrendPoint>({
                     return (
                       <td
                         key={dim.code}
-                        className="whitespace-nowrap px-3 py-2 text-right font-mono tabular-nums text-slate-900"
+                        className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-900"
                       >
                         {typeof score === "number" && Number.isFinite(score)
                           ? formatScore(score)
@@ -222,7 +222,7 @@ function DimensionTrendCard({
       <article className="flex flex-col justify-between space-y-2 rounded-xl border border-slate-200 bg-white p-4">
         <h3 className="break-words text-sm font-semibold text-slate-900">{dimension.name}</h3>
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
+          <span className="text-2xl font-bold tabular-nums text-slate-900">
             {formatScore(latest.score)}
           </span>
           <span className="text-xs text-slate-500">/10</span>
@@ -238,7 +238,7 @@ function DimensionTrendCard({
   const delta = formatDelta(latest.score - first.score);
   const deltaBadgeClass =
     delta.kind === "up"
-      ? "border-blue-200 bg-blue-50 text-blue-700"
+      ? "border-ink-200 bg-ink-50 text-ink-700"
       : "border-slate-200 bg-slate-100 text-slate-700";
 
   const xEnd = PAD_LEFT + PLOT_W;
@@ -265,7 +265,7 @@ function DimensionTrendCard({
           {dimension.name}
         </h3>
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="font-mono text-2xl font-bold tabular-nums text-slate-900">
+          <span className="text-2xl font-bold tabular-nums text-slate-900">
             {formatScore(latest.score)}
           </span>
           <span className="text-xs text-slate-500">/10</span>
@@ -292,7 +292,7 @@ function DimensionTrendCard({
                 y1={y}
                 x2={xEnd}
                 y2={y}
-                stroke="#e2e8f0"
+                stroke="#DAD7E6"
                 strokeWidth={1}
                 strokeDasharray={level === 5 ? "3 3" : undefined}
               />
@@ -301,8 +301,8 @@ function DimensionTrendCard({
                 y={y + 3}
                 textAnchor="end"
                 fontSize="9"
-                fill="#94a3b8"
-                className="font-mono"
+                fill="#5A5573"
+                className="tabular-nums"
               >
                 {level}
               </text>
@@ -310,10 +310,10 @@ function DimensionTrendCard({
           );
         })}
 
-        <text x={PAD_LEFT} y={CHART_HEIGHT - 5} textAnchor="start" fontSize="9" fill="#94a3b8">
+        <text x={PAD_LEFT} y={CHART_HEIGHT - 5} textAnchor="start" fontSize="9" fill="#5A5573">
           {formatShortDate(minMs)}
         </text>
-        <text x={xEnd} y={CHART_HEIGHT - 5} textAnchor="end" fontSize="9" fill="#94a3b8">
+        <text x={xEnd} y={CHART_HEIGHT - 5} textAnchor="end" fontSize="9" fill="#5A5573">
           Hôm nay
         </text>
 
@@ -355,7 +355,7 @@ function DimensionTrendCard({
             >
               {/* Vùng bắt chuột/chạm tối thiểu 24px kể cả ở lưới 3 cột */}
               <circle cx={pt.x} cy={pt.y} r={16} fill="transparent" />
-              {isActive && <circle cx={pt.x} cy={pt.y} r={7} fill="#dbeafe" />}
+              {isActive && <circle cx={pt.x} cy={pt.y} r={7} fill="#DAD2F5" />}
               <circle
                 cx={pt.x}
                 cy={pt.y}
@@ -383,7 +383,7 @@ function DimensionTrendCard({
                 }`}
               >
                 <span>{formatDateTime(pt.created_at)}</span>
-                <strong className="font-mono text-slate-900">{formatScore(pt.score)}/10</strong>
+                <strong className="text-slate-900">{formatScore(pt.score)}/10</strong>
               </li>
             ))}
           </ul>

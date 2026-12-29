@@ -66,7 +66,7 @@ export default function StudentProgressPage() {
 
       {loading && !data && !error && (
         <p role="status" className="flex items-center gap-2 py-8 text-slate-600">
-          <LoaderCircle className="h-5 w-5 animate-spin text-blue-600" />
+          <LoaderCircle className="h-5 w-5 animate-spin text-ink-600" />
           Đang tải quá trình học tập của em…
         </p>
       )}

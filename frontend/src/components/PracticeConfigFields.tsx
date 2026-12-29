@@ -4,7 +4,7 @@ import { questionFormats } from "@/lib/generator";
 import type { PracticeConfig } from "@/lib/types";
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100";
+  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100";
 
 export function practiceConfigTotal(config: PracticeConfig): number {
   return Object.values(config).reduce((sum, count) => sum + (Number.isFinite(count) ? count : 0), 0);

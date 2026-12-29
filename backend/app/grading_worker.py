@@ -43,6 +43,7 @@ OUTPUT_MESSAGE = "AI chưa trả được kết quả chấm hợp lệ. Hãy b�
 MISSING_FILE_MESSAGE = "Không tìm thấy tệp bài làm. Hãy kiểm tra lại với học sinh."
 MISSING_EXAM_MESSAGE = "Không tìm thấy tệp đề kiểm tra. Hãy kiểm tra lại bài giao."
 MISSING_ANSWER_KEY_MESSAGE = "Không tìm thấy tệp đáp án. Hãy kiểm tra lại bài giao."
+EXAM_READ_MESSAGE = "Máy chưa đọc được đề. Hãy bấm Đọc lại đề."
 STORAGE_MESSAGE = "Không thể đọc tệp bài làm lúc này. Hãy bấm Chấm lại sau ít phút."
 PDF_ERROR_MESSAGE = "Không mở được tệp PDF bài làm. Hãy kiểm tra lại tệp với học sinh."
 INTERRUPTED_MESSAGE = "Việc chấm bị gián đoạn nhiều lần. Hãy bấm Chấm lại."
@@ -122,7 +123,7 @@ def save_parsed_questions(conn: Any, assignment_id: Any, questions: list[dict[st
         cur.execute(
             """
             UPDATE public.assignments
-            SET parsed_questions = %s
+            SET parsed_questions = %s, questions_error = NULL
             WHERE id = %s
               AND (parsed_questions IS NULL OR parsed_questions = '[]'::jsonb)
             RETURNING parsed_questions
@@ -138,6 +139,36 @@ def save_parsed_questions(conn: Any, assignment_id: Any, questions: list[dict[st
         )
         existing = cur.fetchone()
         return existing["parsed_questions"] if existing is not None else questions
+
+
+def next_unread_exam(conn: Any) -> dict[str, Any] | None:
+    """Đề kiểm tra máy chưa đọc. Đọc ngay sau khi giao để giáo viên kịp kiểm tra trước khi học sinh nộp."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id AS assignment_id, created_by, exam_key, answer_key_key
+            FROM public.assignments
+            WHERE kind = 'exam'
+              AND btrim(exam_key) <> ''
+              AND (parsed_questions IS NULL OR parsed_questions = '[]'::jsonb)
+              AND questions_error IS NULL
+            ORDER BY created_at, id
+            LIMIT 1
+            """
+        )
+        return cur.fetchone()
+
+
+def fail_exam_reading(conn: Any, assignment_id: Any, message: str) -> bool:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE public.assignments SET questions_error = %s
+            WHERE id = %s AND (parsed_questions IS NULL OR parsed_questions = '[]'::jsonb)
+            """,
+            (message, assignment_id),
+        )
+        return cur.rowcount == 1
 
 
 def recover(conn: Any) -> int:
@@ -262,24 +293,43 @@ def _failure(exc: Exception) -> tuple[bool, str]:
     return False, UNEXPECTED_MESSAGE
 
 
+async def _read_exam_questions(job: dict[str, Any], exam_parts: list[dict], settings, client: httpx.AsyncClient) -> Any:
+    """Tách câu hỏi từ đề (và đáp án nếu có) rồi lưu dùng chung cho cả lớp."""
+    answer_key_parts = None
+    if (job.get("answer_key_key") or "").strip():
+        answer_key_bytes = await _load_file(job["answer_key_key"].strip(), missing_message=MISSING_ANSWER_KEY_MESSAGE)
+        answer_key_parts = await pdf_parts(
+            answer_key_bytes, "dap-an.pdf", "Đáp án giáo viên", error_message=ANSWER_KEY_PDF_ERROR)
+    questions = await read_exam(client, settings, exam=exam_parts, answer_key=answer_key_parts)
+    return await _save(save_parsed_questions, job["assignment_id"], questions)
+
+
+async def _read_unread_exam(job: dict[str, Any], attempt: int, client: httpx.AsyncClient) -> float:
+    """Đọc trước một đề. Trả số giây nên nghỉ trước việc tiếp theo."""
+    try:
+        with log_step("grading.exam_read", attempt=attempt), track_ai(job["created_by"], "grading"):
+            exam_bytes = await _load_file(job["exam_key"], missing_message=MISSING_EXAM_MESSAGE)
+            exam_parts = await pdf_parts(exam_bytes, "de-kiem-tra.pdf", "Đề kiểm tra", error_message=EXAM_PDF_ERROR)
+            await _read_exam_questions(job, exam_parts, get_settings(), client)
+        return 0.0
+    except Exception as exc:
+        temporary, _ = _failure(exc)
+        if temporary and attempt < MAX_ATTEMPTS:
+            return RETRY_DELAYS[min(attempt, len(RETRY_DELAYS)) - 1]
+        # Hai lỗi này nói rõ tệp nào hỏng; các lỗi khác chỉ cần giáo viên cho đọc lại.
+        message = str(exc) if isinstance(exc, (_MissingFileError, PaperFileError)) else EXAM_READ_MESSAGE
+        await _save(fail_exam_reading, job["assignment_id"], message)
+        return 0.0
+
+
 async def _grade_exam_submission(job: dict[str, Any], settings, client: httpx.AsyncClient) -> dict[str, Any]:
     exam_bytes = await _load_file(job["exam_key"], missing_message=MISSING_EXAM_MESSAGE)
     parsed = job.get("parsed_questions")
-    answer_key_key = (job.get("answer_key_key") or "").strip() if isinstance(job.get("answer_key_key"), str) else ""
-    answer_key_bytes: bytes | None = None
-    if not parsed and answer_key_key:
-        answer_key_bytes = await _load_file(answer_key_key, missing_message=MISSING_ANSWER_KEY_MESSAGE)
     pdf_bytes = await _load_file(job["file_key"], missing_message=MISSING_FILE_MESSAGE)
 
     exam_parts = await pdf_parts(exam_bytes, "de-kiem-tra.pdf", "Đề kiểm tra", error_message=EXAM_PDF_ERROR)
     if not parsed:
-        answer_key_parts = (
-            await pdf_parts(answer_key_bytes, "dap-an.pdf", "Đáp án giáo viên", error_message=ANSWER_KEY_PDF_ERROR)
-            if answer_key_bytes is not None
-            else None
-        )
-        read_questions = await read_exam(client, settings, exam=exam_parts, answer_key=answer_key_parts)
-        parsed = await _save(save_parsed_questions, job["assignment_id"], read_questions)
+        parsed = await _read_exam_questions(job, exam_parts, settings, client)
 
     assignment = {"parsed_questions": parsed, "grade_level": job["grade_level"]}
     return await grade_paper_exam(assignment, pdf_bytes, exam_bytes, settings, client, exam_parts=exam_parts)
@@ -307,6 +357,8 @@ async def _grade(job: dict[str, Any], client: httpx.AsyncClient) -> float:
                 return RETRY_DELAYS[min(attempts, len(RETRY_DELAYS)) - 1]
             await _save(fail, submission_id, attempts, message)
             return 0.0
+        # Giữ tên model để sau này so được độ chính xác giữa các model.
+        result = {**result, "model": settings.assessment_model}
         saved = await _save(finish, submission_id, attempts, result, suggest_score(result))
         event("grading.saved", saved=saved)
         return 0.0
@@ -320,6 +372,7 @@ async def run_worker(stop: asyncio.Event) -> None:
     signal = asyncio.Event()
     _loop, _wake = asyncio.get_running_loop(), signal
     recovered = False
+    exam_attempts: dict[Any, int] = {}
     try:
         async with httpx.AsyncClient(timeout=GEMINI_TIMEOUT) as client:
             while not stop.is_set():
@@ -330,7 +383,16 @@ async def run_worker(stop: asyncio.Event) -> None:
                         recovered = True
                     job = await _claim()
                     if job is None:
-                        await _wait(IDLE_SECONDS, signal, stop)
+                        exam = await _in_database(next_unread_exam)
+                        if exam is None:
+                            exam_attempts.clear()
+                            await _wait(IDLE_SECONDS, signal, stop)
+                            continue
+                        attempt = exam_attempts[exam["assignment_id"]] = exam_attempts.get(exam["assignment_id"], 0) + 1
+                        with bind_log_context(assignment_id=str(exam["assignment_id"])):
+                            delay = await _read_unread_exam(exam, attempt, client)
+                        if delay:
+                            await _wait(delay, signal, stop)  # có bài mới nộp thì chấm trước
                         continue
                     with bind_log_context(submission_id=str(job["id"])):
                         delay = await _grade(job, client)

@@ -1,8 +1,14 @@
 """Đọc bản chụp đề luyện và đề kiểm tra đã tách câu, dùng chung cho học sinh, bộ chấm và giáo viên."""
 
+import re
 from typing import Any, NamedTuple
 
 _EXAM_QUESTION_TYPES = frozenset({"multiple_choice", "fill_blank", "short_answer", "written"})
+_MC_SELECTION_RE = re.compile(
+    r"^\s*(?:(?:câu|đáp\s*án|phương\s*án|chọn)\s+)?"
+    r"(?:\(\s*([A-Da-d])\s*\)\.?|\[\s*([A-Da-d])\s*\]\.?|([A-Da-d])[\.\)\:]?)\s*$",
+    re.IGNORECASE,
+)
 
 
 class PaperQuestion(NamedTuple):
@@ -94,6 +100,50 @@ def exam_questions(parsed: Any) -> list[PaperQuestion]:
             exercise["options"] = options
         questions.append(PaperQuestion(exercise_id, number, question_type, exercise))
     return questions
+
+
+def parse_mc_choice(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    match = _MC_SELECTION_RE.match(raw)
+    if not match:
+        return None
+    letter = next(group for group in match.groups() if group is not None)
+    return letter.upper()
+
+
+def editable_exam_questions(parsed: Any) -> list[dict[str, Any]]:
+    """Câu hỏi đề kiểm tra ở dạng giáo viên sửa được: phần chữ và mô tả hình tách riêng."""
+    raw_by_id = {
+        item["id"].strip(): item
+        for item in (parsed if isinstance(parsed, list) else [])
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    }
+    rows = []
+    for exercise_id, _, question_type, exercise in exam_questions(parsed):
+        raw = raw_by_id.get(exercise_id, {})
+        answer = text_field(exercise, "answer")
+        if question_type == "multiple_choice":
+            answer = parse_mc_choice(answer) or answer  # "B." và "Đáp án B" đều là B
+        rows.append({
+            "id": exercise_id,
+            "label": text_field(exercise, "label"),
+            "question_type": question_type,
+            "text": text_field(raw, "text").strip() or text_field(exercise, "question"),
+            "options": [{"label": label, "text": text} for label, text in option_fields(exercise).items()],
+            "diagram_description": text_field(raw, "diagram_description").strip(),
+            "reference_answer": answer or None,
+        })
+    return rows
+
+
+def exam_questions_state(assignment: dict[str, Any]) -> str | None:
+    """None với đề luyện; còn lại là reading, error, needs_review hoặc reviewed."""
+    if assignment.get("kind") != "exam":
+        return None
+    if not assignment.get("parsed_questions"):
+        return "error" if assignment.get("questions_error") else "reading"
+    return "reviewed" if assignment.get("questions_reviewed_at") else "needs_review"
 
 
 def assignment_questions(kind: str | None, paper: Any, parsed_questions: Any) -> list[PaperQuestion]:

@@ -58,7 +58,7 @@ export function AssignPractice({ reviewId }: { reviewId: string }) {
         </p>
         <p className="mt-1">
           {assigned.due_at ? `Hạn nộp ${formatDateTime(assigned.due_at)}.` : "Bài không đặt hạn nộp."}{" "}
-          <Link href={`/assignments/${assigned.id}`} className="font-medium text-blue-700 underline">Xem bài đã giao</Link>
+          <Link href={`/assignments/${assigned.id}`} className="font-medium text-ink-700 underline">Xem bài đã giao</Link>
         </p>
       </div>
     );
@@ -94,7 +94,7 @@ export function AssignPractice({ reviewId }: { reviewId: string }) {
         </p>
       )}
       <button type="submit" disabled={busy}
-        className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
+        className="rounded-lg bg-ink-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
         {busy ? "Đang giao bài…" : "Giao bài"}
       </button>
     </form>

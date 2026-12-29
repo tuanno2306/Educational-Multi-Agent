@@ -56,7 +56,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={onConfirm}
             className={`min-h-11 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50 ${
-              danger ? "bg-rose-600 hover:bg-rose-700" : "bg-blue-600 hover:bg-blue-700"
+              danger ? "bg-rose-600 hover:bg-rose-700" : "bg-ink-600 hover:bg-ink-700"
             }`}
           >
             {busy ? busyLabel ?? confirmLabel : confirmLabel}

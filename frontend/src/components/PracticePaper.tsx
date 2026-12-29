@@ -54,18 +54,18 @@ export function PracticePaper({ paper, evaluation }: { paper: GeneratorResult; e
               </li>)}
             </ul>}
             {exercise.hints.length > 0 && <details>
-              <summary className="cursor-pointer font-medium text-blue-700">Gợi ý</summary>
+              <summary className="cursor-pointer font-medium text-ink-700">Gợi ý</summary>
               <ol className="ml-5 mt-2 list-decimal space-y-1">
                 {exercise.hints.map((hint, i) => <li key={i}><MathMarkdown content={hint} /></li>)}
               </ol>
             </details>}
             <details>
-              <summary className="cursor-pointer font-medium text-blue-700">Đáp án và lời giải</summary>
+              <summary className="cursor-pointer font-medium text-ink-700">Đáp án và lời giải</summary>
               <div className="mt-2"><strong>Đáp án</strong><MathMarkdown content={exercise.answer} /></div>
               <div className="mt-2"><strong>Lời giải</strong><MathMarkdown content={exercise.solution} /></div>
             </details>
             {checks && <details open={hasIssue || undefined} className="border-t border-slate-200 pt-2">
-              <summary className="cursor-pointer font-medium text-blue-700">Feedback Evaluator</summary>
+              <summary className="cursor-pointer font-medium text-ink-700">Feedback Evaluator</summary>
               <div className="mt-2 space-y-2">
                 {(Object.keys(rubricLabels) as EvaluatorRubric[]).map((rubric) => (
                   <CheckFeedback key={rubric} check={checks[rubric]} label={rubricLabels[rubric]} />

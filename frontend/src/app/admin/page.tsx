@@ -25,7 +25,7 @@ const INDEX_STATUS_LABELS: {
   badgeClass: string;
 }[] = [
   { key: "ready", label: "Sẵn sàng", badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  { key: "indexing", label: "Đang lập chỉ mục", badgeClass: "bg-blue-50 text-blue-700 border-blue-200" },
+  { key: "indexing", label: "Đang lập chỉ mục", badgeClass: "bg-ink-50 text-ink-700 border-ink-200" },
   { key: "pending", label: "Đang chờ", badgeClass: "bg-amber-50 text-amber-700 border-amber-200" },
   { key: "failed", label: "Lỗi", badgeClass: "bg-rose-50 text-rose-700 border-rose-200" },
   { key: "none", label: "Chưa lập chỉ mục", badgeClass: "bg-slate-100 text-slate-600 border-slate-200" },
@@ -172,7 +172,7 @@ export default function AdminHomePage() {
       {/* Khối số liệu tổng quan */}
       {overviewLoading ? (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-10 text-sm text-slate-500 shadow-sm">
-          <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
           Đang tải số liệu tổng quan…
         </div>
       ) : overviewError ? (
@@ -201,12 +201,12 @@ export default function AdminHomePage() {
               className={`group rounded-2xl border p-5 shadow-sm transition ${
                 overview.classrooms_unassigned > 0
                   ? "border-amber-200 bg-amber-50/50 hover:border-amber-300"
-                  : "border-slate-200 bg-white hover:border-blue-300"
+                  : "border-slate-200 bg-white hover:border-ink-300"
               }`}
             >
               <div className="flex items-center justify-between text-xs font-medium text-slate-600">
                 <span>Lớp chưa có giáo viên</span>
-                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600" />
+                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-ink-600" />
               </div>
               <div className="mt-3 flex items-baseline gap-2">
                 <span
@@ -230,12 +230,12 @@ export default function AdminHomePage() {
               className={`group rounded-2xl border p-5 shadow-sm transition ${
                 overview.students_without_account > 0
                   ? "border-amber-200 bg-amber-50/50 hover:border-amber-300"
-                  : "border-slate-200 bg-white hover:border-blue-300"
+                  : "border-slate-200 bg-white hover:border-ink-300"
               }`}
             >
               <div className="flex items-center justify-between text-xs font-medium text-slate-600">
                 <span>Học sinh chưa có tài khoản</span>
-                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600" />
+                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-ink-600" />
               </div>
               <div className="mt-3 flex items-baseline gap-2">
                 <span
@@ -261,14 +261,14 @@ export default function AdminHomePage() {
 
             <Link
               href="/admin/users"
-              className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300"
+              className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-ink-300"
             >
               <div className="flex items-center justify-between text-xs font-medium text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
-                  <Users className="h-4 w-4 text-blue-600" />
+                  <Users className="h-4 w-4 text-ink-600" />
                   Tài khoản hoạt động
                 </span>
-                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600" />
+                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-ink-600" />
               </div>
               <div className="mt-3 text-3xl font-bold tabular-nums text-slate-900">
                 {totalActiveUsers}
@@ -282,14 +282,14 @@ export default function AdminHomePage() {
 
             <Link
               href="/materials"
-              className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-blue-300"
+              className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-ink-300"
             >
               <div className="flex items-center justify-between text-xs font-medium text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-blue-600" />
+                  <BookOpen className="h-4 w-4 text-ink-600" />
                   Tài liệu học liệu & đề
                 </span>
-                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-blue-600" />
+                <ArrowUpRight className="h-4 w-4 text-slate-400 group-hover:text-ink-600" />
               </div>
               <div className="mt-3 text-3xl font-bold tabular-nums text-slate-900">
                 {totalDocuments}
@@ -306,29 +306,29 @@ export default function AdminHomePage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <School className="h-4 w-4 text-blue-600" />
+                  <School className="h-4 w-4 text-ink-600" />
                   Tài khoản hoạt động theo vai trò
                 </h2>
-                <Link href="/admin/users" className="text-xs font-medium text-blue-600 hover:underline">
+                <Link href="/admin/users" className="text-xs font-medium text-ink-600 hover:underline">
                   Quản lý tài khoản
                 </Link>
               </div>
               <dl className="grid grid-cols-3 gap-3">
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
                   <dt className="text-xs text-slate-500">Quản trị viên</dt>
-                  <dd className="mt-1 font-mono text-2xl font-semibold text-slate-900">
+                  <dd className="mt-1 text-2xl font-semibold text-slate-900">
                     {overview.active_users_by_role.admin}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
                   <dt className="text-xs text-slate-500">Giáo viên</dt>
-                  <dd className="mt-1 font-mono text-2xl font-semibold text-slate-900">
+                  <dd className="mt-1 text-2xl font-semibold text-slate-900">
                     {overview.active_users_by_role.teacher}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5">
                   <dt className="text-xs text-slate-500">Học sinh</dt>
-                  <dd className="mt-1 font-mono text-2xl font-semibold text-slate-900">
+                  <dd className="mt-1 text-2xl font-semibold text-slate-900">
                     {overview.active_users_by_role.student}
                   </dd>
                 </div>
@@ -338,10 +338,10 @@ export default function AdminHomePage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <BookOpen className="h-4 w-4 text-blue-600" />
+                  <BookOpen className="h-4 w-4 text-ink-600" />
                   Tài liệu theo trạng thái lập chỉ mục
                 </h2>
-                <Link href="/materials" className="text-xs font-medium text-blue-600 hover:underline">
+                <Link href="/materials" className="text-xs font-medium text-ink-600 hover:underline">
                   Mở Học liệu
                 </Link>
               </div>
@@ -352,7 +352,7 @@ export default function AdminHomePage() {
                     className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${badgeClass}`}
                   >
                     <span>{label}</span>
-                    <span className="font-mono text-sm font-semibold">
+                    <span className="text-sm font-semibold">
                       {overview.documents_by_index_status[key]}
                     </span>
                   </div>
@@ -367,7 +367,7 @@ export default function AdminHomePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Server className="h-5 w-5 text-blue-600" />
+            <Server className="h-5 w-5 text-ink-600" />
             <h2 className="text-base font-semibold text-slate-900">Tình trạng dịch vụ</h2>
             {!healthLoading && !healthError && serviceRows.length > 0 && (
               <span
@@ -397,7 +397,7 @@ export default function AdminHomePage() {
 
         {healthLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang kiểm tra kết nối 4 dịch vụ (tối đa 20 giây)…
           </div>
         ) : healthError ? (
@@ -451,7 +451,7 @@ export default function AdminHomePage() {
                   </span>
                 </div>
                 {svc.meta && (
-                  <p className="mt-1 font-mono text-[11px] text-slate-500">{svc.meta}</p>
+                  <p className="mt-1 text-xs text-slate-500">{svc.meta}</p>
                 )}
                 <p
                   className={`mt-2 text-xs leading-5 ${

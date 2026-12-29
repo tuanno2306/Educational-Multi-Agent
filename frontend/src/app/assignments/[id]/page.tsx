@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, LoaderCircle, RefreshCw } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { ExamQuestions } from "@/components/ExamQuestions";
 import { PracticePaper } from "@/components/PracticePaper";
 import { api, assignmentAnswerKeyFileUrl, assignmentExamFileUrl } from "@/lib/api";
 import { formatDateTime, formatScore, hasWork, isBeingGraded, submissionStatusMeta } from "@/lib/assignments";
@@ -64,7 +65,8 @@ export default function AssignmentDetailPage() {
   }, [classroomId, hasPendingProposals]);
 
   // Bài đang chấm: tự cập nhật. Lỗi mạng tạm thời thì bỏ qua, lần sau thử lại.
-  usePolling(assignment?.submissions.some(({ status }) => isBeingGraded(status)) ?? false, async (signal) => {
+  const waiting = assignment?.questions_state === "reading" || (assignment?.submissions.some(({ status }) => isBeingGraded(status)) ?? false);
+  usePolling(waiting, async (signal) => {
     const result = await api.getAssignment(id, signal);
     if (!signal.aborted) setAssignment(result);
   });
@@ -97,6 +99,7 @@ export default function AssignmentDetailPage() {
   }
 
   const gradedCount = assignment?.submissions.filter(({ status }) => status === "graded").length ?? 0;
+  const questionsReady = assignment?.kind !== "exam" || assignment.questions_state === "reviewed";
   const canRevoke = assignment?.submissions.every(({ status }) => status === "assigned" || status === "in_progress") ?? false;
 
   return (
@@ -113,7 +116,7 @@ export default function AssignmentDetailPage() {
       )}
       {loading && !assignment && (
         <p role="status" className="flex items-center gap-2 py-8 text-sm text-slate-500">
-          <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />Đang tải bài giao…
+          <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />Đang tải bài giao…
         </p>
       )}
 
@@ -122,10 +125,10 @@ export default function AssignmentDetailPage() {
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900">{assignment.title}</h1>
+                <h1 className="break-words text-2xl font-semibold text-slate-900">{assignment.title}</h1>
                 <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${
                   assignment.kind === "exam"
-                    ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                    ? "border-sky-200 bg-sky-50 text-sky-700"
                     : "border-slate-200 bg-slate-50 text-slate-700"
                 }`}>
                   {assignment.kind === "exam" ? "Đề kiểm tra" : "Đề luyện"}
@@ -147,7 +150,7 @@ export default function AssignmentDetailPage() {
                       href={assignmentExamFileUrl(assignment.id)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 text-sm font-medium text-blue-800 hover:bg-blue-100"
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-ink-200 bg-ink-50 px-3.5 text-sm font-medium text-ink-800 hover:bg-ink-100"
                     >
                       <ExternalLink aria-hidden className="h-4 w-4 shrink-0" />
                       Xem đề
@@ -172,9 +175,9 @@ export default function AssignmentDetailPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                 <RefreshCw className="h-4 w-4" />Làm mới
               </button>
-              {gradedCount > 0 && (
+              {gradedCount > 0 && questionsReady && (
                 <button type="button" onClick={() => { setPublishError(""); setConfirming("publish"); }}
-                  className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                  className="rounded-lg bg-ink-600 px-3 py-2 text-sm font-semibold text-white hover:bg-ink-700">
                   Công bố tất cả bài đã chấm
                 </button>
               )}
@@ -198,13 +201,17 @@ export default function AssignmentDetailPage() {
                   <ul className="ml-5 list-disc space-y-1">
                     {published.skipped.map((item) => (
                       <li key={item.submission_id}>
-                        <Link href={`/assignments/submissions/${item.submission_id}`} className="font-medium text-blue-700 hover:underline">{item.full_name}</Link>: {item.reason}
+                        <Link href={`/assignments/submissions/${item.submission_id}`} className="font-medium text-ink-700 hover:underline">{item.full_name}</Link>: {item.reason}
                       </li>
                     ))}
                   </ul>
                 </>
               )}
             </div>
+          )}
+
+          {assignment.kind === "exam" && (
+            <ExamQuestions key={`${assignment.questions_state}:${assignment.questions_reviewed_at}`} assignment={assignment} onChange={setAssignment} />
           )}
 
           <section aria-labelledby="submissions-heading" className="space-y-3">
@@ -229,7 +236,7 @@ export default function AssignmentDetailPage() {
                         <td className="px-4 py-3 font-medium text-slate-900">
                           <div className="flex flex-wrap items-center gap-2">
                             {hasWork(submission.status)
-                              ? <Link href={`/assignments/submissions/${submission.id}`} className="text-blue-700 hover:underline">{submission.full_name}</Link>
+                              ? <Link href={`/assignments/submissions/${submission.id}`} className="text-ink-700 hover:underline">{submission.full_name}</Link>
                               : <span>{submission.full_name}</span>}
                             {pendingCount > 0 && (
                               profileId ? (
@@ -254,7 +261,7 @@ export default function AssignmentDetailPage() {
                           {submission.submitted_at ? formatDateTime(submission.submitted_at) : "—"}
                           {submission.is_late && <span className="ml-2 text-xs font-medium text-rose-700">Nộp muộn</span>}
                         </td>
-                        <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
+                        <td className="px-4 py-3 text-right tabular-nums text-slate-900">
                           {submission.score === null ? "—" : formatScore(submission.score)}
                         </td>
                       </tr>

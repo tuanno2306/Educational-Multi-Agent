@@ -395,6 +395,7 @@ export interface AssignmentListItem {
   created_at: string;
   has_exam_file: boolean;
   has_answer_key: boolean;
+  questions_state: ExamQuestionsState | null;
   total_submissions: number;
   status_counts: Record<SubmissionStatus, number>;
   student_name: string | null;
@@ -413,6 +414,20 @@ export interface AssignmentSubmission {
   pending_proposals?: number;
 }
 
+/** Máy đọc câu hỏi từ tệp đề, rồi giáo viên xác nhận. Null với đề luyện. */
+export type ExamQuestionsState = "reading" | "error" | "needs_review" | "reviewed";
+
+export interface ExamQuestion {
+  /** Null: câu giáo viên mới thêm. */
+  id: string | null;
+  label: string;
+  question_type: QuestionType;
+  text: string;
+  options: { label: OptionLabel; text: string }[];
+  diagram_description: string;
+  reference_answer: string | null;
+}
+
 export interface AssignmentDetail {
   id: string;
   classroom_id: string;
@@ -427,6 +442,10 @@ export interface AssignmentDetail {
   paper: Omit<GeneratorResult, "warnings"> | null;
   has_exam_file: boolean;
   has_answer_key: boolean;
+  questions_state: ExamQuestionsState | null;
+  questions_error: string | null;
+  questions_reviewed_at: string | null;
+  exam_questions: ExamQuestion[];
   created_at: string;
   submissions: AssignmentSubmission[];
 }
@@ -451,6 +470,8 @@ export interface QuestionGrade {
   errors: AssessmentData["questions"][number]["errors"];
   feedback: string;
   graded_by: GradedBy;
+  /** Kết quả gốc của máy, có từ lần đầu giáo viên sửa câu này. */
+  machine?: { correctness: Correctness; graded_by: GradedBy };
   read_answer?: string;
 }
 
@@ -483,6 +504,7 @@ export interface SubmissionDetail {
   mode: "online" | "paper" | null;
   has_file: boolean;
   has_answer_key: boolean;
+  questions_state: ExamQuestionsState | null;
   submitted_at: string | null;
   is_late: boolean;
   graded_at: string | null;
@@ -547,8 +569,16 @@ export interface StudentSubmission {
   is_late: boolean;
   answers: StudentAnswers;
   questions: StudentQuestion[];
+  /** Đúng/sai các câu trắc nghiệm, có ngay sau khi nộp online và chỉ tới khi thầy cô công bố. */
+  preliminary?: StudentPreliminaryResult;
   /** Chỉ có sau khi thầy cô công bố. */
   result?: StudentResult;
+}
+
+export interface StudentPreliminaryResult {
+  correct: number;
+  total: number;
+  questions: { exercise_id: string; correctness: Correctness }[];
 }
 
 export interface PaperSubmissionResult {
@@ -660,6 +690,8 @@ export interface ClassroomOverview {
   waiting_review: number;
   failed: number;
   pending_proposals: number;
+  /** Đề luyện mới nhất của mỗi em, chưa được duyệt. */
+  draft_reviews: { id: string; full_name: string; created_at: string }[];
   score_by_assignment: {
     assignment_id: string;
     title: string;

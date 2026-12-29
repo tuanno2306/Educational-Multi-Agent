@@ -34,7 +34,7 @@ const ROLE_OPTIONS: { value: Role | ""; label: string }[] = [
 
 const ROLE_BADGE: Record<Role, string> = {
   admin: "border-purple-200 bg-purple-50 text-purple-700",
-  teacher: "border-blue-200 bg-blue-50 text-blue-700",
+  teacher: "border-ink-200 bg-ink-50 text-ink-700",
   student: "border-slate-200 bg-slate-100 text-slate-700",
 };
 
@@ -259,7 +259,7 @@ export default function AdminUsersPage() {
     <div className="mx-auto max-w-6xl space-y-6 px-5 py-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold text-slate-900">
             Quản lý tài khoản
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -270,7 +270,7 @@ export default function AdminUsersPage() {
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-ink-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-ink-700 transition"
         >
           <Plus className="h-4 w-4" />
           Tạo tài khoản GV / Admin
@@ -315,7 +315,7 @@ export default function AdminUsersPage() {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Tìm theo tên đăng nhập hoặc họ tên..."
-            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-800 focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100"
           />
         </div>
 
@@ -326,7 +326,7 @@ export default function AdminUsersPage() {
             setRoleFilter(e.target.value as Role | "");
             setPage(0);
           }}
-          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+          className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-ink-500 focus:outline-none"
         >
           {ROLE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -355,7 +355,7 @@ export default function AdminUsersPage() {
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
                     <span className="inline-flex items-center gap-2">
-                      <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+                      <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
                       Đang tải danh sách tài khoản…
                     </span>
                   </td>
@@ -375,12 +375,12 @@ export default function AdminUsersPage() {
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-900">{row.full_name}</span>
                           {isSelf && (
-                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                            <span className="rounded bg-ink-50 px-1.5 py-0.5 text-xs font-semibold text-ink-700">
                               Bạn
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-xs text-slate-500">@{row.username}</div>
+                        <div className="text-xs text-slate-500">@{row.username}</div>
                       </td>
 
                       <td className="px-4 py-3">
@@ -402,7 +402,7 @@ export default function AdminUsersPage() {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${
                               row.is_active
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                                 : "border-rose-200 bg-rose-50 text-rose-700"
@@ -411,7 +411,7 @@ export default function AdminUsersPage() {
                             {row.is_active ? "Hoạt động" : "Đã khóa"}
                           </span>
                           {row.must_change_password && (
-                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
                               Chưa đổi MK
                             </span>
                           )}
@@ -510,7 +510,7 @@ export default function AdminUsersPage() {
               <ChevronLeft className="h-3.5 w-3.5" />
               Trước
             </button>
-            <span className="font-mono text-slate-500">
+            <span className="text-slate-500">
               Trang {page + 1} / {totalPages}
             </span>
             <button
@@ -557,9 +557,9 @@ export default function AdminUsersPage() {
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
                 placeholder="vd: gv.nguyenvana"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 3–64 ký tự, chỉ gồm chữ thường, số và ký tự . _ - (bắt đầu bằng chữ hoặc số).
               </p>
             </div>
@@ -578,7 +578,7 @@ export default function AdminUsersPage() {
                 value={newFullName}
                 onChange={(e) => setNewFullName(e.target.value)}
                 placeholder="Nguyễn Văn A"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               />
             </div>
 
@@ -593,12 +593,12 @@ export default function AdminUsersPage() {
                 id="create-role"
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as "teacher" | "admin")}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               >
                 <option value="teacher">Giáo viên</option>
                 <option value="admin">Quản trị viên</option>
               </select>
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-xs text-slate-500">
                 Mật khẩu tạm sẽ được hệ thống tự sinh và hiển thị một lần sau khi tạo.
               </p>
             </div>
@@ -615,7 +615,7 @@ export default function AdminUsersPage() {
               <button
                 type="submit"
                 disabled={createBusy}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50"
               >
                 {createBusy ? "Đang tạo..." : "Tạo tài khoản"}
               </button>
@@ -654,7 +654,7 @@ export default function AdminUsersPage() {
                 autoFocus
                 value={editFullName}
                 onChange={(e) => setEditFullName(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               />
             </div>
 
@@ -670,7 +670,7 @@ export default function AdminUsersPage() {
               <button
                 type="submit"
                 disabled={editBusy}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50"
               >
                 {editBusy ? "Đang lưu..." : "Lưu thay đổi"}
               </button>
@@ -701,13 +701,13 @@ export default function AdminUsersPage() {
               {togglingUser.is_active ? (
                 <>
                   Khóa tài khoản <strong>{togglingUser.full_name}</strong> (
-                  <span className="font-mono">@{togglingUser.username}</span>)? Mọi phiên đăng nhập
+                  <span className="tabular-nums">@{togglingUser.username}</span>)? Mọi phiên đăng nhập
                   đang mở của tài khoản này sẽ bị đăng xuất ngay lập tức.
                 </>
               ) : (
                 <>
                   Mở khóa lại tài khoản <strong>{togglingUser.full_name}</strong> (
-                  <span className="font-mono">@{togglingUser.username}</span>) để người dùng có thể
+                  <span className="tabular-nums">@{togglingUser.username}</span>) để người dùng có thể
                   đăng nhập?
                 </>
               )}
@@ -760,7 +760,7 @@ export default function AdminUsersPage() {
             )}
             <p className="text-sm text-slate-700">
               Sinh mật khẩu tạm mới cho <strong>{resettingUser.full_name}</strong> (
-              <span className="font-mono">@{resettingUser.username}</span>)? Mật khẩu cũ và các
+              <span className="tabular-nums">@{resettingUser.username}</span>)? Mật khẩu cũ và các
               phiên đang đăng nhập sẽ mất hiệu lực ngay; người dùng phải đổi mật khẩu ở lần đăng
               nhập tới.
             </p>
@@ -777,7 +777,7 @@ export default function AdminUsersPage() {
                 type="button"
                 disabled={resetBusy}
                 onClick={handleConfirmResetPassword}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50"
               >
                 {resetBusy ? "Đang tạo..." : "Đặt lại mật khẩu"}
               </button>

@@ -52,6 +52,9 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
         <span className="text-xs text-slate-500">{questionFormats.find(({ key }) => key === question.question_type)?.title}</span>
         {current && result && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
+            {result.machine && result.machine.correctness !== current.correctness && (
+              <span className="text-xs text-slate-500">Máy chấm: {correctnessMeta[result.machine.correctness].label}</span>
+            )}
             <span className="text-xs text-slate-500">Chấm bởi: {edit ? gradedByLabels.teacher : gradedByLabels[result.graded_by]}</span>
             <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${correctnessMeta[current.correctness].badgeClass}`}>{correctnessMeta[current.correctness].label}</span>
           </span>
@@ -64,7 +67,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
           {optionLabels.filter((label) => question.options?.[label] !== undefined).map((label) => (
             <li key={label} className="flex flex-wrap items-baseline gap-x-2 rounded-md border border-slate-200 px-3 py-2">
               <strong>{label}.</strong><MathMarkdown content={question.options![label]!} className="min-w-0" />
-              {question.student_answer === label && <span className="ml-auto text-xs font-medium text-blue-700">Học sinh chọn</span>}
+              {question.student_answer === label && <span className="ml-auto text-xs font-medium text-ink-700">Học sinh chọn</span>}
             </li>
           ))}
         </ul>
@@ -90,7 +93,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
       </div>
       {question.solution.trim() && (
         <details>
-          <summary className="cursor-pointer font-medium text-blue-700">Lời giải</summary>
+          <summary className="cursor-pointer font-medium text-ink-700">Lời giải</summary>
           <MathMarkdown content={question.solution} className="mt-2 overflow-x-auto" />
         </details>
       )}
@@ -114,7 +117,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
             <legend className="sr-only">Kết quả {title}</legend>
             <div className="flex flex-wrap gap-2">
               {choices.map((choice) => (
-                <label key={choice} className={`cursor-pointer rounded-lg border px-3 py-1.5 font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${
+                <label key={choice} className={`cursor-pointer rounded-lg border px-3 py-1.5 font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink-500 ${
                   current.correctness === choice ? correctnessMeta[choice].badgeClass : "border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}>
                   <input type="radio" name={`mark-${id}`} className="sr-only" checked={current.correctness === choice} onChange={() => change({ correctness: choice })} />
@@ -126,7 +129,7 @@ export const GradedQuestion = memo(function GradedQuestion({ question, edit, edi
           <label className="block">
             <span className="text-xs font-semibold text-slate-500">Nhận xét cho học sinh</span>
             <textarea rows={2} maxLength={2000} value={current.feedback} onChange={(event) => change({ feedback: event.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100" />
           </label>
         </div>
       )}

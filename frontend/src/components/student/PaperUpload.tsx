@@ -340,9 +340,9 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
 
   return (
     <section aria-label="Nộp bài giấy" className="space-y-4">
-      <div className="space-y-2 rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-sm text-slate-700">
+      <div className="space-y-2 rounded-2xl border border-ink-100 bg-ink-50/70 p-4 text-sm text-slate-700">
         <p className="flex items-center gap-2 font-semibold text-slate-900">
-          <Lightbulb aria-hidden className="h-4 w-4 shrink-0 text-blue-600" />
+          <Lightbulb aria-hidden className="h-4 w-4 shrink-0 text-ink-600" />
           Mẹo chụp bài rõ nét
         </p>
         <ul className="ml-5 list-disc space-y-1">
@@ -374,7 +374,7 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
           type="button"
           disabled={uploading || items.length >= MAX_FILES}
           onClick={() => cameraInputRef.current?.click()}
-          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 text-base font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
+          className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-ink-300 bg-ink-50 px-3 text-base font-semibold text-ink-800 hover:bg-ink-100 disabled:opacity-50"
         >
           <Camera aria-hidden className="h-5 w-5 shrink-0" />
           <span>Chụp ảnh</span>
@@ -392,7 +392,7 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
 
       {preparing && (
         <p role="status" className="flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700">
-          <LoaderCircle aria-hidden className="h-5 w-5 shrink-0 animate-spin text-blue-600" />
+          <LoaderCircle aria-hidden className="h-5 w-5 shrink-0 animate-spin text-ink-600" />
           Đang chuẩn bị ảnh…
         </p>
       )}
@@ -504,8 +504,8 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
       </div>
 
       {uploading && (
-        <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3">
-          <div className="flex items-center justify-between text-sm font-medium text-blue-900">
+        <div className="space-y-1.5 rounded-xl border border-ink-200 bg-ink-50 px-4 py-3">
+          <div className="flex items-center justify-between text-sm font-medium text-ink-900">
             <span>{progress < 100 ? "Đang gửi bài…" : "Đang hoàn tất bài nộp…"}</span>
             <span>{progress}%</span>
           </div>
@@ -515,10 +515,10 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
             aria-valuenow={progress}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="h-2.5 w-full overflow-hidden rounded-full bg-blue-200"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-ink-200"
           >
             <div
-              className="h-full rounded-full bg-blue-600 transition-[width] duration-150"
+              className="h-full rounded-full bg-ink-600 transition-[width] duration-150"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -529,7 +529,7 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
         type="button"
         disabled={!canSubmit}
         onClick={openConfirm}
-        className="min-h-14 w-full rounded-2xl bg-blue-600 px-6 text-lg font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+        className="min-h-14 w-full rounded-2xl bg-ink-600 px-6 text-lg font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
       >
         {uploading ? `Đang gửi… ${progress}%` : preparing ? "Đang chuẩn bị ảnh…" : "Nộp bài"}
       </button>
@@ -569,7 +569,7 @@ export function PaperUpload({ submissionId, onlineAnsweredCount, onClosed, onSub
                 className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
               >
                 <div
-                  className="h-full rounded-full bg-blue-600 transition-[width] duration-150"
+                  className="h-full rounded-full bg-ink-600 transition-[width] duration-150"
                   style={{ width: `${progress}%` }}
                 />
               </div>

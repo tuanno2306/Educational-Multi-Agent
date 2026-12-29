@@ -2,12 +2,12 @@
 
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Eye, EyeOff, GraduationCap, LoaderCircle } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { resolveAfterLogin } from "@/lib/navigation";
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-ink-500 focus:ring-2 focus:ring-ink-100";
 
 function LoginForm() {
   const { login } = useAuth();
@@ -40,17 +40,10 @@ function LoginForm() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
-      <div className="w-full max-w-md space-y-6 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <GraduationCap className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-slate-900">
-              Đăng nhập EduAgent Studio
-            </h1>
-            <p className="text-xs text-slate-500">Toán phổ thông GDPT 2018 • Lớp 1–12</p>
-          </div>
+      <div className="w-full max-w-md space-y-6 rounded-xl border border-slate-200 bg-white p-7">
+        <div className="space-y-1">
+          <p className="text-xl font-semibold text-ink-600">EduAgent</p>
+          <h1 className="text-2xl font-semibold text-slate-900">Đăng nhập</h1>
         </div>
 
         {error && (
@@ -113,7 +106,7 @@ function LoginForm() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg min-h-12 bg-ink-600 px-4 py-2.5 text-base font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
           >
             {submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}
             {submitting ? "Đang đăng nhập..." : "Đăng nhập"}
@@ -130,7 +123,7 @@ export default function LoginPage() {
       fallback={
         <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
           <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600 shadow-sm">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             <span>Đang tải...</span>
           </div>
         </div>

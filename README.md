@@ -19,7 +19,7 @@ Hướng dẫn cho từng vai trò: [docs/HUONG_DAN.md](docs/HUONG_DAN.md). Danh
 │       ├── app/
 │       │   ├── page.tsx                 # Lớp học và hồ sơ học sinh
 │       │   ├── classrooms/, students/   # Tổng quan lớp, hồ sơ từng em
-│       │   ├── assessment/              # Đánh giá bài làm tải lên
+│       │   ├── assessment/              # Gia sư AI: chấm bài giấy tải lên
 │       │   ├── assignments/             # Giao bài, xác nhận điểm, công bố
 │       │   ├── student/                 # Khu vực của học sinh
 │       │   ├── admin/                   # Khu vực quản trị
@@ -36,6 +36,7 @@ Hướng dẫn cho từng vai trò: [docs/HUONG_DAN.md](docs/HUONG_DAN.md). Danh
 │   │   ├── ability_jobs.py              # Đề xuất năng lực sau khi công bố
 │   │   └── migrate.py, create_admin.py  # Lệnh cài đặt
 │   ├── schema/, migrations/             # Schema gốc và các thay đổi
+│   ├── evals/                           # Bài mẫu có kết quả chuẩn để đo độ chính xác khi chấm
 │   └── tests/
 ├── docker/                              # Nginx, khởi động và health check
 ├── scripts/                             # Chạy cục bộ, sao lưu
@@ -112,16 +113,19 @@ Container chỉ mở cổng ở `127.0.0.1`. Đặt một proxy HTTPS (Caddy, Ng
 
 - Đặt `COOKIE_SECURE=true` trong `.env` để cookie đăng nhập chỉ đi qua HTTPS.
 - Để proxy ghi địa chỉ người dùng vào cuối `X-Forwarded-For` (Caddy và Cloudflare làm sẵn; Nginx dùng `$proxy_add_x_forwarded_for`). Giới hạn đăng nhập sai dựa vào địa chỉ này.
-- Cho phép tải lên ít nhất 110 MB; nếu chấm nhiều em một lượt ở **Đánh giá bài làm** thì cần nhiều hơn. Giới hạn của ứng dụng nằm trong [docker/nginx.conf](docker/nginx.conf).
+- Cho phép tải lên ít nhất 110 MB; nếu chấm nhiều em một lượt ở **Gia sư AI** thì cần nhiều hơn. Giới hạn của ứng dụng nằm trong [docker/nginx.conf](docker/nginx.conf).
 - Chỉ chạy một container. Hàng chờ đề xuất năng lực và giới hạn đăng nhập nằm trong bộ nhớ của tiến trình.
 
 ### Sao lưu
 
 ```bash
-./scripts/backup_db.sh                # ghi vào backups/, giữ 14 bản gần nhất
+./scripts/backup_all.sh               # database và tệp PDF, ghi vào backups/
+./scripts/install_backup_timer.sh     # hẹn giờ chạy hằng ngày lúc 2 giờ sáng; --remove để tắt
 ```
 
-Script dùng `SUPABASE_DB_URL` trong `.env`; đặt biến môi trường `BACKUP_DATABASE_URL` hoặc `BACKUP_KEEP` để đổi. Chạy hằng ngày lúc 2 giờ sáng bằng cron: `0 2 * * * /đường/dẫn/scripts/backup_db.sh >> /đường/dẫn/backups/backup.log 2>&1`
+- `backup_db.sh` giữ 14 bản database gần nhất. Script dùng `SUPABASE_DB_URL` trong `.env`; đặt biến môi trường `BACKUP_DATABASE_URL` hoặc `BACKUP_KEEP` để đổi.
+- `backup_storage.py` chép tệp từ Supabase Storage vào `backups/storage/`, lần sau chỉ tải tệp mới hoặc đã đổi. Tệp đã xóa khỏi Storage được giữ thêm 30 ngày (`BACKUP_STORAGE_KEEP_DAYS`).
+- Lịch chạy dùng systemd của người dùng, máy tắt lúc 2 giờ thì chạy bù ở lần đăng nhập sau. Trên máy chủ không ai đăng nhập, chạy thêm `sudo loginctl enable-linger $USER`. Xem kết quả: `journalctl --user -u eduagent-backup`.
 
 Khôi phục vào một database trống. Supabase gắn thêm thuộc tính cột `pg_attver` mà Postgres thường không hiểu, nên lệnh `sed` bỏ thuộc tính này; dữ liệu không bị ảnh hưởng:
 
@@ -131,7 +135,7 @@ docker run --rm -i postgres:17 pg_restore --clean --if-exists --no-owner -f - < 
   | docker run --rm -i --network host postgres:17 psql "$URL_DATABASE_TRONG" -v ON_ERROR_STOP=1
 ```
 
-Bản sao lưu có thông tin học sinh, hãy cất nơi an toàn và chép thêm một bản ra máy khác. Tệp PDF nằm ở Supabase Storage, không có trong bản sao lưu này.
+Bản sao lưu có thông tin học sinh, hãy cất nơi an toàn và chép thêm một bản ra máy khác. Khôi phục tệp PDF bằng cách tải lại nội dung `backups/storage/` lên bucket, giữ nguyên đường dẫn.
 
 ## Phát triển cục bộ
 
@@ -159,6 +163,15 @@ cd backend && ../.venv/bin/python -m unittest discover tests
 cd frontend && npx tsc --noEmit && npm run build
 ```
 
+Đo độ chính xác khi chấm, nên chạy mỗi khi đổi prompt hoặc model:
+
+```bash
+cd backend
+../.venv/bin/python -m app.grading_accuracy samples     # bộ bài mẫu trong evals/grading_cases.json, có gọi Gemini
+ASSESSMENT_MODEL=tên-model ../.venv/bin/python -m app.grading_accuracy samples   # thử model khác
+../.venv/bin/python -m app.grading_accuracy published   # so máy với kết quả giáo viên đã công bố, chỉ đọc database
+```
+
 Thêm API mới thì phải khai báo quyền của nó trong `backend/tests/test_permission_matrix.py`, nếu không test sẽ báo lỗi.
 
 ## AI và xử lý tài liệu
@@ -179,11 +192,11 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 - **Supabase:** Lệnh `app.migrate` tạo bảng và dữ liệu cây năng lực. Tạo bucket riêng tư để lưu PDF.
 - **Qdrant:** Điền URL và API key có quyền đọc, ghi vào `.env`. Học liệu và kho đề tham khảo được lập chỉ mục riêng. Xem tên collection và các biến kết nối trong [.env.example](.env.example).
 
-## Đánh giá bài làm và sinh đề luyện
+## Gia sư AI: chấm bài giấy và sinh đề luyện
 
-1. Mở **Lớp học & Hồ sơ HS** để chọn hoặc tạo lớp và hồ sơ học sinh.
+1. Mở **Lớp học** để chọn hoặc tạo lớp và hồ sơ học sinh.
 2. Nếu muốn dùng tài liệu tham khảo, tải sách hoặc tài liệu PDF lên **Học liệu**. Tải đề mẫu lên **Kho đề tham khảo** để dùng khi sinh bài luyện. Chờ tài liệu lập chỉ mục xong.
-3. Mở **Đánh giá bài làm**, chọn học sinh và tải đề chung hoặc đề riêng cùng bài làm tương ứng. Mỗi tệp PDF tối đa 50 MB. Với tệp dài, chọn tối đa 20 trang cần đọc.
+3. Mở **Gia sư AI**, chọn học sinh và tải đề chung hoặc đề riêng cùng bài làm tương ứng. Mỗi tệp PDF tối đa 50 MB. Hệ thống đọc cả tệp; tệp dài hơn 20 trang thì chọn trang cần đọc.
 4. Chọn học liệu nếu cần và đặt số câu luyện cho từng học sinh. Có bốn dạng bài gồm trắc nghiệm, điền khuyết, trả lời ngắn và tự luận. Mặc định mỗi đề luyện có 5 câu trắc nghiệm và 3 câu tự luận. Đặt tất cả về 0 nếu chỉ muốn đánh giá.
 5. Chạy đánh giá. Đối chiếu đề và bài làm mà hệ thống đã đọc với PDF gốc, rồi xem nhận xét, lỗi và đề xuất theo từng câu. Kết quả do AI tạo cần được giáo viên kiểm tra, nhất là với chữ viết tay và công thức.
 6. Chọn **Sinh đề luyện** ở kết quả của học sinh để tạo bài tập theo kế hoạch đã lập.
@@ -192,6 +205,6 @@ xử lý từng nhóm 5 trang. UI cập nhật khoảng trang hiện tại (ví 
 
 - **Database:** tài khoản, lớp, bài giao, bài nộp, kết quả chấm, phiên duyệt đề, lịch sử năng lực, lượt dùng AI. Xem lại kết quả cũ ở trang hồ sơ của từng học sinh.
 - **Storage:** PDF học liệu, đề kiểm tra, đáp án và bài làm giấy.
-- **`output/assessment/<run_id>/`:** bản ghi chi tiết của từng lượt **Đánh giá bài làm**, dùng để gỡ lỗi và làm học liệu khi sinh đề. Bật **Debug** trước khi chạy nếu cần xem dữ liệu gửi vào model.
+- **`output/assessment/<run_id>/`:** bản ghi chi tiết của từng lượt chấm ở **Gia sư AI**, dùng để gỡ lỗi và làm học liệu khi sinh đề. Bật **Debug** trước khi chạy nếu cần xem dữ liệu gửi vào model.
 
 Các nơi này đều chứa bài làm và thông tin học sinh.

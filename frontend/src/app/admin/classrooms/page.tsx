@@ -295,7 +295,7 @@ function AdminClassroomsContent() {
     <div className="mx-auto max-w-6xl space-y-6 px-5 py-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-semibold text-slate-900">
             Lớp học & phân công giáo viên
           </h1>
           <p className="mt-1 text-sm text-slate-500">
@@ -316,7 +316,7 @@ function AdminClassroomsContent() {
           <button
             type="button"
             onClick={openCreateDialog}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-ink-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-ink-700 transition"
           >
             <Plus className="h-4 w-4" />
             Tạo lớp mới
@@ -360,7 +360,7 @@ function AdminClassroomsContent() {
               type="checkbox"
               checked={onlyUnassigned}
               onChange={(e) => setOnlyUnassigned(e.target.checked)}
-              className="accent-blue-600"
+              className="accent-ink-600"
             />
             <span>Chưa có giáo viên</span>
             <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
@@ -373,7 +373,7 @@ function AdminClassroomsContent() {
               type="checkbox"
               checked={onlyMissingAccounts}
               onChange={(e) => setOnlyMissingAccounts(e.target.checked)}
-              className="accent-blue-600"
+              className="accent-ink-600"
             />
             <span>Thiếu tài khoản học sinh</span>
             <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
@@ -406,7 +406,7 @@ function AdminClassroomsContent() {
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
                     <span className="inline-flex items-center gap-2">
-                      <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+                      <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
                       Đang tải danh sách lớp học…
                     </span>
                   </td>
@@ -446,7 +446,7 @@ function AdminClassroomsContent() {
                       <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
                         {cls.academic_year || "—"}
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-700 tabular-nums">
+                      <td className="px-4 py-3 text-slate-700 tabular-nums">
                         {cls.student_count}
                       </td>
                       <td className="px-4 py-3">
@@ -466,7 +466,7 @@ function AdminClassroomsContent() {
                                 type="button"
                                 disabled={issuingClassId !== null}
                                 onClick={() => handleIssueStudentAccounts(cls)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 transition whitespace-nowrap"
+                                className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-ink-50 px-2.5 py-1 text-xs font-medium text-ink-700 hover:bg-ink-100 disabled:opacity-50 transition whitespace-nowrap"
                               >
                                 {isIssuingThis ? (
                                   <>
@@ -496,7 +496,7 @@ function AdminClassroomsContent() {
                             disabled={isSaving}
                             value={currentValue}
                             onChange={(e) => handleAssignChange(cls, e.target.value)}
-                            className={`w-full max-w-xs rounded-lg border bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none disabled:opacity-60 ${
+                            className={`w-full max-w-xs rounded-lg border bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-ink-500 focus:outline-none disabled:opacity-60 ${
                               !currentValue
                                 ? "border-amber-300 bg-amber-50/40"
                                 : "border-slate-200"
@@ -517,7 +517,7 @@ function AdminClassroomsContent() {
 
                           {isSaving && (
                             <span className="inline-flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                              <LoaderCircle className="h-3.5 w-3.5 animate-spin text-ink-600" />
                               Đang lưu
                             </span>
                           )}
@@ -674,7 +674,7 @@ function CreateClassroomDialog({
               value={name}
               onChange={(e) => onNameChange(e.target.value)}
               placeholder="Ví dụ: Lớp 5A1 - Toán Tiểu học"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
             />
           </div>
 
@@ -691,7 +691,7 @@ function CreateClassroomDialog({
                 required
                 value={grade}
                 onChange={(e) => onGradeChange(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               />
             </div>
             <div>
@@ -703,7 +703,7 @@ function CreateClassroomDialog({
                 type="text"
                 value={year}
                 onChange={(e) => onYearChange(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-ink-500 focus:outline-none"
               />
             </div>
           </div>
@@ -720,7 +720,7 @@ function CreateClassroomDialog({
             <button
               type="submit"
               disabled={busy}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              className="rounded-lg bg-ink-600 px-4 py-2 text-xs font-medium text-white hover:bg-ink-700 disabled:opacity-50"
             >
               {busy ? "Đang tạo..." : "Tạo lớp"}
             </button>

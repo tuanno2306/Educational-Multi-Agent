@@ -16,7 +16,7 @@ export function AssessmentResult({ data, nameOf = String }: { data: AssessmentDa
     </div>)}
     <h4 className="font-semibold">Đề xuất phân hóa bài tập</h4>
     {data.recommendations.length === 0 && <p className="text-sm">Chưa có căn cứ đề xuất điều chỉnh.</p>}
-    {data.recommendations.map((r, i) => <div key={i} className="rounded-lg bg-blue-50 p-3 text-sm">
+    {data.recommendations.map((r, i) => <div key={i} className="rounded-lg bg-ink-50 p-3 text-sm">
       <strong>{recommendLabel(r.recommend_type)} · {r.target_question_ids.map(nameOf).join(", ")}</strong>
       <MathMarkdown content={r.reason} /><MathMarkdown content={r.recommendation} />
     </div>)}

@@ -64,7 +64,7 @@ def file_parts_from_bytes(data: bytes, filename: str, label: str, page_start: in
                 raise
         try:
             start = page_start or 1
-            end = page_end or (count if page_start is None else start)
+            end = page_end or count  # để trống trang cuối là đọc tới hết tệp
             if start > end or end > count:
                 raise ValueError(f"{label}: khoảng trang không hợp lệ. Tệp có {count} trang.")
             if end - start + 1 > MAX_PDF_PAGES:

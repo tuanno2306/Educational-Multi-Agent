@@ -4,7 +4,7 @@
 #   ./scripts/backup_db.sh [thư_mục_đích]      mặc định: backups/
 #
 # Kết nối lấy từ BACKUP_DATABASE_URL, nếu không có thì từ SUPABASE_DB_URL trong .env. Script chỉ đọc database.
-# Giữ BACKUP_KEEP bản gần nhất (mặc định 14). Tệp PDF nằm ở Storage, KHÔNG có trong bản sao lưu này.
+# Giữ BACKUP_KEEP bản gần nhất (mặc định 14). Tệp PDF ở Storage do backup_storage.py lo; backup_all.sh chạy cả hai.
 set -euo pipefail
 umask 077
 

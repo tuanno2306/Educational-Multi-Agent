@@ -23,7 +23,7 @@ export default function ClassroomOverviewPage() {
 function Loading() {
   return (
     <p role="status" className="flex items-center gap-2 px-6 py-10 text-sm text-slate-600">
-      <LoaderCircle aria-hidden className="h-5 w-5 animate-spin text-blue-600" />Đang tải tổng quan lớp…
+      <LoaderCircle aria-hidden className="h-5 w-5 animate-spin text-ink-600" />Đang tải tổng quan lớp…
     </p>
   );
 }
@@ -64,13 +64,13 @@ function Overview() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
-      <Link href={`/?class=${id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
+      <Link href={`/classrooms?class=${id}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
         <ArrowLeft aria-hidden className="h-4 w-4" />Lớp học
       </Link>
 
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="min-w-0">
-          <h1 className="break-words text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="break-words text-2xl font-semibold text-slate-900">
             {data ? `Tổng quan lớp ${data.classroom.name}` : "Tổng quan lớp"}
           </h1>
           {data && (
@@ -87,7 +87,7 @@ function Overview() {
               aria-pressed={range === days}
               onClick={() => router.replace(`/classrooms/${id}?days=${range}`, { scroll: false })}
               className={`min-h-10 rounded-md px-3 text-sm font-medium transition ${
-                range === days ? "bg-blue-600 text-white" : "text-slate-700 hover:bg-slate-50"
+                range === days ? "bg-ink-600 text-white" : "text-slate-700 hover:bg-slate-50"
               }`}
             >
               {range} ngày
@@ -149,7 +149,7 @@ function Attention({ items }: { items: ClassroomOverview["attention"] }) {
             {visible.map((item) => (
               <li key={item.student_id} className="min-w-0 border-t border-slate-100 py-3">
                 {item.profile_id ? (
-                  <Link href={`/students/${item.profile_id}`} className="break-words text-sm font-semibold text-blue-700 hover:underline">
+                  <Link href={`/students/${item.profile_id}`} className="break-words text-sm font-semibold text-ink-700 hover:underline">
                     {item.full_name}
                   </Link>
                 ) : (
@@ -163,7 +163,7 @@ function Attention({ items }: { items: ClassroomOverview["attention"] }) {
           </ul>
           {items.length > ATTENTION_PREVIEW && (
             <button type="button" onClick={() => setShowAll((value) => !value)}
-              className="mt-2 min-h-10 text-sm font-medium text-blue-700 hover:underline">
+              className="mt-2 min-h-10 text-sm font-medium text-ink-700 hover:underline">
               {showAll ? "Thu gọn" : `Xem tất cả ${items.length} em`}
             </button>
           )}
@@ -200,8 +200,8 @@ function Numbers({ data }: { data: ClassroomOverview }) {
           {tile.note && <dd className="mt-1 text-sm text-slate-600">{tile.note}</dd>}
           {tile.href && tile.value !== "0" && (
             <dd className="mt-auto pt-2">
-              <Link href={tile.href} className="text-sm font-medium text-blue-700 hover:underline">
-                {tile.href === "/assignments" ? "Mở Giao bài" : "Xem danh sách lớp"}
+              <Link href={tile.href} className="text-sm font-medium text-ink-700 hover:underline">
+                {tile.href === "/assignments" ? "Mở Bài đã giao" : "Xem danh sách lớp"}
               </Link>
             </dd>
           )}
@@ -216,7 +216,7 @@ function Bar({ ratio, value }: { ratio: number; value: string }) {
   return (
     <div className="mt-1.5 flex items-center gap-3">
       <div aria-hidden className="h-3 min-w-0 flex-1 rounded-r bg-slate-100">
-        <div className="h-full rounded-r bg-blue-600" style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} />
+        <div className="h-full rounded-r bg-ink-600" style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} />
       </div>
       <span className="w-16 shrink-0 text-right text-sm font-semibold tabular-nums text-slate-900">{value}</span>
     </div>
@@ -254,7 +254,7 @@ function Averages({ items }: { items: ClassroomOverview["score_by_assignment"] }
         <ol className="space-y-4">
           {items.map((item) => (
             <li key={item.assignment_id}>
-              <Link href={`/assignments/${item.assignment_id}`} className="break-words text-sm font-medium text-blue-700 hover:underline">
+              <Link href={`/assignments/${item.assignment_id}`} className="break-words text-sm font-medium text-ink-700 hover:underline">
                 {item.title}
               </Link>
               <p className="text-sm text-slate-600">

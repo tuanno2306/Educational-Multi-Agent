@@ -255,8 +255,8 @@ export default function StudentProfilePage() {
       {/* Header */}
       <div className="space-y-3 border-b border-slate-200 pb-5">
         <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-blue-600 transition"
+          href="/classrooms"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-ink-600 transition"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Quay lại Lớp học
@@ -264,12 +264,12 @@ export default function StudentProfilePage() {
 
         {profileLoading ? (
           <div className="flex items-center gap-2 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang tải thông tin học sinh…
           </div>
         ) : profileError ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900">Hồ sơ học sinh</h1>
+            <h1 className="text-2xl font-semibold text-slate-900">Hồ sơ học sinh</h1>
             <button
               type="button"
               onClick={() => setProfileTick((n) => n + 1)}
@@ -287,7 +287,7 @@ export default function StudentProfilePage() {
                   {profile.full_name}
                 </h1>
                 {profile.student_code && (
-                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs text-slate-600">
+                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">
                     {profile.student_code}
                   </span>
                 )}
@@ -297,7 +297,7 @@ export default function StudentProfilePage() {
                   ? `${profile.classroom_name} · Lớp ${profile.grade_level}`
                   : `Lớp ${profile.grade_level}`}
                 {profile.current_total_score !== null && (
-                  <span className="ml-2 font-mono text-slate-700">
+                  <span className="ml-2 text-slate-700">
                     · {Number(profile.current_total_score).toFixed(1)}/50 điểm năng lực
                   </span>
                 )}
@@ -320,14 +320,14 @@ export default function StudentProfilePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-slate-900">Năng lực toán học</h2>
-          <Link href="/" className="text-xs font-medium text-blue-600 hover:underline">
+          <Link href="/classrooms" className="text-xs font-medium text-ink-600 hover:underline">
             Hiệu chỉnh điểm và ghi chú tại trang Lớp học
           </Link>
         </div>
 
         {profileLoading ? (
           <div className="flex items-center gap-2 py-8 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang tải hồ sơ năng lực…
           </div>
         ) : profileError ? (
@@ -365,12 +365,12 @@ export default function StudentProfilePage() {
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-slate-700">{dim.short}</span>
-                        <span className="font-mono font-semibold text-blue-700">
+                        <span className="font-semibold text-ink-700">
                           {score !== null ? `${score.toFixed(1)}/10` : "—"}
                         </span>
                       </div>
                       {item?.level_label && (
-                        <p className="mt-1 text-[11px] text-slate-500">{item.level_label}</p>
+                        <p className="mt-1 text-xs text-slate-500">{item.level_label}</p>
                       )}
                     </div>
                   );
@@ -396,7 +396,7 @@ export default function StudentProfilePage() {
         ) : (
           <p className="py-6 text-sm text-slate-500">
             Không tìm thấy hồ sơ học sinh. Quay lại{" "}
-            <Link href="/" className="text-blue-600 hover:underline">
+            <Link href="/classrooms" className="text-ink-600 hover:underline">
               trang Lớp học
             </Link>{" "}
             để chọn học sinh khác.
@@ -411,14 +411,14 @@ export default function StudentProfilePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <TrendingUp aria-hidden className="h-5 w-5 text-blue-600" />
+            <TrendingUp aria-hidden className="h-5 w-5 text-ink-600" />
             <h2 className="text-base font-semibold text-slate-900">Thay đổi năng lực</h2>
           </div>
         </div>
 
         {historyLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang tải lịch sử thay đổi năng lực…
           </div>
         ) : historyError ? (
@@ -452,14 +452,14 @@ export default function StudentProfilePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ClipboardCheck className="h-5 w-5 text-blue-600" />
+            <ClipboardCheck className="h-5 w-5 text-ink-600" />
             <h2 className="text-base font-semibold text-slate-900">
               Bài đã chấm{!assessmentsLoading && !assessmentsError ? ` (${assessments.length})` : ""}
             </h2>
           </div>
           <Link
             href="/assessment"
-            className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-ink-600 hover:underline"
           >
             Chấm bài mới
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -468,7 +468,7 @@ export default function StudentProfilePage() {
 
         {assessmentsLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang tải danh sách bài đã chấm…
           </div>
         ) : assessmentsError ? (
@@ -492,13 +492,13 @@ export default function StudentProfilePage() {
           <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
             <p className="text-sm font-medium text-slate-700">Chưa có bài đã chấm nào.</p>
             <p className="mt-1 text-xs text-slate-500">
-              Hãy mở trang Đánh giá bài làm để tải đề và bài làm của học sinh này.
+              Hãy mở trang Gia sư AI để tải đề và bài làm của học sinh này.
             </p>
             <Link
               href="/assessment"
-              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 transition"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-ink-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-ink-700 transition"
             >
-              Mở Đánh giá bài làm
+              Mở Gia sư AI
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </div>
@@ -528,9 +528,9 @@ export default function StudentProfilePage() {
                           {formatDateTime(item.created_at)}
                         </span>
                         <span
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
                             item.source === "submission"
-                              ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                              ? "border-sky-200 bg-sky-50 text-sky-700"
                               : "border-slate-200 bg-white text-slate-600"
                           }`}
                         >
@@ -538,18 +538,18 @@ export default function StudentProfilePage() {
                             ? "Từ bài đã giao"
                             : "Từ bài tải lên"}
                         </span>
-                        <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-600">
                           {item.grading_mode === "answer_key"
                             ? "Chấm theo đáp án"
                             : "Tự chấm"}
                         </span>
                         {item.has_plan && (
-                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                          <span className="rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-xs font-medium text-ink-700">
                             Có kế hoạch luyện tập
                           </span>
                         )}
                         {item.error && (
-                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
                             Có lỗi
                           </span>
                         )}
@@ -578,7 +578,7 @@ export default function StudentProfilePage() {
                       )}
                     </div>
 
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-600">
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-600">
                       {isOpen ? "Thu gọn" : "Xem chi tiết"}
                       {isOpen ? (
                         <ChevronUp className="h-4 w-4" />
@@ -592,7 +592,7 @@ export default function StudentProfilePage() {
                     <div className="border-t border-slate-200 bg-white p-4">
                       {isLoadingDetail ? (
                         <div className="flex items-center gap-2 py-4 text-sm text-slate-500">
-                          <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+                          <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
                           Đang tải chi tiết bài chấm…
                         </div>
                       ) : detailError ? (
@@ -633,7 +633,7 @@ export default function StudentProfilePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-blue-600" />
+            <FileText className="h-5 w-5 text-ink-600" />
             <h2 className="text-base font-semibold text-slate-900">
               Đề luyện{!reviewsLoading && !reviewsError ? ` (${reviews.length})` : ""}
             </h2>
@@ -650,7 +650,7 @@ export default function StudentProfilePage() {
 
         {reviewsLoading ? (
           <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
-            <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+            <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
             Đang tải danh sách đề luyện…
           </div>
         ) : reviewsError ? (
@@ -693,7 +693,7 @@ export default function StudentProfilePage() {
                         {formatDateTime(review.created_at)}
                       </span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                        className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
                           approved
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                             : "border-amber-200 bg-amber-50 text-amber-700"
@@ -709,7 +709,7 @@ export default function StudentProfilePage() {
 
                   <Link
                     href={`/practice-review/${review.id}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:border-blue-300 hover:bg-blue-50 transition"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-ink-700 hover:border-ink-300 hover:bg-ink-50 transition"
                   >
                     Mở đề luyện
                     <ArrowUpRight className="h-3.5 w-3.5" />

@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, FileText, Trash2, Upload, X } from "lucide-react";
 import { API_BASE, api, authFetch, fileProxyUrl } from "@/lib/api";
+import { LibraryTabs } from "@/components/LibraryTabs";
 import { registerNavigationGuard } from "@/lib/navigation-guard";
 import type { DocumentItem, DocumentLibrary } from "@/lib/types";
 
-const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+const inputClass = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-ink-500 focus:ring-2 focus:ring-ink-100";
 const labelClass = "mb-1.5 block text-xs font-semibold text-slate-600";
 const acceptedFiles = ".pdf,application/pdf";
 const documentTypes: Record<string, string> = { syllabus: "Đề cương", textbook: "Sách giáo khoa", lesson_plan: "Kế hoạch bài dạy" };
@@ -145,9 +146,10 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-6 py-7">
-      <header className="border-b border-slate-200 pb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{isReference ? "Kho đề tham khảo" : "Đề cương & Học liệu"}</h1>
-        <p className="mt-1.5 text-sm text-slate-500">{isReference ? "Quản lý bộ đề PDF dùng làm tài liệu tham khảo khi sinh bài luyện." : "Quản lý học liệu dùng để đánh giá bài làm và hỗ trợ giảng dạy."}</p>
+      <header className="space-y-4">
+        <h1 className="text-3xl font-semibold text-slate-900">Kho tài liệu</h1>
+        <LibraryTabs />
+        <p className="text-slate-500">{isReference ? "Bộ đề PDF để AI tham khảo khi sinh bài luyện." : "Học liệu để AI đối chiếu khi chấm bài."}</p>
       </header>
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
@@ -159,7 +161,7 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
           >
             <div>
               <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <BookOpen className="h-4 w-4 text-blue-600" /> {isReference ? "Thêm bộ đề" : "Thêm học liệu"}
+                <BookOpen className="h-4 w-4 text-ink-600" /> {isReference ? "Thêm bộ đề" : "Thêm học liệu"}
               </h2>
               <p className="mt-1 text-xs text-slate-500">
                 {isReference ? "Tải PDF để bổ sung bộ đề vào kho." : "Tải PDF; hệ thống sẽ tự xử lý từng trang để tìm kiếm cả chữ và hình."}
@@ -252,7 +254,7 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
             <button
               disabled={saving}
               type="submit"
-              className="w-full rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="w-full rounded-lg bg-ink-600 px-4 py-3 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
             >
               {saving ? "Đang tải lên..." : `Lưu và xử lý ${documentLabel}`}
             </button>
@@ -310,7 +312,7 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
                 <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600" role="status">
                   {doc.index_status === "ready" ? `Sẵn sàng sử dụng · ${doc.chunk_count ?? 0} ${isReference ? "mục đã xử lý" : "mục tìm kiếm"}` : doc.index_status === "needs_reindex" ? "Cần lập chỉ mục lại" : doc.index_status === "failed" ? "Xử lý thất bại" : doc.index_status === "pending" ? "Đang chờ xử lý…" : doc.index_status === "indexing" ? `Đang xử lý ${documentLabel}…` : "Chưa được xử lý"}
                   {doc.index_error && <p className={`mt-1 whitespace-pre-line ${doc.index_status === "failed" ? "text-amber-700" : "text-slate-600"}`}>{doc.index_error}</p>}
-                  {doc.can_manage && (doc.index_status === "failed" || doc.index_status === "needs_reindex") && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-blue-700 underline">{doc.index_status === "needs_reindex" ? "Lập chỉ mục lại" : "Thử xử lý lại"}</button>}
+                  {doc.can_manage && (doc.index_status === "failed" || doc.index_status === "needs_reindex") && <button type="button" onClick={() => retryDocument(doc.id)} className="mt-2 font-medium text-ink-700 underline">{doc.index_status === "needs_reindex" ? "Lập chỉ mục lại" : "Thử xử lý lại"}</button>}
                 </div>
                 {doc.storage_path && (
                   <Attachment path={doc.storage_path} name={isReference ? "Mở PDF" : "Mở tệp học liệu"} />
@@ -344,8 +346,8 @@ function FilePicker({
     <div>
       <span className={labelClass}>Tệp PDF *</span>
       {file ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/50 px-4 py-3">
-          <span className="flex min-w-0 items-center gap-2 text-sm text-blue-800">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-ink-200 bg-ink-50/50 px-4 py-3">
+          <span className="flex min-w-0 items-center gap-2 text-sm text-ink-800">
             <FileText className="h-4 w-4 shrink-0" />
             <span className="truncate">{file.name}</span>
           </span>
@@ -358,8 +360,8 @@ function FilePicker({
           </button>
         </div>
       ) : (
-        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 hover:border-blue-400 hover:bg-blue-50/40">
-          <span className="rounded-lg bg-white p-2 text-blue-600 shadow-sm">
+        <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 hover:border-ink-400 hover:bg-ink-50/40">
+          <span className="rounded-lg bg-white p-2 text-ink-600 shadow-sm">
             <Upload className="h-4 w-4" />
           </span>
           <span>
@@ -411,7 +413,7 @@ function Attachment({
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:underline"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-700 hover:underline"
       >
         <FileText className="h-3.5 w-3.5" />
         {name}

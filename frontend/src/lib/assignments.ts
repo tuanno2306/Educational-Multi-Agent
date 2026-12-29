@@ -2,9 +2,9 @@ import type { AssignmentListItem, SubmissionStatus } from "./types";
 
 export const submissionStatusMeta: Record<SubmissionStatus, { label: string; badgeClass: string }> = {
   assigned: { label: "Chưa làm", badgeClass: "bg-slate-50 text-slate-600 border-slate-200" },
-  in_progress: { label: "Đang làm", badgeClass: "bg-blue-50 text-blue-700 border-blue-200" },
-  submitted: { label: "Đã nộp, chờ chấm", badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200" },
-  grading: { label: "Đang chấm", badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  in_progress: { label: "Đang làm", badgeClass: "bg-ink-50 text-ink-700 border-ink-200" },
+  submitted: { label: "Đã nộp, chờ chấm", badgeClass: "bg-sky-50 text-sky-700 border-sky-200" },
+  grading: { label: "Đang chấm", badgeClass: "bg-sky-50 text-sky-700 border-sky-200" },
   graded: { label: "Chờ thầy cô xác nhận", badgeClass: "bg-amber-50 text-amber-800 border-amber-200" },
   published: { label: "Đã công bố", badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   failed: { label: "Chấm bị lỗi", badgeClass: "bg-rose-50 text-rose-700 border-rose-200" },

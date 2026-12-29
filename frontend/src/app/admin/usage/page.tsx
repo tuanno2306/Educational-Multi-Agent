@@ -176,10 +176,10 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
               className={`pointer-events-none absolute top-1 z-10 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white shadow-md ${tooltipAlignClass}`}
             >
               <p className="font-semibold">{formatDayFull(activeDay.day)}</p>
-              <p className="mt-0.5 font-mono text-blue-200">
+              <p className="mt-0.5 text-ink-200">
                 {formatInt(activeDay.total_tokens)} token
               </p>
-              <p className="text-[11px] text-slate-300">
+              <p className="text-xs text-slate-300">
                 {formatInt(activeDay.requests)} lượt
                 {activeDay.error_count > 0 ? ` · ${formatInt(activeDay.error_count)} lỗi` : ""}
               </p>
@@ -202,14 +202,14 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
                   y1={tick.y}
                   x2={svgWidth - marginRight}
                   y2={tick.y}
-                  stroke={tick.value === 0 ? "#cbd5e1" : "#e2e8f0"}
+                  stroke={tick.value === 0 ? "#C2BED4" : "#DAD7E6"}
                   strokeDasharray={tick.value === 0 ? undefined : "3 3"}
                 />
                 <text
                   x={marginLeft - 8}
                   y={tick.y + 4}
                   textAnchor="end"
-                  className="fill-slate-500 text-[11px] font-mono"
+                  className="fill-slate-500 text-xs"
                 >
                   {formatCompactTokens(tick.value)}
                 </text>
@@ -222,7 +222,7 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
               y1={marginTop}
               x2={marginLeft}
               y2={marginTop + plotHeight}
-              stroke="#cbd5e1"
+              stroke="#C2BED4"
             />
 
             {/* Các cột ngày (một màu xanh, tương tác hover + focus) */}
@@ -252,7 +252,7 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
                     y={marginTop}
                     width={slotWidth}
                     height={plotHeight}
-                    fill={isActive ? "#eff6ff" : "transparent"}
+                    fill={isActive ? "#F4F1FD" : "transparent"}
                   />
 
                   {/* Cột dữ liệu */}
@@ -263,7 +263,7 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
                       width={barWidth}
                       height={barHeight}
                       rx={Math.min(3, barWidth / 3)}
-                      fill={isActive ? "#1d4ed8" : "#2563eb"}
+                      fill={isActive ? "#341F70" : "#4B2E9E"}
                     />
                   )}
 
@@ -273,7 +273,7 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
                       x={xSlot + slotWidth / 2}
                       y={marginTop + plotHeight + 20}
                       textAnchor="middle"
-                      className="fill-slate-500 text-[11px] font-mono"
+                      className="fill-slate-500 text-xs"
                     >
                       {formatDayShort(row.day)}
                     </text>
@@ -293,7 +293,7 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
         <div className="max-h-72 overflow-auto border-t border-slate-200 bg-white">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <th className="px-4 py-2">Ngày</th>
                 <th className="px-4 py-2 text-right">Số lượt</th>
                 <th className="px-4 py-2 text-right">Lượt lỗi</th>
@@ -303,16 +303,16 @@ function DailyTokenChart({ byDay }: { byDay: AdminUsageByDay[] }) {
             <tbody className="divide-y divide-slate-100">
               {byDay.map((row) => (
                 <tr key={row.day} className="hover:bg-slate-50/60">
-                  <td className="px-4 py-2 font-mono text-slate-700 whitespace-nowrap">
+                  <td className="px-4 py-2 text-slate-700 whitespace-nowrap">
                     {formatDayFull(row.day)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-800">
+                  <td className="px-4 py-2 text-right tabular-nums text-slate-800">
                     {formatInt(row.requests)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono tabular-nums text-slate-600">
+                  <td className="px-4 py-2 text-right tabular-nums text-slate-600">
                     {formatInt(row.error_count)}
                   </td>
-                  <td className="px-4 py-2 text-right font-mono tabular-nums font-medium text-slate-900">
+                  <td className="px-4 py-2 text-right tabular-nums font-medium text-slate-900">
                     {formatInt(row.total_tokens)}
                   </td>
                 </tr>
@@ -385,7 +385,7 @@ export default function AdminUsagePage() {
                 onClick={() => setDays(option)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                   days === option
-                    ? "bg-blue-600 text-white shadow-sm"
+                    ? "bg-ink-600 text-white shadow-sm"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
@@ -408,7 +408,7 @@ export default function AdminUsagePage() {
 
       {loading ? (
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-6 py-10 text-sm text-slate-500 shadow-sm">
-          <LoaderCircle className="h-4 w-4 animate-spin text-blue-600" />
+          <LoaderCircle className="h-4 w-4 animate-spin text-ink-600" />
           Đang tải thống kê lượt dùng AI ({days} ngày)…
         </div>
       ) : error ? (
@@ -434,10 +434,10 @@ export default function AdminUsagePage() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                <Activity className="h-4 w-4 text-blue-600" />
+                <Activity className="h-4 w-4 text-ink-600" />
                 Tổng lượt gọi AI
               </div>
-              <div className="mt-3 text-3xl font-bold font-mono tabular-nums text-slate-900">
+              <div className="mt-3 text-3xl font-bold tabular-nums text-slate-900">
                 {formatInt(data.totals.requests)}
               </div>
               <p className="mt-2 text-xs text-slate-500">
@@ -462,7 +462,7 @@ export default function AdminUsagePage() {
                 Lượt lỗi
               </div>
               <div
-                className={`mt-3 text-3xl font-bold font-mono tabular-nums ${
+                className={`mt-3 text-3xl font-bold tabular-nums ${
                   data.totals.error_count > 0 ? "text-amber-700" : "text-slate-900"
                 }`}
               >
@@ -475,10 +475,10 @@ export default function AdminUsagePage() {
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
-                <Cpu className="h-4 w-4 text-blue-600" />
+                <Cpu className="h-4 w-4 text-ink-600" />
                 Tổng token
               </div>
-              <div className="mt-3 text-3xl font-bold font-mono tabular-nums text-slate-900">
+              <div className="mt-3 text-3xl font-bold tabular-nums text-slate-900">
                 {formatInt(data.totals.total_tokens)}
               </div>
               <p className="mt-2 text-xs text-slate-500">
@@ -504,7 +504,7 @@ export default function AdminUsagePage() {
               <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <BarChart3 className="h-4 w-4 text-blue-600" />
+                    <BarChart3 className="h-4 w-4 text-ink-600" />
                     Token tiêu thụ theo ngày ({data.days} ngày qua)
                   </h2>
                   <span className="text-xs text-slate-500">Múi giờ Việt Nam (UTC+7)</span>
@@ -517,7 +517,7 @@ export default function AdminUsagePage() {
                 <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-200 px-5 py-3.5">
                     <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <Users className="h-4 w-4 text-blue-600" />
+                      <Users className="h-4 w-4 text-ink-600" />
                       Theo người dùng
                     </h2>
                   </div>
@@ -546,7 +546,7 @@ export default function AdminUsagePage() {
                                 {row.full_name}
                               </p>
                               {row.username && (
-                                <p className="font-mono text-xs text-slate-500">
+                                <p className="text-xs text-slate-500">
                                   @{row.username}
                                 </p>
                               )}
@@ -554,7 +554,7 @@ export default function AdminUsagePage() {
                             <td className="px-4 py-2.5 text-xs text-slate-600 whitespace-nowrap">
                               {row.role ? ROLE_LABEL[row.role] : "—"}
                             </td>
-                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                            <td className="px-4 py-2.5 text-right tabular-nums text-slate-800 whitespace-nowrap">
                               <span>{formatInt(row.requests)}</span>
                               {row.error_count > 0 && (
                                 <span className="ml-1 text-xs text-amber-700">
@@ -562,7 +562,7 @@ export default function AdminUsagePage() {
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                            <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
                               {formatInt(row.total_tokens)}
                             </td>
                           </tr>
@@ -575,7 +575,7 @@ export default function AdminUsagePage() {
                 <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-200 px-5 py-3.5">
                     <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <Cpu className="h-4 w-4 text-blue-600" />
+                      <Cpu className="h-4 w-4 text-ink-600" />
                       Theo chức năng
                     </h2>
                   </div>
@@ -602,7 +602,7 @@ export default function AdminUsagePage() {
                               <td className="px-4 py-2.5 font-medium text-slate-900">
                                 {featureLabel(row.feature)}
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-right tabular-nums text-slate-800 whitespace-nowrap">
                                 <span>{formatInt(row.requests)}</span>
                                 {row.error_count > 0 && (
                                   <span className="ml-1 text-xs text-amber-700">
@@ -610,10 +610,10 @@ export default function AdminUsagePage() {
                                   </span>
                                 )}
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
                                 {formatInt(row.total_tokens)}
                               </td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                              <td className="px-4 py-2.5 text-right tabular-nums text-xs text-slate-600 whitespace-nowrap">
                                 {share}%
                               </td>
                             </tr>

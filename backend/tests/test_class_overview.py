@@ -88,7 +88,7 @@ class ClassOverviewTests(SubmissionTestCase):
             "days": 30, "student_count": 0, "assignment_count": 0,
             "submissions": {"assigned": 0, "submitted": 0, "on_time": 0, "late": 0, "overdue_missing": 0},
             "waiting_review": 0, "failed": 0, "pending_proposals": 0,
-            "score_by_assignment": [], "common_errors": [], "attention": [],
+            "draft_reviews": [], "score_by_assignment": [], "common_errors": [], "attention": [],
         }
         self.assertEqual(self.get(), empty)
         self.student("Chưa có bài")
@@ -196,6 +196,25 @@ class ClassOverviewTests(SubmissionTestCase):
         body = self.get()
         self.assertEqual((body["score_by_assignment"], body["common_errors"], body["waiting_review"]), ([], [], 1))
 
+    def test_draft_reviews_only_latest_unapproved_per_student(self):
+        def review(student, *, approved=None, age_days=1):
+            with self.connect() as conn:
+                return str(conn.execute(
+                    "INSERT INTO public.practice_reviews (id, profile_id, approved_version_id, data, created_at) "
+                    "SELECT gen_random_uuid(), sp.id, %s, '{}'::jsonb, %s FROM public.student_profiles sp "
+                    "WHERE sp.student_id = %s RETURNING id",
+                    (approved, NOW - timedelta(days=age_days), student)).fetchone()["id"])
+
+        an, binh, chi = (self.student(name, profile=True) for name in ("An", "Bình", "Chi"))
+        nghi = self.student("Đã nghỉ", active=False, profile=True)
+        review(an, age_days=3)
+        latest = review(an)
+        review(binh, age_days=3)
+        review(binh, approved="v1")
+        review(chi, age_days=60)
+        review(nghi)
+        self.assertEqual([(r["id"], r["full_name"]) for r in self.get()["draft_reviews"]], [(latest, "An")])
+
     def test_access_and_days_validation(self):
         missing = self.get(classroom=uuid4(), status=404)
         self.assertEqual(self.get(user_id=self.other_teacher, status=404), missing)
@@ -234,4 +253,4 @@ class ClassOverviewTests(SubmissionTestCase):
             for n, assignment in enumerate(shared):
                 self.submission(assignment, student, "published", score=2, hours_ago=n + 1)
         large = count_queries()
-        self.assertEqual((small, large), ((5, 2, 2), (5, 30, 30)))
+        self.assertEqual((small, large), ((6, 2, 2), (6, 30, 30)))

@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { homeFor } from "@/lib/navigation";
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-ink-500 focus:ring-2 focus:ring-ink-100";
 
 export default function ChangePasswordPage() {
   const { user, setUser, logout } = useAuth();
@@ -72,7 +72,7 @@ export default function ChangePasswordPage() {
       <div className="w-full max-w-md space-y-6 rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink-600 text-white shadow-sm">
               <KeyRound className="h-5 w-5" />
             </div>
             <div>
@@ -191,7 +191,7 @@ export default function ChangePasswordPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-ink-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50"
           >
             {submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}
             {submitting ? "Đang cập nhật..." : "Cập nhật mật khẩu"}

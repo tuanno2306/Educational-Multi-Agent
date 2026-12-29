@@ -95,7 +95,8 @@ class GradingWorkerTests(SubmissionTestCase):
         self.run_until(lambda: self.status(submissions[1]) == "graded", grade)
         self.assertEqual(seen, [("B", 2, (self.teacher, "grading")), ("C", 2, (self.teacher, "grading"))])
         first, second = map(self.row, submissions)
-        self.assertEqual((first["score"], first["result"], first["attempts"]), (Decimal("7.50"), graded(), 1))
+        self.assertEqual((first["score"], first["attempts"]), (Decimal("7.50"), 1))
+        self.assertEqual(first["result"], {**graded(), "model": worker.get_settings().assessment_model})
         self.assertIsNotNone(first["graded_at"])
         self.assertIsNone(second["score"])  # còn câu chưa rõ
 

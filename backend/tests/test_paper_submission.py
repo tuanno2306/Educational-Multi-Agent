@@ -433,6 +433,9 @@ class PaperUploadUnitTests(unittest.TestCase):
             ("p2.jpg", _make_image_bytes((200, 300), fmt="JPEG", color=(20, 200, 20))),
             ("p3.jpg", _make_image_bytes((200, 300), fmt="JPEG", color=(20, 20, 200))),
         ])
+        for start, pages in ((None, 3), (1, 3), (2, 2)):  # để trống trang cuối là đọc tới hết tệp
+            parts = multimodal.file_parts_from_bytes(pdf_3, "bai.pdf", "Bài làm", page_start=start)
+            self.assertEqual(sum(part["type"] == "image_url" for part in parts), pages)
         parts = multimodal.file_parts_from_bytes(pdf_3, "bai.pdf", "Bài làm", page_start=2, page_end=3)
         self.assertEqual(len(parts), 4)
         self.assertEqual(parts[0], {"type": "text", "text": "Bài làm — trang 2:"})

@@ -28,7 +28,7 @@ export function MathToolbar({ questionNumber, onInsert }: { questionNumber: numb
           // Giữ con trỏ trong ô đang gõ, nhờ vậy bàn phím điện thoại không bị đóng.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onInsert(text)}
-          className="min-h-11 min-w-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="min-h-11 min-w-11 rounded-lg border border-slate-200 bg-slate-50 px-2 text-base text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-500"
         >
           {label ?? text}
         </button>

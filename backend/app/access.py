@@ -92,6 +92,8 @@ def require_assignment(cur: Any, user: User, assignment_id: UUID) -> dict[str, A
                    a.answer_key_key,
                    a.document_ids,
                    a.parsed_questions,
+                   a.questions_reviewed_at,
+                   a.questions_error,
                    a.created_at
             FROM public.assignments a
             JOIN public.classrooms c ON c.id = a.classroom_id
@@ -117,6 +119,8 @@ def require_assignment(cur: Any, user: User, assignment_id: UUID) -> dict[str, A
                    a.answer_key_key,
                    a.document_ids,
                    a.parsed_questions,
+                   a.questions_reviewed_at,
+                   a.questions_error,
                    a.created_at
             FROM public.assignments a
             JOIN public.classrooms c ON c.id = a.classroom_id
@@ -144,6 +148,7 @@ def require_submission(cur: Any, user: User, submission_id: UUID, *, lock: bool 
                sub.graded_at, sub.published_at,
                (a.due_at IS NOT NULL AND sub.submitted_at IS NOT NULL AND sub.submitted_at > a.due_at) AS is_late,
                a.title, a.kind, a.due_at, a.paper, a.parsed_questions, a.answer_key_key,
+               a.questions_reviewed_at,
                a.classroom_id, c.name AS classroom_name,
                st.full_name,
                (SELECT sp.id FROM public.student_profiles sp WHERE sp.student_id = st.id
