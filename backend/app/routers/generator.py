@@ -1,18 +1,22 @@
 import asyncio
 import logging
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg import Error as PostgresError
 from psycopg_pool import PoolTimeout
 
+from app.access import require_profile
+from app.ai_usage import track_ai
 from app.agents.exercise_generator import GeneratorOutputError, GeneratorRequest, SectionRevision, generate_section
 from app.agents.batches import bounded_map
 from app.agents.gemini import model_error_detail
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS
 from app.assessment_results import AssessmentMaterials, load_incorrect_question_materials, select_question_materials
+from app.auth import User, require_staff
+from app.db import get_conn
 from app.observability import bind_log_context, event, log_step
 from app.processing_timings import collect_timings, profile_step
 from app.config import get_settings
@@ -24,9 +28,28 @@ logger = logging.getLogger("eduagent")
 REFERENCE_TOP_K = 10
 
 
+def ensure_profile_access(payload: GeneratorRequest, user: User) -> dict:
+    raw_profile_id = (payload.student_profile_id or "").strip()
+    if not raw_profile_id:
+        raise HTTPException(400, "Thiếu hồ sơ học sinh cho đề luyện.")
+    try:
+        profile_id = UUID(raw_profile_id)
+    except ValueError as exc:
+        raise HTTPException(400, "Thiếu hồ sơ học sinh cho đề luyện.") from exc
+
+    with get_conn() as conn, conn.cursor() as cur:
+        return require_profile(cur, user, profile_id)
+
+
 @router.post("/run")
-async def run_generator(payload: GeneratorRequest, request: Request):
-    return await generate_paper(payload, request)
+async def run_generator(
+    payload: GeneratorRequest,
+    request: Request,
+    user: User = Depends(require_staff),
+):
+    await asyncio.to_thread(ensure_profile_access, payload, user)
+    with track_ai(user.id, "generation"):
+        return await generate_paper(payload, request)
 
 
 async def generate_paper(payload, request, *, assessment_materials=None):
@@ -75,9 +98,33 @@ def _requested_counts(payload, revisions):
     return {kind: len(revisions[kind].indices) if kind in revisions else 0 for kind in QUESTION_TYPES}
 
 
+def _is_submission_assessment(run_id: str, profile_id: str) -> bool:
+    try:
+        run_uuid = UUID(str(run_id))
+        profile_uuid = UUID(str(profile_id))
+    except (ValueError, TypeError):
+        return False
+    try:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT source
+                FROM public.assessment_results
+                WHERE run_id = %s AND profile_id = %s
+                """,
+                (run_uuid, profile_uuid),
+            )
+            row = cur.fetchone()
+    except (PostgresError, PoolTimeout, OSError, RuntimeError):
+        return False
+    return bool(row and row.get("source") == "submission")
+
+
 @profile_step("generator.load_assessment_materials", unit="files")
 async def read_assessment_materials(payload) -> tuple[AssessmentMaterials, str | None]:
     if payload.assessment_run_id and payload.student_profile_id:
+        if await asyncio.to_thread(_is_submission_assessment, payload.assessment_run_id, payload.student_profile_id):
+            return {"node_ids_by_question": {}, "nodes_by_id": {}}, None
         try:
             materials = await asyncio.to_thread(
                 load_incorrect_question_materials, payload.assessment_run_id, payload.student_profile_id,

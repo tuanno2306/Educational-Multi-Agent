@@ -1,700 +1,208 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowUpRight,
-  Plus,
-  RefreshCw,
-  Save,
-  UserPlus,
-  X,
-} from "lucide-react";
-import { AbilityRadarChart } from "@/components/AbilityRadarChart";
-import { api, BAND_META, GDPT_DIMENSIONS } from "@/lib/api";
-import type {
-  Classroom,
-  DifferentiationBand,
-  StudentProfile,
-} from "@/lib/types";
+import { useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { api } from "@/lib/api";
+import type { AssignmentListItem, Classroom, ClassroomOverview } from "@/lib/types";
 
-export default function ClassroomsPage() {
-  const [classrooms, setClassrooms] = useState<Classroom[]>([]);
-  const [selectedClassId, setSelectedClassId] = useState<string>("");
-  const [students, setStudents] = useState<StudentProfile[]>([]);
-  const [bandFilter, setBandFilter] = useState<DifferentiationBand | "ALL">("ALL");
-  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+const OVERVIEW_DAYS = 90;
+const PREVIEW = 5;
+const CLASS_KEY = "eduagent:class";
+const today = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "numeric" });
+const secondary = "inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-900 hover:bg-slate-50";
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+interface Job {
+  key: string;
+  count: number;
+  title: string;
+  detail: string;
+  action: string;
+  href: string;
+}
 
-  // Edit profile form
-  const [editScores, setEditScores] = useState<Record<string, number>>({});
-  const [editPlainText, setEditPlainText] = useState("");
-  const [editInputMode, setEditInputMode] = useState<"plain_text" | "structured" | "hybrid">("hybrid");
-  const [savingEdit, setSavingEdit] = useState(false);
-
-  // Modals
-  const [showNewClass, setShowNewClass] = useState(false);
-  const [newClassName, setNewClassName] = useState("");
-  const [newClassGrade, setNewClassGrade] = useState(5);
-  const [newClassYear, setNewClassYear] = useState("2025-2026");
-
-  const [showNewStudent, setShowNewStudent] = useState(false);
-  const [newStudentName, setNewStudentName] = useState("");
-  const [newStudentCode, setNewStudentCode] = useState("");
-  const [newStudentNote, setNewStudentNote] = useState("");
-
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const loadClassrooms = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.listClassrooms();
-      setClassrooms(res.items);
-      if (res.items.length > 0 && !selectedClassId) {
-        setSelectedClassId(res.items[0].id);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể tải danh sách lớp học");
-    } finally {
-      setLoading(false);
+function buildJobs(classId: string, assignments: AssignmentListItem[], overview: ClassroomOverview): Job[] {
+  const jobs: Job[] = [];
+  const describe = (item: AssignmentListItem) => (item.student_name ? `${item.title}, ${item.student_name}` : item.title);
+  for (const item of assignments) {
+    const { graded, failed } = item.status_counts;
+    if (item.questions_state === "needs_review") {
+      jobs.push({ key: `questions-${item.id}`, count: 1, title: "Câu hỏi đề kiểm tra chờ xác nhận", detail: item.title, action: "Kiểm tra câu hỏi", href: `/assignments/${item.id}` });
     }
-  }, [selectedClassId]);
+    if (item.questions_state === "error") {
+      jobs.push({ key: `questions-${item.id}`, count: 1, title: "Máy chưa đọc được đề", detail: item.title, action: "Xem lỗi", href: `/assignments/${item.id}` });
+    }
+    if (graded > 0) {
+      jobs.push({ key: `graded-${item.id}`, count: graded, title: "Bài chờ trả điểm", detail: describe(item), action: "Xem và trả bài", href: `/assignments/${item.id}` });
+    }
+    if (failed > 0) {
+      jobs.push({ key: `failed-${item.id}`, count: failed, title: "Bài chấm bị lỗi", detail: describe(item), action: "Xem lỗi", href: `/assignments/${item.id}` });
+    }
+  }
+  for (const review of overview.draft_reviews) {
+    jobs.push({ key: `review-${review.id}`, count: 1, title: "Đề luyện chờ duyệt", detail: `Đề cho ${review.full_name}`, action: "Duyệt đề", href: `/practice-review/${review.id}` });
+  }
+  if (overview.pending_proposals > 0) {
+    jobs.push({ key: "proposals", count: overview.pending_proposals, title: "Đề xuất đổi điểm năng lực", detail: "Dựa trên các bài đã trả", action: "Xem đề xuất", href: `/classrooms?class=${classId}` });
+  }
+  return jobs;
+}
 
-  const loadStudents = useCallback(async (classId: string) => {
+export default function TodayPage() {
+  const [classrooms, setClassrooms] = useState<Classroom[] | null>(null);
+  const [classId, setClassId] = useState("");
+  const [data, setData] = useState<{ jobs: Job[]; overview: ClassroomOverview } | null>(null);
+  const [error, setError] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.listClassrooms(controller.signal)
+      .then(({ items }) => {
+        if (controller.signal.aborted) return;
+        const saved = window.localStorage.getItem(CLASS_KEY);
+        setClassrooms(items);
+        setClassId((current) => current || (items.find(({ id }) => id === saved) ?? items[0])?.id || "");
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Chưa tải được danh sách lớp.");
+      });
+    return () => controller.abort();
+  }, [tick]);
+
+  useEffect(() => {
     if (!classId) return;
-    try {
-      const res = await api.listClassroomStudents(classId);
-      setStudents(res.items);
-      if (res.items.length > 0) {
-        setSelectedProfileId((prev) =>
-          prev && res.items.some((s) => s.student_profile_id === prev)
-            ? prev
-            : res.items[0].student_profile_id
-        );
-      } else {
-        setSelectedProfileId(null);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Không thể tải danh sách học sinh");
-    }
-  }, []);
-
-  useEffect(() => {
-    loadClassrooms();
-  }, [loadClassrooms]);
-
-  useEffect(() => {
-    if (selectedClassId) {
-      loadStudents(selectedClassId);
-    }
-  }, [selectedClassId, loadStudents]);
-
-  const selectedStudent = useMemo(
-    () => students.find((s) => s.student_profile_id === selectedProfileId) || null,
-    [students, selectedProfileId]
-  );
-
-  // Sync edit form whenever selected student changes
-  useEffect(() => {
-    if (!selectedStudent) return;
-    const scoreMap: Record<string, number> = {};
-    for (const dim of GDPT_DIMENSIONS) {
-      const found = selectedStudent.abilities.find((a) => a.dimension_code === dim.code);
-      scoreMap[dim.code] = found ? Number(found.score) : 5.0;
-    }
-    setEditScores(scoreMap);
-    setEditPlainText(selectedStudent.plain_text_profile || "");
-    setEditInputMode(selectedStudent.input_mode || "hybrid");
-  }, [selectedStudent]);
-
-  const filteredStudents = useMemo(() => {
-    if (bandFilter === "ALL") return students;
-    return students.filter((s) => s.differentiation_band === bandFilter);
-  }, [students, bandFilter]);
-
-  const activeClass = classrooms.find((c) => c.id === selectedClassId) || null;
-
-  const bandCounts = useMemo(() => {
-    const counts: Record<DifferentiationBand, number> = {
-      can_ho_tro: 0,
-      dat_chuan: 0,
-      kha: 0,
-      gioi: 0,
-    };
-    students.forEach((s) => {
-      if (s.differentiation_band) counts[s.differentiation_band] += 1;
-    });
-    return counts;
-  }, [students]);
-
-  const handleSaveTeacherUpdate = async () => {
-    if (!selectedStudent) return;
-    setSavingEdit(true);
-    setError(null);
-    try {
-      const updated = await api.teacherUpdateProfile(selectedStudent.student_profile_id, {
-        ability_scores: editScores,
-        plain_text_profile: editPlainText,
-        input_mode: editInputMode,
+    const controller = new AbortController();
+    setData(null);
+    setShowAll(false);
+    Promise.all([api.listAssignments(classId, controller.signal), api.getClassroomOverview(classId, OVERVIEW_DAYS, controller.signal)])
+      .then(([assignments, overview]) => {
+        if (!controller.signal.aborted) setData({ jobs: buildJobs(classId, assignments.items, overview), overview });
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Chưa tải được việc của lớp.");
       });
-      setStudents((prev) =>
-        prev.map((s) => (s.student_profile_id === updated.student_profile_id ? updated : s))
-      );
-        notify("Đã lưu cập nhật hồ sơ học sinh");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Lỗi lưu cập nhật");
-    } finally {
-      setSavingEdit(false);
-    }
-  };
+    return () => controller.abort();
+  }, [classId, tick]);
 
-  const handleCreateClassroom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newClassName.trim()) return;
-    try {
-      const created = await api.createClassroom({
-        name: newClassName.trim(),
-        grade_level: Number(newClassGrade),
-        academic_year: newClassYear.trim() || "2025-2026",
-      });
-      setClassrooms((prev) => [{ ...created, student_count: 0 }, ...prev]);
-      setSelectedClassId(created.id);
-      setShowNewClass(false);
-      setNewClassName("");
-      notify(`Đã tạo lớp ${created.name}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi tạo lớp");
-    }
-  };
+  function selectClass(id: string) {
+    setError("");
+    setClassId(id);
+    window.localStorage.setItem(CLASS_KEY, id);
+  }
 
-  const handleCreateStudent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeClass || !newStudentName.trim()) return;
-    try {
-      const created = await api.createStudent({
-        classroom_id: activeClass.id,
-        student_code: newStudentCode.trim() || undefined,
-        full_name: newStudentName.trim(),
-        grade_level: activeClass.grade_level,
-        input_mode: "hybrid",
-        plain_text_profile: newStudentNote.trim() || undefined,
-      });
-      setStudents((prev) => [...prev, created]);
-      setSelectedProfileId(created.student_profile_id);
-      setShowNewStudent(false);
-      setNewStudentName("");
-      setNewStudentCode("");
-      setNewStudentNote("");
-      notify(`Đã thêm học sinh ${created.full_name}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi thêm học sinh");
-    }
-  };
+  const current = classrooms?.find(({ id }) => id === classId);
+  const jobs = data?.jobs ?? [];
+  const visible = showAll ? jobs : jobs.slice(0, PREVIEW);
 
   return (
-    <div className="mx-auto max-w-[1440px] px-6 py-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
+    <div className="mx-auto max-w-5xl space-y-7 px-4 py-7 sm:px-8 lg:py-9">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            Lớp học & Hồ sơ năng lực phân hóa
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Theo dõi và cập nhật 5 thành tố năng lực Toán học GDPT 2018 (thang 10).
+          <h1 className="text-3xl font-semibold text-slate-900">{current ? `Hôm nay ở lớp ${current.name}` : "Hôm nay"}</h1>
+          <p className="mt-1 text-slate-500">
+            <span className="inline-block first-letter:uppercase">{today.format(new Date())}</span>
+            {data && (jobs.length > 0 ? `, có ${jobs.length} việc đang chờ thầy cô` : ", không còn việc nào đang chờ")}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm focus:border-blue-500 focus:outline-none"
-          >
-            {classrooms.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} (Lớp {c.grade_level})
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setShowNewClass(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Tạo lớp
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowNewStudent(true)}
-            disabled={!activeClass}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition"
-          >
-            <UserPlus className="h-4 w-4" />
-            Thêm HS
-          </button>
-
-          <Link
-            href="/assessment"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition"
-          >
-            Mở Đánh giá bài làm
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
+        <div className="flex flex-wrap gap-2.5">
+          {classrooms && classrooms.length > 1 && (
+            <select aria-label="Chọn lớp" value={classId} onChange={(event) => selectClass(event.target.value)} className={secondary}>
+              {classrooms.map(({ id, name }) => <option key={id} value={id}>Lớp {name}</option>)}
+            </select>
+          )}
+          <Link href="/assessment" className={secondary}>Gia sư AI</Link>
+          <Link href="/assignments/new" className={secondary}>Giao bài</Link>
         </div>
-      </div>
+      </header>
 
-      {toast && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
-          {toast}
-        </div>
-      )}
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-700 flex items-center justify-between">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-700">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="text-xs underline">
-            Đóng
-          </button>
+          <button type="button" onClick={() => { setError(""); setTick((n) => n + 1); }} className="min-h-11 rounded-lg border border-rose-300 bg-white px-4 font-semibold">Thử lại</button>
+        </div>
+      )}
+      {!error && (!classrooms || (classId && !data)) && (
+        <p role="status" className="flex items-center gap-2 py-8 text-slate-600">
+          <LoaderCircle aria-hidden className="h-5 w-5 animate-spin text-ink-600" />Đang tải việc hôm nay…
+        </p>
+      )}
+      {classrooms?.length === 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center">
+          <p className="text-lg font-semibold text-slate-900">Thầy cô chưa có lớp nào</p>
+          <p className="mt-1 text-slate-600">Tạo lớp và thêm học sinh để bắt đầu giao bài.</p>
+          <Link href="/classrooms" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-ink-600 px-5 font-semibold text-white hover:bg-ink-700">Tới trang Lớp học</Link>
         </div>
       )}
 
-      {/* 4 Differentiation Tier Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {(Object.keys(BAND_META) as DifferentiationBand[]).map((code) => {
-          const meta = BAND_META[code];
-          const active = bandFilter === code;
-          return (
-            <button
-              key={code}
-              type="button"
-              onClick={() => setBandFilter(active ? "ALL" : code)}
-              className={`rounded-xl border p-4 text-left transition ${
-                active
-                  ? "border-blue-500 bg-blue-50/30 ring-1 ring-blue-500/20"
-                  : "border-slate-200 bg-white hover:bg-slate-50/70"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-                  {meta.short}
-                </span>
-                <span className="font-mono text-xs text-slate-400">{meta.range}</span>
-              </div>
-              <div className="mt-3 flex items-baseline justify-between">
-                <span className="text-2xl font-semibold tabular-nums text-slate-900">
-                  {bandCounts[code]}
-                </span>
-                <span className="text-xs text-slate-500">học sinh</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Main Split: Left Student List + Right Detail Panel */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Student Table */}
-        <section className="xl:col-span-7 rounded-xl border border-slate-200 bg-white overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/60 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Danh sách học sinh ({filteredStudents.length})
-              </h2>
-              {bandFilter !== "ALL" && (
-                <button
-                  type="button"
-                  onClick={() => setBandFilter("ALL")}
-                  className="text-xs text-blue-600 hover:underline"
-                >
-                  Xóa bộ lọc
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => selectedClassId && loadStudents(selectedClassId)}
-              className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Làm mới
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="p-8 text-center text-sm text-slate-400">Đang tải danh sách học sinh...</div>
-          ) : filteredStudents.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">
-              Chưa có học sinh nào trong nhóm lọc này.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {filteredStudents.map((st) => {
-                const isSelected = st.student_profile_id === selectedProfileId;
-                const band = st.differentiation_band ? BAND_META[st.differentiation_band] : null;
-                return (
-                  <button
-                    key={st.student_profile_id}
-                    type="button"
-                    onClick={() => setSelectedProfileId(st.student_profile_id)}
-                    className={`w-full px-4 py-3.5 text-left transition flex flex-col gap-2 ${
-                      isSelected ? "bg-blue-50/50" : "hover:bg-slate-50/70"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex items-center gap-2.5">
-                        <div
-                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold border ${
-                            isSelected
-                              ? "border-blue-300 bg-blue-600 text-white"
-                              : "border-slate-200 bg-slate-50 text-slate-700"
-                          }`}
-                        >
-                          {st.full_name.split(" ").slice(-1)[0]?.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium text-sm text-slate-900 truncate">
-                              {st.full_name}
-                            </span>
-                            {st.student_code && (
-                              <span className="font-mono text-xs text-slate-400">
-                                {st.student_code}
-                              </span>
-                            )}
-                          </div>
-
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0 space-y-1">
-                        <div className="font-mono text-sm font-semibold text-slate-900">
-                          {st.current_total_score !== null
-                            ? `${Number(st.current_total_score).toFixed(1)}`
-                            : "—"}
-                          <span className="text-xs font-normal text-slate-400">/50</span>
-                        </div>
-                        {band && (
-                          <span
-                            className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-medium ${band.badgeClass}`}
-                          >
-                            {band.short}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Mini 5-skill score bar */}
-                    <div className="grid grid-cols-5 gap-1.5 pt-1">
-                      {GDPT_DIMENSIONS.map((d) => {
-                        const ab = st.abilities.find((a) => a.dimension_code === d.code);
-                        const val = ab ? Number(ab.score) : 0;
-                        return (
-                          <div key={d.code} className="space-y-0.5">
-                            <div className="flex items-center justify-between text-[10px] text-slate-400">
-                              <span className="truncate">{d.short.split(" ")[0]}</span>
-                              <span className="font-mono text-slate-600">{val.toFixed(1)}</span>
-                            </div>
-                            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-blue-500"
-                                style={{ width: `${Math.min(100, val * 10)}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Right Profile Detail & Action Panel */}
-        <section className="xl:col-span-5 rounded-xl border border-slate-200 bg-white overflow-hidden">
-          {!selectedStudent ? (
-            <div className="p-10 text-center text-sm text-slate-400">
-              Chọn một học sinh bên trái để xem hồ sơ năng lực chi tiết.
-            </div>
-          ) : (
-            <div>
-              {/* Profile Header */}
-              <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-slate-900">
-                        {selectedStudent.full_name}
-                      </h2>
-                      <span className="font-mono text-xs text-slate-400">
-                        {selectedStudent.student_code}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Lớp {selectedStudent.grade_level} •{" "}
-                      {selectedStudent.input_mode === "hybrid"
-                        ? "Hồ sơ kết hợp"
-                        : selectedStudent.input_mode === "plain_text"
-                        ? "Nhận xét tự do"
-                        : "Theo thang điểm"}
-                    </p>
+      {data && (
+        <>
+          <section aria-labelledby="jobs-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <h2 id="jobs-heading" className="px-5 py-4 text-lg font-semibold text-slate-900">Cần thầy cô xử lý</h2>
+            {jobs.length === 0 && <p className="border-t border-slate-200 px-5 py-6 text-slate-600">Thầy cô đã xử lý hết. Bài học sinh vừa nộp sẽ hiện ở đây khi chấm xong.</p>}
+            <ul>
+              {visible.map((job, index) => (
+                <li key={job.key} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-slate-200 px-5 py-4">
+                  <strong className="w-9 text-3xl font-semibold leading-none text-ink-600">{job.count}</strong>
+                  <div className="min-w-0 flex-[1_1_14rem]">
+                    <p className="font-semibold text-slate-900">{job.title}</p>
+                    <p className="break-words text-sm text-slate-500">{job.detail}</p>
                   </div>
-                  {selectedStudent.differentiation_band && (
-                    <span
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                        BAND_META[selectedStudent.differentiation_band].badgeClass
-                      }`}
-                    >
-                      {BAND_META[selectedStudent.differentiation_band].label}
-                    </span>
-                  )}
-                </div>
-
-                {/* Radar Chart */}
-                <div className="mt-4 rounded-xl border border-slate-200/80 bg-white p-4">
-                  <AbilityRadarChart abilities={selectedStudent.abilities} size={255} />
-                </div>
-              </div>
-
-              {/* Tab Content */}
-              <div className="p-5">
-                  <div className="space-y-4">
-                    <div className="space-y-3">
-                      {GDPT_DIMENSIONS.map((dim) => {
-                        const val = editScores[dim.code] ?? 5;
-                        return (
-                          <div key={dim.code} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-medium text-slate-700">{dim.name}</span>
-                              <span className="font-mono font-semibold text-blue-700">
-                                {val.toFixed(1)} / 10
-                              </span>
-                            </div>
-                            <input
-                              type="range"
-                              min={1}
-                              max={10}
-                              step={0.5}
-                              value={val}
-                              onChange={(e) =>
-                                setEditScores((prev) => ({
-                                  ...prev,
-                                  [dim.code]: Number(e.target.value),
-                                }))
-                              }
-                              className="w-full accent-blue-600"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 pt-2 border-t border-slate-100">
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Chế độ hồ sơ năng lực
-                        </label>
-                        <select
-                          value={editInputMode}
-                          onChange={(e) =>
-                            setEditInputMode(
-                              e.target.value as "plain_text" | "structured" | "hybrid"
-                            )
-                          }
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
-                        >
-                          <option value="hybrid">Kết hợp (5 điểm năng lực + Nhận xét GV)</option>
-                          <option value="structured">Theo thang điểm 5 năng lực GDPT 2018</option>
-                          <option value="plain_text">Ưu tiên nhận xét tự do của giáo viên</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-slate-700 mb-1">
-                          Nhận xét của giáo viên
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={editPlainText}
-                          onChange={(e) => setEditPlainText(e.target.value)}
-                          placeholder="Ví dụ: Học sinh tính nhẩm nhanh nhưng hay quên điều kiện xác định..."
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                        />
-                      </div>
-
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleSaveTeacherUpdate}
-                      disabled={savingEdit}
-                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 transition"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {savingEdit ? "Đang lưu..." : "Lưu hiệu chỉnh hồ sơ"}
-                    </button>
-                  </div>
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Modal: Tạo lớp mới */}
-      {showNewClass && (
-        <Modal title="Tạo lớp học mới" onClose={() => setShowNewClass(false)}>
-          <form onSubmit={handleCreateClassroom} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tên lớp *</label>
-              <input
-                type="text"
-                required
-                value={newClassName}
-                onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="Ví dụ: Lớp 5A1 - Toán Tiểu học"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Khối lớp (1–12)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={newClassGrade}
-                  onChange={(e) => setNewClassGrade(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Năm học</label>
-                <input
-                  type="text"
-                  value={newClassYear}
-                  onChange={(e) => setNewClassYear(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewClass(false)}
-                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600"
-              >
-                Hủy
+                  <Link href={job.href} aria-label={`${job.action}: ${job.detail}`}
+                    className={`inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-semibold ${
+                      index === 0 ? "border-ink-600 bg-ink-600 text-white hover:bg-ink-700" : "border-ink-300 bg-white text-ink-600 hover:bg-ink-50"
+                    }`}>
+                    {job.action}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {jobs.length > PREVIEW && (
+              <button type="button" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}
+                className="min-h-12 w-full border-t border-slate-200 text-sm font-semibold text-ink-600 hover:bg-ink-50">
+                {showAll ? "Thu gọn" : `Xem thêm ${jobs.length - PREVIEW} việc`}
               </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
-              >
-                Tạo lớp
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
+            )}
+          </section>
 
-      {/* Modal: Thêm học sinh */}
-      {showNewStudent && activeClass && (
-        <Modal
-          title={`Thêm học sinh vào ${activeClass.name}`}
-          onClose={() => setShowNewStudent(false)}
-        >
-          <form onSubmit={handleCreateStudent} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Họ và tên *</label>
-                <input
-                  type="text"
-                  required
-                  value={newStudentName}
-                  onChange={(e) => setNewStudentName(e.target.value)}
-                  placeholder="Nguyễn Văn An"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Mã học sinh</label>
-                <input
-                  type="text"
-                  value={newStudentCode}
-                  onChange={(e) => setNewStudentCode(e.target.value)}
-                  placeholder="HS5A1-06"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-mono"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nhận xét ban đầu của giáo viên
-              </label>
-              <textarea
-                rows={3}
-                value={newStudentNote}
-                onChange={(e) => setNewStudentNote(e.target.value)}
-                placeholder="Mô tả ngắn năng lực hiện tại (sau khi tạo có thể chỉnh 5 thanh trượt điểm 1–10)"
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowNewStudent(false)}
-                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600"
-              >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
-              >
-                Thêm học sinh
-              </button>
-            </div>
-          </form>
-        </Modal>
+          <Attention classId={classId} overview={data.overview} />
+        </>
       )}
     </div>
   );
 }
 
-function Modal({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: React.ReactNode;
-}) {
+function Attention({ classId, overview }: { classId: string; overview: ClassroomOverview }) {
+  const { attention, common_errors: errors } = overview;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="p-5">{children}</div>
+    <section aria-labelledby="attention-heading" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 px-5 py-2.5">
+        <h2 id="attention-heading" className="text-lg font-semibold text-slate-900">Học sinh cần chú ý</h2>
+        <Link href={`/classrooms/${classId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-ink-600 underline underline-offset-4 hover:text-ink-700">Tổng quan lớp</Link>
       </div>
-    </div>
+      {attention.length === 0
+        ? <p className="border-t border-slate-200 px-5 py-6 text-slate-600">Chưa có em nào cần chú ý trong {overview.days} ngày qua.</p>
+        : (
+          <ul>
+            {attention.slice(0, 8).map((student) => (
+              <li key={student.student_id} className="flex flex-wrap items-baseline gap-x-5 gap-y-1 border-t border-slate-200 px-5 py-3">
+                <p className="flex-[0_1_13rem] font-semibold text-slate-900">
+                  {student.profile_id
+                    ? <Link href={`/students/${student.profile_id}`} className="hover:text-ink-600 hover:underline">{student.full_name}</Link>
+                    : student.full_name}
+                </p>
+                <p className="flex-[1_1_16rem] text-slate-600">{student.reasons.map(({ text }) => text).join(" ")}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      {errors.length > 0 && (
+        <p className="border-t border-slate-200 bg-slate-50 px-5 py-3.5 text-slate-600">
+          <strong className="font-semibold text-slate-900">Lỗi cả lớp hay gặp: </strong>
+          {errors.slice(0, 3).map(({ error_type, student_count }) => `${error_type} (${student_count} em)`).join(", ")}
+        </p>
+      )}
+    </section>
   );
 }

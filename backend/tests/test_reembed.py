@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from app import reembed
+from app.auth import User
 from app.routers.vectors import _build_node_points
 from app.routers import materials
 
@@ -94,10 +95,19 @@ class ReembeddingTests(unittest.TestCase):
 
     def test_document_delete_also_cleans_archived_vectors(self):
         doc_id = uuid4()
+        admin = User(
+            id=uuid4(),
+            username="admin",
+            full_name="Quản trị viên",
+            role="admin",
+            student_id=None,
+            must_change_password=False,
+        )
         connection = MagicMock()
         cursor = connection.cursor.return_value.__enter__.return_value
         cursor.fetchone.side_effect = [
             {"status": "ready", "collection_name": "new", "storage_path": "doc.pdf",
+             "uploaded_by": None,
              "metadata": {"previous_vector_collections": ["old"]}},
             {"count": 0}, {"id": doc_id},
         ]
@@ -107,6 +117,6 @@ class ReembeddingTests(unittest.TestCase):
              patch.object(materials, "delete_document_points") as delete, \
              patch.object(materials.storage_service, "delete_material_objects") as storage:
             database.return_value.__enter__.return_value = connection
-            self.assertTrue(materials.delete_document(doc_id)["deleted"])
+            self.assertTrue(materials.delete_document(doc_id, user=admin)["deleted"])
         self.assertEqual([call.args for call in delete.call_args_list], [("new", str(doc_id)), ("old", str(doc_id))])
         storage.assert_called_once_with(str(doc_id), "doc.pdf")

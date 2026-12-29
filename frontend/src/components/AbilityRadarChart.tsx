@@ -61,7 +61,7 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
               key={lv}
               points={pts}
               fill={lv === 10 ? "#F8FAFC" : "none"}
-              stroke="#E2E8F0"
+              stroke="#DAD7E6"
               strokeWidth={lv === 10 ? 1.25 : 1}
               strokeDasharray={lv === 10 ? undefined : "3 3"}
             />
@@ -78,7 +78,7 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
               y1={cy}
               x2={end.x}
               y2={end.y}
-              stroke="#E2E8F0"
+              stroke="#DAD7E6"
               strokeWidth={1}
             />
           );
@@ -93,8 +93,8 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
               x={p.x + 4}
               y={p.y + 3}
               fontSize="10"
-              fill="#94A3B8"
-              className="font-mono"
+              fill="#5A5573"
+              className="tabular-nums"
             >
               {lv}
             </text>
@@ -104,8 +104,8 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
         {/* Data polygon */}
         <polygon
           points={polygonPoints}
-          fill="rgba(37, 99, 235, 0.14)"
-          stroke="#2563EB"
+          fill="rgba(75, 46, 158, 0.14)"
+          stroke="#4B2E9E"
           strokeWidth={2}
           strokeLinejoin="round"
         />
@@ -113,7 +113,9 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
         {/* Vertex dots + interactive labels */}
         {ordered.map((d, i) => {
           const pt = dataPoints[i];
-          const labelPt = pointAt(i, 12.6);
+          const edge = pointAt(i, 10);
+          // Nhãn trên đỉnh nằm cao hơn để không đè lên thang điểm.
+          const labelPt = i === 0 ? { x: edge.x, y: edge.y - 22 } : edge;
           const isHovered = hoveredCode === d.code;
           const anchor =
             Math.abs(labelPt.x - cx) < 12
@@ -134,7 +136,7 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
                 cy={pt.y}
                 r={isHovered ? 6 : 4}
                 fill="#FFFFFF"
-                stroke="#2563EB"
+                stroke="#4B2E9E"
                 strokeWidth={2.2}
               />
               <text
@@ -143,7 +145,7 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
                 textAnchor={anchor}
                 fontSize="11"
                 fontWeight={isHovered ? 600 : 500}
-                fill={isHovered ? "#1D4ED8" : "#334155"}
+                fill={isHovered ? "#341F70" : "#3A3554"}
               >
                 {d.short}
               </text>
@@ -152,8 +154,8 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
                 y={labelPt.y + 13}
                 textAnchor={anchor}
                 fontSize="10"
-                fill="#64748B"
-                className="font-mono"
+                fill="#5A5573"
+                className="tabular-nums"
               >
                 {d.score.toFixed(1)}/10
               </text>
@@ -163,10 +165,10 @@ export function AbilityRadarChart({ abilities, size = 270 }: AbilityRadarChartPr
       </svg>
 
       {hovered ? (
-        <div className="mt-2 w-full rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
+        <div className="mt-2 w-full rounded-lg border border-ink-200 bg-ink-50/50 px-3 py-2 text-xs">
           <div className="flex items-center justify-between font-semibold text-slate-900">
             <span>{hovered.name}</span>
-            <span className="font-mono text-blue-700">
+            <span className="text-ink-700">
               {hovered.score.toFixed(1)}/10 (Mức {hovered.rounded})
             </span>
           </div>

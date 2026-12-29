@@ -19,6 +19,7 @@ from app.assessment_results import select_question_materials
 from app.routers import assessment
 from app.main import app
 from app.storage import SupabaseStorageService
+from tests.auth_helpers import signed_in
 
 
 class MaterialPipelineTests(unittest.TestCase):
@@ -177,7 +178,8 @@ class MaterialPipelineTests(unittest.TestCase):
 
     def test_material_upload_creates_only_a_temporary_job(self):
         with patch("app.routers.materials.inspect_upload", return_value={"filename": "test.pdf", "kind": "pdf", "page_count": 1}), \
-             patch.object(material_jobs, "start", return_value="test-job") as start:
+             patch.object(material_jobs, "start", return_value="test-job") as start, \
+             signed_in(app):
             response = TestClient(app).post("/api/material-jobs", data={"title": "Test", "doc_type": "reference", "grade_level": "5", "library": "reference_exams"}, files={"file": ("test.pdf", b"fake PDF", "application/pdf")})
         self.assertEqual(response.status_code, 202)
         self.assertEqual(response.json()["id"], "test-job")
@@ -488,6 +490,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(assessment, "get_settings", return_value=settings), patch.object(assessment, "get_conn", side_effect=connection), \
              patch.object(assessment, "_uploaded_parts", side_effect=uploaded), patch.object(assessment, "_retrieved_material_parts", side_effect=retrieve), \
              patch.object(assessment, "save_result", side_effect=save), \
+             patch.object(assessment, "save_assessment", side_effect=lambda *args, **kwargs: uuid4()), \
              patch.object(assessment, "save_processing_report"), \
              patch("app.agents.gemini._reserve_request", new_callable=AsyncMock), \
              patch.object(assessment.httpx, "AsyncClient", side_effect=lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs)):
@@ -604,7 +607,7 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_disconnect_cancels_the_assessment_task(self):
         event = asyncio.Event()
 
-        async def run(_form, cancelled):
+        async def run(_form, cancelled, **_kwargs):
             try:
                 await asyncio.Event().wait()
             finally:
@@ -615,9 +618,10 @@ class AssessmentDisconnectTests(unittest.IsolatedAsyncioTestCase):
             async def form(self): return {}
             async def is_disconnected(self): return True
 
-        with patch.object(assessment, "_run_assessment", side_effect=run):
+        with patch.object(assessment, "_check_classroom_access"), \
+             patch.object(assessment, "_run_assessment", side_effect=run):
             with self.assertRaises(HTTPException) as error:
-                await assessment.run_assessment(Request())
+                await assessment.run_assessment(Request(), user=SimpleNamespace(id=uuid4(), role="teacher"))
         self.assertEqual(error.exception.status_code, 499)
         self.assertTrue(event.is_set())
 

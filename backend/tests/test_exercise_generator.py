@@ -1,11 +1,12 @@
 import asyncio
+import copy
 import json
 import tempfile
 import unittest
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 import httpx
@@ -17,6 +18,7 @@ from app import practice_reviews
 from app.agents import gemini
 from app.assessment_results import INCORRECT_QUESTION_MATERIALS_FILE, load_incorrect_question_materials, save_result
 from app.routers import generator, practice_review
+from tests.auth_helpers import signed_in
 
 
 def generator_input():
@@ -25,6 +27,7 @@ def generator_input():
         return {"target_question_ids": [qid], "learning_objective": "Củng cố " + qid,
                 "difficulty": "foundation", "difficulty_reason": "Theo hồ sơ năng lực", "support": "Gợi ý từng bước"}
     return {
+        "student_profile_id": "00000000-0000-0000-0000-000000000001",
         "grade_level": 5, "learning_profile": {"plain_text_profile": "private-learner-profile", "abilities": [{"score": 2}]},
         "practice_config": quota,
         "generation_plan": {kind: [slot(f"q{1 + i % 2}") for i in range(count)] for kind, count in quota.items()},
@@ -37,6 +40,12 @@ def generator_input():
 
 
 class GeneratorTests(unittest.TestCase):
+    def setUp(self):
+        # Không gọi Gemini thật nên không chờ hạn mức 70 giây; bộ giới hạn được kiểm tra ở test_gemini.py.
+        limiter = patch.object(gemini, "_reserve_request", new_callable=AsyncMock)
+        limiter.start()
+        self.addCleanup(limiter.stop)
+
     def test_review_replaces_only_confirmed_exercises_and_keeps_old_version_on_failure(self):
         body = generator_input()
         body.update(assessment_run_id="abc", student_profile_id="student-a")
@@ -97,14 +106,28 @@ class GeneratorTests(unittest.TestCase):
         settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test",
                                    assessment_model="test-model", generator_concurrency=2)
         materials = {"nodes_by_id": {"node-a": "Tính diện tích"}, "node_ids_by_question": {"q1": ["node-a"]}}
-        with tempfile.TemporaryDirectory() as temp, \
-             patch.object(practice_reviews, "REVIEW_DIR", Path(temp)), \
+        review_store = {}
+
+        def fake_save_review(item):
+            review_store[UUID(str(item["review_id"])).hex] = copy.deepcopy(item)
+
+        def fake_load_review(review_id):
+            key = review_id.hex if isinstance(review_id, UUID) else UUID(str(review_id)).hex
+            if key not in review_store:
+                raise FileNotFoundError(key)
+            return copy.deepcopy(review_store[key])
+
+        with patch.object(practice_reviews, "save_review", side_effect=fake_save_review), \
+             patch.object(practice_reviews, "load_review", side_effect=fake_load_review), \
+             patch.object(practice_review, "_check_review_access"), \
              patch.object(generator, "load_incorrect_question_materials", return_value=materials) as load_materials, \
              patch.object(practice_review, "get_settings", return_value=settings), \
              patch.object(generator, "get_settings", return_value=settings), \
              patch.object(generator, "retrieve_reference_exams_batch", side_effect=lambda queries, **_: [[] for _ in queries]), \
+             patch.object(generator, "ensure_profile_access"), \
              patch.object(gemini, "_reserve_request"), \
-             patch.object(httpx, "AsyncClient", side_effect=lambda **_: model_client(transport=httpx.MockTransport(handler))):
+             patch.object(httpx, "AsyncClient", side_effect=lambda **_: model_client(transport=httpx.MockTransport(handler))), \
+             signed_in(app):
             client = TestClient(app)
             response = client.post("/api/practice-reviews", json=body)
             self.assertEqual(response.status_code, 200, response.text)
@@ -197,7 +220,9 @@ class GeneratorTests(unittest.TestCase):
         settings = SimpleNamespace(gemini_api_key="test", gemini_base_url="https://example.test/v1", assessment_model="gemini-3.5-flash-lite", generator_concurrency=2)
         with patch.object(generator, "get_settings", return_value=settings), \
              patch.object(generator, "retrieve_reference_exams_batch") as lookup, \
-             patch.object(generator.httpx, "AsyncClient", return_value=model_client):
+             patch.object(generator, "ensure_profile_access"), \
+             patch.object(generator.httpx, "AsyncClient", return_value=model_client), \
+             signed_in(app):
             if lookup_error:
                 lookup.side_effect = HTTPException(503, "Kho đề không khả dụng")
             else:
@@ -339,7 +364,7 @@ class GeneratorTests(unittest.TestCase):
             if invalid == "too_many": body["practice_config"]["written"] = 100
             if invalid == "mismatch": body["generation_plan"]["written"] = []
             if invalid == "unknown_question": body["generation_plan"]["written"][0]["target_question_ids"] = ["q99"]
-            with self.subTest(invalid=invalid), patch.object(generator, "get_settings") as settings:
+            with self.subTest(invalid=invalid), patch.object(generator, "get_settings") as settings, patch.object(generator, "ensure_profile_access"), signed_in(app):
                 response = TestClient(app).post("/api/generator/run", json=body)
             self.assertEqual(response.status_code, 422, response.text)
             settings.assert_not_called()
@@ -351,7 +376,7 @@ class GeneratorTests(unittest.TestCase):
             else:
                 body["practice_config"] = {kind: 0 for kind in body["practice_config"]}
                 body["generation_plan"] = {kind: [] for kind in body["generation_plan"]}
-            with patch.object(generator, "get_settings") as settings:
+            with patch.object(generator, "get_settings") as settings, patch.object(generator, "ensure_profile_access"), signed_in(app):
                 response = TestClient(app).post("/api/generator/run", json=body)
             self.assertEqual(response.status_code, 200, response.text)
             settings.assert_not_called()

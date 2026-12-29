@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     assessment_concurrency: int = Field(default=5, ge=1, le=16)
     generator_concurrency: int = Field(default=5, ge=1, le=16)
 
+    # Chấm bài online chạy nền trong tiến trình backend; chỉ bật ở một tiến trình.
+    grading_worker_enabled: bool = True
+
     # Online batch embeddings; revision identifies the model/format of an index.
     embedding_model: str = "gemini-embedding-2"
     embedding_revision: str = "gemini-embedding-2/search-result-v1"
@@ -50,9 +53,14 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_secret_key: str = ""
     supabase_storage_bucket: str = "educational-assets"
+    local_storage_dir: str = ""
 
     # Frontend CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # Phiên đăng nhập
+    session_hours: int = Field(default=168, ge=1, le=720)
+    cookie_secure: bool = False
 
     @property
     def cors_origin_list(self) -> list[str]:

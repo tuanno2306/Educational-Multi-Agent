@@ -4,6 +4,8 @@ import mimetypes
 from pathlib import Path
 
 import pypdfium2 as pdfium
+# PDFium không an toàn đa luồng; dùng chung khóa của docling để tránh đụng khi chạy song song.
+from docling.utils.locks import pypdfium2_lock
 from docx import Document
 from lxml import etree
 from PIL import Image, ImageOps
@@ -53,30 +55,41 @@ def file_parts(object_key: str, label: str, page_start: int | None = None, page_
 def file_parts_from_bytes(data: bytes, filename: str, label: str, page_start: int | None = None, page_end: int | None = None) -> list[dict]:
     suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
-        pdf = pdfium.PdfDocument(data)
+        with pypdfium2_lock:
+            pdf = pdfium.PdfDocument(data)
+            try:
+                count = len(pdf)
+            except Exception:
+                pdf.close()
+                raise
         try:
-            count = len(pdf)
             start = page_start or 1
-            end = page_end or (count if page_start is None else start)
+            end = page_end or count  # để trống trang cuối là đọc tới hết tệp
             if start > end or end > count:
                 raise ValueError(f"{label}: khoảng trang không hợp lệ. Tệp có {count} trang.")
             if end - start + 1 > MAX_PDF_PAGES:
                 raise ValueError(f"{label}: hãy chọn tối đa {MAX_PDF_PAGES} trang mỗi lần. Tệp có {count} trang.")
             parts = []
             for index in range(start - 1, end):
-                page = pdf[index]
-                try:
-                    bitmap = page.render(scale=1.5)
+                with pypdfium2_lock:
+                    page = pdf[index]
                     try:
-                        parts.append({"type": "text", "text": f"{label} — trang {index + 1}:"})
-                        parts.append(_image_part(bitmap.to_pil()))
+                        bitmap = page.render(scale=1.5)
+                        try:
+                            pil_image = bitmap.to_pil().copy()
+                        finally:
+                            bitmap.close()
                     finally:
-                        bitmap.close()
+                        page.close()
+                try:
+                    parts.append({"type": "text", "text": f"{label} — trang {index + 1}:"})
+                    parts.append(_image_part(pil_image))
                 finally:
-                    page.close()
+                    pil_image.close()
             return parts
         finally:
-            pdf.close()
+            with pypdfium2_lock:
+                pdf.close()
     if suffix == ".docx":
         document = Document(io.BytesIO(data))
         parts: list[dict] = [{"type": "text", "text": f"{label} — nội dung DOCX; công thức Office Math được biểu diễn bằng XML:"}]

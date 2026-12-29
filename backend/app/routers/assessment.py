@@ -7,8 +7,12 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from psycopg import Error as PostgresError
+from psycopg_pool import PoolTimeout
 
+from app.access import require_classroom
+from app.ai_usage import track_ai
 from app.agents.assessment_baseline import (
     ANSWER_READER_MAX_TOKENS, ANSWER_READER_THINKING_LEVEL, ASSESSMENT_MAX_TOKENS,
     ASSESSMENT_READ_TIMEOUT_SECONDS, ASSESSMENT_THINKING_LEVEL, RECOMMENDATION_THINKING_LEVEL, AnswerReaderError,
@@ -18,12 +22,14 @@ from app.agents.assessment_pdf_text import embedded_text_parts
 from app.agents.gemini import model_error_detail
 from app.agents.practice import PracticeConfig
 from app.assessment_results import AssessmentMaterials, save_result, select_question_materials, save_processing_report
+from app.auth import User, require_staff
 from app.observability import bind_log_context, event, log_step, timed
 from app.processing_timings import collect_timings, processing_step, profile_step
 from app.config import get_settings
 from app.db import get_conn
 from app.learning_profile import build_learning_profile
 from app.multimodal import file_parts_from_bytes, inspect_upload
+from app.result_store import save_assessment
 from app.routers.vectors import expand_materials, retrieve_materials_batch
 from app.storage import storage_service
 
@@ -116,34 +122,52 @@ def _retrieved_material_parts(questions: list[dict], hint: str, doc_ids: list[UU
 
 
 
+def _check_classroom_access(form, user: User) -> None:
+    raw_config = form.get("config")
+    if not raw_config:
+        raise HTTPException(400, "Thiếu cấu hình đánh giá.")
+    try:
+        config = json.loads(str(raw_config))
+        if not isinstance(config, dict) or "classroom_id" not in config:
+            raise ValueError("Thiếu classroom_id")
+        classroom_id = UUID(str(config["classroom_id"]))
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(400, "Cấu hình lớp học không hợp lệ.") from exc
+
+    with get_conn() as conn, conn.cursor() as cur:
+        require_classroom(cur, user, classroom_id)
+
+
 @router.post("/run")
-async def run_assessment(request: Request):
+async def run_assessment(request: Request, user: User = Depends(require_staff)):
     with log_step("assessment.upload.receive"):
         form = await request.form()
+    await asyncio.to_thread(_check_classroom_access, form, user)
     cancelled = threading.Event()
-    task = asyncio.create_task(_run_assessment(form, cancelled))
-    try:
-        while not task.done():
-            await asyncio.wait({task}, timeout=0.5)
-            if not task.done() and await request.is_disconnected():
+    with track_ai(user.id, "assessment"):
+        task = asyncio.create_task(_run_assessment(form, cancelled, created_by=user.id))
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=0.5)
+                if not task.done() and await request.is_disconnected():
+                    cancelled.set()
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+                    raise HTTPException(499, "Đã hủy đánh giá")
+            return await task
+        finally:
+            if not task.done():
                 cancelled.set()
                 task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-                raise HTTPException(499, "Đã hủy đánh giá")
-        return await task
-    finally:
-        if not task.done():
-            cancelled.set()
-            task.cancel()
 
 
-async def _run_assessment(form, cancelled):
+async def _run_assessment(form, cancelled, *, created_by=None):
     run_id = str(uuid4())
     with collect_timings("assessment") as timings, bind_log_context(run_id=run_id), log_step("assessment.total") as metrics:
-        result = await _run_assessment_impl(form, cancelled, run_id)
+        result = await _run_assessment_impl(form, cancelled, run_id, created_by=created_by)
         metrics.update(students=len(result["results"]), succeeded=sum(not row.get("error") for row in result["results"]),
                        failed=sum(bool(row.get("error")) for row in result["results"]), warnings=len(result["warnings"]))
         metrics["status"] = "partial_error" if metrics["failed"] else "ok"
@@ -155,7 +179,7 @@ async def _run_assessment(form, cancelled):
         return result
 
 
-async def _run_assessment_impl(form, cancelled, run_id):
+async def _run_assessment_impl(form, cancelled, run_id, *, created_by=None):
     try:
         config = json.loads(str(form.get("config", "{}")))
         classroom_id = UUID(config["classroom_id"])
@@ -349,6 +373,25 @@ async def _run_assessment_impl(form, cancelled, run_id):
                 except (OSError, ValueError):
                     logger.error("Không thể lưu kết quả assessment run=%s position=%s", run_id, position)
                     record["save_error"] = "Không thể lưu kết quả ra folder; kết quả vẫn hiển thị trên UI."
+                try:
+                    result_id = await asyncio.to_thread(
+                        save_assessment,
+                        record,
+                        run_id=run_id,
+                        classroom_id=classroom_id,
+                        created_by=created_by,
+                        materials=incorrect_question_materials,
+                    )
+                    record["result_id"] = str(result_id)
+                except (PostgresError, PoolTimeout, OSError, RuntimeError, ValueError) as exc:
+                    logger.error(
+                        "Không thể lưu kết quả chấm vào cơ sở dữ liệu run=%s position=%s: %s",
+                        run_id, position, type(exc).__name__,
+                    )
+                    db_error = "Không thể lưu kết quả vào cơ sở dữ liệu; kết quả vẫn hiển thị trên UI."
+                    record["save_error"] = (
+                        f"{record['save_error']} {db_error}" if record.get("save_error") else db_error
+                    )
                 student_metrics.update(questions=len(parsed_questions or []), success=not bool(record.get("error")), error_stage=record.get("error_stage"), retrieval_seconds=record["retrieval_seconds"])
                 student_metrics["status"] = "error" if record.get("error") else "ok"
                 if stop_shared:

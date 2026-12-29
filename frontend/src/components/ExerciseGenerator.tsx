@@ -9,13 +9,13 @@ import type { GeneratorInput, GeneratorResult, PracticeReview as Review } from "
 import { PracticePaper } from "./PracticePaper";
 import { PracticeReview } from "./PracticeReview";
 
-export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
+export function ExerciseGenerator({ input, nameOf = String }: { input: GeneratorInput; nameOf?: (id: string) => string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<GeneratorResult | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const request = useRef<AbortController | null>(null);
-  const incorrectCount = new Set(input.groups.flatMap((group) => group.source_question_ids)).size;
+  const targetCount = new Set(input.groups.flatMap((group) => group.source_question_ids)).size;
   const total = Object.values(input.practice_config).reduce((sum, count) => sum + count, 0);
   const plannedCount = Object.values(input.generation_plan).reduce((sum, slots) => sum + slots.length, 0);
   const generatedCount = result?.sections.reduce((sum, section) => sum + section.exercises.length, 0) ?? 0;
@@ -36,7 +36,7 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
   }, [busy]);
 
   async function generate() {
-    if (request.current || !incorrectCount || !total || plannedCount !== total) return;
+    if (request.current || !targetCount || !total || plannedCount !== total) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -58,12 +58,12 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
   return <section className="mt-5 space-y-4 border-t border-slate-200 pt-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h4 className="font-semibold text-slate-900">Đề luyện cá nhân theo câu sai</h4>
-        <p className="mt-1 text-xs text-slate-500">{incorrectCount ? `${incorrectCount} câu sai · ${total} câu luyện cho toàn bộ đề.` : "Không có câu sai khớp với đề đã tách để sinh bài luyện."}</p>
+        <h4 className="font-semibold text-slate-900">Đề luyện cá nhân theo câu cần luyện</h4>
+        <p className="mt-1 text-xs text-slate-500">{targetCount ? `${targetCount} câu cần luyện · ${total} câu luyện cho toàn bộ đề.` : "Không có câu cần luyện khớp với đề đã tách để sinh bài luyện."}</p>
         <p className="mt-1 text-xs text-slate-500">{questionFormats.filter(({ key }) => input.practice_config[key] > 0).map(({ key, title }) => `${input.practice_config[key]} ${title.toLowerCase()}`).join(" · ") || "Đã chọn chỉ đánh giá, không sinh bài luyện."}</p>
       </div>
-      {!review && incorrectCount > 0 && total > 0 && <button type="button" disabled={busy || plannedCount !== total} onClick={generate}
-        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+      {!review && targetCount > 0 && total > 0 && <button type="button" disabled={busy || plannedCount !== total} onClick={generate}
+        className="inline-flex items-center gap-2 rounded-lg bg-ink-600 px-4 py-2 text-sm font-semibold text-white hover:bg-ink-700 disabled:opacity-50">
         {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
         {busy ? "Đang sinh đề…" : result ? "Sinh lại đề luyện" : "Sinh đề luyện"}
       </button>}
@@ -74,7 +74,7 @@ export function ExerciseGenerator({ input }: { input: GeneratorInput }) {
         <h5 className="font-semibold">{title}</h5>
         {input.generation_plan[key].map((slot, index) => <div key={index} className="rounded-lg bg-slate-50 p-3">
           <p>{index + 1}. {slot.learning_objective}</p>
-          <p className="mt-1 text-xs text-slate-500">Từ {slot.target_question_ids.join(", ")} · {difficultyLabels[slot.difficulty]}</p>
+          <p className="mt-1 text-xs text-slate-500">Từ {slot.target_question_ids.map(nameOf).join(", ")} · {difficultyLabels[slot.difficulty]}</p>
           <p className="mt-1 text-xs text-slate-600">{slot.difficulty_reason}</p>
           {slot.support && <p className="mt-1 text-xs text-slate-600">Hỗ trợ: {slot.support}</p>}
         </div>)}

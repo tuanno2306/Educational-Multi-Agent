@@ -1,49 +1,68 @@
 """Persist practice paper versions and merge targeted revisions."""
 
 import copy
-import json
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 from uuid import UUID, uuid4
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.agents.exercise_evaluator import exercise_id
 from app.agents.exercise_generator import SectionRevision
-from app.config import ROOT_DIR
-
-
-REVIEW_DIR = ROOT_DIR / "output" / "practice-reviews"
+from app.db import get_conn
 
 
 def load_review(review_id: UUID):
-    return json.loads((REVIEW_DIR / f"{review_id.hex}.json").read_text(encoding="utf-8"))
+    rid = review_id if isinstance(review_id, UUID) else UUID(str(review_id))
+    with get_conn() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            "SELECT data FROM public.practice_reviews WHERE id = %s",
+            (rid,),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise FileNotFoundError(str(rid))
+    return row["data"]
 
 
 def save_review(review):
-    REVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    path = REVIEW_DIR / f"{UUID(review['review_id']).hex}.json"
-    temporary = None
-    try:
-        with NamedTemporaryFile(mode="w", dir=REVIEW_DIR, encoding="utf-8", delete=False) as file:
-            temporary = Path(file.name)
-            json.dump(review, file, ensure_ascii=False, indent=2)
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+    review_id = UUID(str(review["review_id"]))
+    profile_id = UUID(str(review["generator_input"]["student_profile_id"]))
+    raw_created_by = review.get("created_by")
+    created_by = UUID(str(raw_created_by)) if raw_created_by else None
+    approved_version_id = review.get("approved_version_id")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO public.practice_reviews
+              (id, profile_id, created_by, approved_version_id, data)
+            VALUES (%s, %s, %s, %s, %s::jsonb)
+            ON CONFLICT (id) DO UPDATE
+            SET data = EXCLUDED.data,
+                approved_version_id = EXCLUDED.approved_version_id,
+                updated_at = now()
+            """,
+            (review_id, profile_id, created_by, approved_version_id, Jsonb(review)),
+        )
+        conn.commit()
 
 
 def new_version(paper, revision=None):
     return {"version_id": uuid4().hex, "paper": paper, "evaluation": None, "revision": revision}
 
 
-def start_review(payload, paper, materials):
+def start_review(payload, paper, materials, created_by=None):
     for section in paper["sections"]:
         for index, exercise in enumerate(section["exercises"]):
             exercise["exercise_id"] = exercise_id(section["question_type"], index)
     version = new_version(paper)
     review = {
-        "review_id": uuid4().hex, "generator_input": payload.model_dump(), "materials": materials,
-        "versions": [version], "approved_version_id": None, "pending_proposal": None,
+        "review_id": uuid4().hex,
+        "created_by": str(created_by) if created_by else None,
+        "generator_input": payload.model_dump(),
+        "materials": materials,
+        "versions": [version],
+        "approved_version_id": None,
+        "pending_proposal": None,
     }
     save_review(review)
     return review
