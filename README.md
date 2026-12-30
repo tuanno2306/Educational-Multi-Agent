@@ -47,6 +47,17 @@ Slide dự án: [EduAgent Studio](https://docs.google.com/presentation/d/17OFQ3H
 └── .env.example         # Mẫu cấu hình môi trường
 ```
 
+## Cấu hình `.env`
+
+Docker đọc file `.env`; `.env.example` chỉ là file mẫu. Cấu hình các giá trị sau trong `.env`:
+
+- `SUPABASE_DB_URL` để kết nối database đã chuẩn bị.
+- OpenRouter là provider LLM mặc định trong file mẫu: đặt `LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY` và `OPENROUTER_BASE_URL`. `ASSESSMENT_MODEL` chọn model; mẫu hiện đặt `qwen/qwen3.7-flash`.
+- Gemini là phương án thay thế thủ công cho tác vụ LLM: đổi `LLM_PROVIDER=gemini`, đặt `GEMINI_API_KEY` và chọn `ASSESSMENT_MODEL` phù hợp. Ứng dụng không tự chuyển sang Gemini khi OpenRouter lỗi.
+- Cấu hình `SUPABASE_URL` và `SUPABASE_SECRET_KEY` để lưu tệp; `QDRANT_URL` và `QDRANT_API_KEY` cho tìm kiếm vector.
+
+Lưu ý: file mẫu đặt `EMBEDDING_PROVIDER=gemini`, nên `GEMINI_API_KEY` vẫn cần cho embedding/RAG, kể cả khi OpenRouter đang xử lý sinh và chấm bài.
+
 ## Chạy trên Windows
 
 Yêu cầu Docker Engine hoặc Docker Desktop. Database và tài khoản quản trị đã được chuẩn bị sẵn.
@@ -56,12 +67,6 @@ Nếu chưa có `.env`, tạo từ file mẫu:
 ```powershell
 Copy-Item .env.example .env
 ```
-
-Trong `.env`, đặt cần đặt các biến sau:
-
-- `GEMINI_API_KEY` cho các chức năng AI.
-- `SUPABASE_DB_URL` để kết nối tới database, `SUPABASE_URL` và `SUPABASE_SECRET_KEY` để lưu tệp.
-- `QDRANT_URL` và `QDRANT_API_KEY` cho tìm kiếm vector.
 
 Tại thư mục gốc của project, khởi động app:
 
@@ -77,21 +82,16 @@ Xem log hoặc dừng app:
 docker compose logs -f app
 docker compose down
 ```
+
 ## Chạy trên Linux
 
-Tại thư mục gốc của project, tạo `.env` từ file mẫu nếu chưa có:
+Yêu cầu Docker Engine và Docker Compose. Tại thư mục gốc, tạo `.env` từ file mẫu nếu chưa có:
 
 ```bash
 cp -n .env.example .env
 ```
 
-Trong `.env`, đặt cần đặt các biến sau:
-
-- `GEMINI_API_KEY` cho các chức năng AI.
-- `SUPABASE_DB_URL` để kết nối tới database, `SUPABASE_URL` và `SUPABASE_SECRET_KEY` để lưu tệp.
-- `QDRANT_URL` và `QDRANT_API_KEY` cho tìm kiếm vector.
-
-Sau đó khởi động app:
+Khởi động app:
 
 ```bash
 docker compose up --build -d
