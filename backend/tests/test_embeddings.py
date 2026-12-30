@@ -46,6 +46,26 @@ class GeminiEmbeddingTests(unittest.TestCase):
         self.assertEqual(len(self.run_request([f"Câu {i}" for i in range(53)], "query", handler)), 53)
         self.assertEqual(sizes, [40, 13])
 
+    def test_nvidia_query_uses_native_input_type_and_preserves_vector_order(self):
+        settings = self.settings(llm_provider="nvidia", nvidia_base_url="https://example.test/v1",
+                                 nvidia_api_key="nvidia-test", embedding_model="nvidia/test")
+
+        def handler(request):
+            self.assertEqual(request.url.path, "/v1/embeddings")
+            self.assertEqual(request.headers["Authorization"], "Bearer nvidia-test")
+            self.assertEqual(json.loads(request.content), {
+                "model": "nvidia/test", "input": ["first", "second"], "input_type": "query",
+                "encoding_format": "float", "dimensions": 2,
+            })
+            return httpx.Response(200, json={"data": [
+                {"index": 1, "embedding": [0, 4]}, {"index": 0, "embedding": [3, 0]},
+            ]})
+
+        client_type = httpx.Client
+        with patch.object(embeddings, "get_settings", return_value=settings), \
+             patch.object(embeddings.httpx, "Client", side_effect=lambda **kw: client_type(transport=httpx.MockTransport(handler), **kw)):
+            self.assertEqual(embeddings.embed_texts(["first", "second"], "query"), [[1, 0], [0, 1]])
+
     def test_more_than_100_nodes_waits_and_shares_budget_with_queries(self):
         clock = [0.]
         requests = []

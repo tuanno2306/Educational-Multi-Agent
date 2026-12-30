@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from app.agents.batches import bounded_map
 from app.processing_timings import processing_step, profile_step
-from app.agents.gemini import ModelResponseError, generate_json, model_error_detail
+from app.agents.provider import ModelResponseError, generate_json, model_error_detail
 from app.observability import bind_log_context, event, timed
 from app.agents.practice import GenerationPlan, PracticeConfig, generation_plan_schema
 
@@ -18,9 +18,10 @@ from app.agents.practice import GenerationPlan, PracticeConfig, generation_plan_
 ASSESSMENT_READ_TIMEOUT_SECONDS = 600
 ANSWER_READER_MAX_TOKENS = 32768
 ASSESSMENT_MAX_TOKENS = 32768
-ANSWER_READER_THINKING_LEVEL = "LOW"
-ASSESSMENT_THINKING_LEVEL = "MEDIUM"
-RECOMMENDATION_THINKING_LEVEL = "LOW"
+OPENROUTER_QUESTION_MAX_TOKENS = 8192
+ANSWER_READER_THINKING_LEVEL = "MINIMAL"
+ASSESSMENT_THINKING_LEVEL = "MINIMAL"
+RECOMMENDATION_THINKING_LEVEL = "MINIMAL"
 ASSESSMENT_TIMEOUT = httpx.Timeout(connect=30, read=ASSESSMENT_READ_TIMEOUT_SECONDS, write=60, pool=30)
 logger = logging.getLogger("eduagent")
 
@@ -189,6 +190,12 @@ q11b khi tách riêng các ý. Không đổi cách tách chỉ để khớp số
 Nếu một ý cần dữ kiện của ý khác, chép phần dẫn cần thiết hoặc dùng references.
 diagram_description mô tả hình và dữ kiện in sẵn, không có hình thì chuỗi rỗng.
 references chứa mã câu/ý được tham chiếu. source_pages liệt kê trang PDF đề liên quan.
+Mỗi reference phải trùng chính xác một id có trong questions, không dùng nhãn như
+"Bài 1" hoặc "Câu 9" làm reference. Nhãn gốc phải nằm trong text.
+Khi tách bài nhiều ý, chép đủ phần dẫn chung vào text của từng ý cần phần dẫn đó.
+Ví dụ bài toán có số lượng ban đầu, kích thước hoặc đơn giá chung thì giữ nguyên
+các dữ kiện ấy ở mỗi ý; không thay phần dẫn bằng tham chiếu tới mã bài cha bị bỏ.
+Nếu ý tự hiểu được mà không dùng kết quả câu khác, references=[].
 Trong readback, question_id trỏ đến câu/ý tương ứng; part_label giữ nhãn gốc,
 part_id ghi nhãn ý nếu có, không có thì chuỗi rỗng. Không gộp các ý độc lập.
 Chép mọi câu/ý và bài làm đọc được, kể cả bỏ trống; options giữ đầy đủ phương án.
@@ -216,6 +223,20 @@ def validate_worksheet(payload, *, debug=None, use_answer_key=False):
     schema = AnswerKeyWorksheetOutput if use_answer_key else WorksheetOutput
     result = schema.model_validate(payload)
     questions = [question.model_dump() for question in result.questions]
+    by_id = {question["id"]: question for question in questions}
+    for question in questions:
+        normalized = []
+        for ref in question["references"]:
+            # Some readers omit the parent node and place its shared wording in
+            # the first subquestion. Reuse that explicit context when available.
+            first = by_id.get(ref + "a") if ref not in by_id else None
+            if first and question["id"].startswith(ref) and re.fullmatch(
+                re.escape(ref) + r"[a-z]", question["id"]
+            ) and re.match(r"^(?:Bài|Câu)\s+\d+", first["text"], re.IGNORECASE):
+                ref = first["id"]
+            if ref != question["id"] and ref not in normalized:
+                normalized.append(ref)
+        question["references"] = normalized
     readback = validate_readback({"readback": [item.model_dump() for item in result.readback]}, None,
                                 debug=debug, use_answer_key=use_answer_key)
     if debug is not None:
@@ -270,9 +291,17 @@ async def read_answers(client, settings, questions, *, exam, answer, debug, answ
     if reply.truncated:
         raise AnswerReaderError(f"Agent đọc bài hết ngân sách thinking + JSON ({ANSWER_READER_MAX_TOKENS} token); chưa chạy assessment")
     if reply.finish_reason not in (None, "stop"):
-        raise AnswerReaderError(f"Gemini dừng đọc bài ({reply.finish_reason}).")
+        raise AnswerReaderError(f"Model dừng đọc bài ({reply.finish_reason}).")
     try:
         parsed = json.loads(reply.text)
+        # Some JSON-mode providers repeat question metadata in a readback row.
+        # These fields are already represented by the parsed question; discard
+        # only the redundant keys, preserving every student answer verbatim.
+        if isinstance(parsed, dict) and isinstance(parsed.get("readback"), list):
+            for row in parsed["readback"]:
+                if isinstance(row, dict):
+                    for field in ("diagram_description", "references", "source_pages"):
+                        row.pop(field, None)
         if extract_questions:
             questions, readback = validate_worksheet(parsed, debug=debug, use_answer_key=use_answer_key)
         else:
@@ -443,14 +472,23 @@ async def grade_questions(client, settings, *, questions, profile, teacher_feedb
         try:
             reply = await generate_json(
                 client, settings, instruction=grading_instruction, parts=parts, schema=QuestionResult,
-                max_tokens=ASSESSMENT_MAX_TOKENS, thinking_level=ASSESSMENT_THINKING_LEVEL,
+                max_tokens=OPENROUTER_QUESTION_MAX_TOKENS if getattr(settings, "llm_provider", "gemini") == "openrouter" else ASSESSMENT_MAX_TOKENS,
+                thinking_level=ASSESSMENT_THINKING_LEVEL,
                 timeout=ASSESSMENT_TIMEOUT, debug=log,
             )
             if reply.truncated:
                 raise AssessmentOutputError("Agent chấm chạm giới hạn token.")
-            if reply.finish_reason not in (None, "stop"):
-                raise AssessmentOutputError(f"Gemini dừng chấm ({reply.finish_reason}).")
+            recoverable_error = (
+                getattr(settings, "llm_provider", "gemini") == "openrouter"
+                and reply.finish_reason == "error"
+            )
+            if reply.finish_reason not in (None, "stop") and not recoverable_error:
+                raise AssessmentOutputError(f"Model dừng chấm ({reply.finish_reason}).")
             result = QuestionResult.model_validate_json(reply.text)
+            if recoverable_error:
+                log["provider_warning"] = "OpenRouter báo finish_reason=error nhưng kết quả JSON hợp lệ."
+                logger.warning("Câu %s: %s", question_id, log["provider_warning"])
+                warnings.append(f"{question_id}: nhà cung cấp báo lỗi khi kết thúc; đã nhận kết quả đúng schema, giáo viên cần đối chiếu.")
             event("assessment.question.result", correctness=result.performance.correctness, completion=result.performance.completion, errors=len(result.errors))
             logger.info("Assessment câu=%s LLM=%.1fs", question_id, log.get("latency_seconds", 0))
             return {"question_id": question_id, **result.model_dump()}
@@ -461,6 +499,8 @@ async def grade_questions(client, settings, *, questions, profile, teacher_feedb
                 detail = model_error_detail(exc.response)
                 message = f"Chưa chấm được {question_id}: HTTP {exc.response.status_code}. {detail}".strip()
             elif isinstance(exc, AssessmentOutputError):
+                message = f"Chưa chấm được {question_id}: {exc}"
+            elif isinstance(exc, ModelResponseError):
                 message = f"Chưa chấm được {question_id}: {exc}"
             if isinstance(exc, ValidationError):
                 event("assessment.question.schema_error", level=logging.ERROR, errors=exc.errors(include_input=False, include_context=False, include_url=False)[:8])

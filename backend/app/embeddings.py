@@ -21,7 +21,8 @@ def _reserve(settings, items):
     limit = settings.embedding_items_per_minute
     if not limit:
         return
-    key = (settings.gemini_base_url, settings.embedding_model, settings.gemini_api_key)
+    base_url, api_key, _ = _provider(settings)
+    key = (base_url, settings.embedding_model, api_key)
     while True:
         with _rate_lock:
             now = time.monotonic()
@@ -37,18 +38,29 @@ def _reserve(settings, items):
             time.sleep(min(delay, 60))
 
 
+def _provider(settings):
+    provider = getattr(settings, "embedding_provider", None) or getattr(settings, "llm_provider", "gemini")
+    if provider == "openrouter":
+        return settings.openrouter_base_url, settings.openrouter_api_key, "openrouter"
+    if provider == "nvidia":
+        return settings.nvidia_base_url, settings.nvidia_api_key, "nvidia"
+    return settings.gemini_base_url, settings.gemini_api_key, "gemini"
+
+
 def embedding_health(settings):
-    configured = bool(settings.gemini_api_key and not settings.gemini_api_key.startswith("your-"))
-    return {"ok": configured, "provider": "gemini", "model": settings.embedding_model,
-            "dimensions": settings.embedding_dimensions, "base_url": settings.gemini_base_url,
-            "message": "Gemini embedding đã cấu hình" if configured else "Thiếu GEMINI_API_KEY"}
+    base_url, api_key, provider = _provider(settings)
+    configured = bool(api_key and not api_key.startswith(("your-", "nvapi-your-")))
+    return {"ok": configured, "provider": provider, "model": settings.embedding_model,
+            "dimensions": settings.embedding_dimensions, "base_url": base_url,
+            "message": "Embedding đã cấu hình" if configured else "Thiếu API key cho embedding"}
 
 
 def _error_detail(response):
     try:
-        message = response.json()["error"]["message"]
+        body = response.json()
+        message = body.get("detail") or body["error"]["message"]
         return " ".join(message.split())[:500] if isinstance(message, str) else ""
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return ""
 
 
@@ -83,10 +95,16 @@ def embed_texts(texts: list[str], input_type: str) -> list[list[float]]:
     if any(not isinstance(text, str) or not text.strip() or text.startswith("data:image/") for text in texts):
         raise ValueError("RAG chỉ nhận văn bản; không gửi ảnh/base64 để tạo embedding")
     settings = get_settings()
-    if not settings.gemini_api_key:
-        raise RuntimeError("Chưa cấu hình GEMINI_API_KEY để tạo embedding")
+    base_url, api_key, provider = _provider(settings)
+    if not api_key:
+        raise RuntimeError("Chưa cấu hình API key để tạo embedding")
+    base_url = base_url.rstrip("/")
+    nvidia = provider == "nvidia"
+    compatible = provider in ("nvidia", "openrouter")
+    url = f"{base_url}/embeddings" if compatible else f"{base_url}/models/{settings.embedding_model}:batchEmbedContents"
+    headers = {"Authorization": f"Bearer {api_key}"} if compatible else {"x-goog-api-key": api_key}
     prefix = "task: search result | query: " if input_type == "query" else "title: none | text: "
-    with log_step("embedding.request", provider="gemini", model=settings.embedding_model,
+    with log_step("embedding.request", provider=provider, model=settings.embedding_model,
                   items=len(texts), input_type=input_type, dimensions=settings.embedding_dimensions):
         vectors = []
         with httpx.Client(timeout=settings.embedding_timeout_seconds) as client:
@@ -94,17 +112,24 @@ def embed_texts(texts: list[str], input_type: str) -> list[list[float]]:
             for offset in range(0, len(texts), batch_size):
                 batch = texts[offset:offset + batch_size]
                 with processing_step("embedding." + input_type, items=len(batch), capacity=batch_size, unit="nodes"):
-                    payload = {"requests": [{"model": f"models/{settings.embedding_model}",
-                        "content": {"parts": [{"text": prefix + text}]},
-                        "outputDimensionality": settings.embedding_dimensions} for text in batch]}
+                    if nvidia:
+                        payload = {"model": settings.embedding_model, "input": batch, "input_type": input_type,
+                                   "encoding_format": "float", "dimensions": settings.embedding_dimensions}
+                    elif provider == "openrouter":
+                        # Qwen embedding instructions apply to queries only.
+                        inputs = [f"Instruct: Retrieve passages relevant to the query.\nQuery: {text}"
+                                  for text in batch] if input_type == "query" else batch
+                        payload = {"model": settings.embedding_model, "input": inputs,
+                                   "encoding_format": "float"}
+                    else:
+                        payload = {"requests": [{"model": f"models/{settings.embedding_model}",
+                            "content": {"parts": [{"text": prefix + text}]},
+                            "outputDimensionality": settings.embedding_dimensions} for text in batch]}
                     started = time.monotonic()
                     for attempt in range(1, 4):
                         _reserve(settings, len(batch))
                         http_started = time.monotonic()
-                        response = client.post(
-                            f"{settings.gemini_base_url.rstrip('/')}/models/{settings.embedding_model}:batchEmbedContents",
-                            headers={"x-goog-api-key": settings.gemini_api_key}, json=payload,
-                        )
+                        response = client.post(url, headers=headers, json=payload)
                         if response.is_error:
                             exclude_duration(time.monotonic() - http_started)
                             delay = _retry_delay(response, attempt)
@@ -119,16 +144,23 @@ def embed_texts(texts: list[str], input_type: str) -> list[list[float]]:
                         break
                     try:
                         data = response.json()
-                        array = np.asarray([item["values"] for item in data["embeddings"]], dtype=np.float32)
+                        if compatible:
+                            rows = sorted(data["data"], key=lambda row: row["index"])
+                            if [row["index"] for row in rows] != list(range(len(batch))):
+                                raise ValueError("Chỉ số vector không khớp đầu vào")
+                            values = [row["embedding"] for row in rows]
+                        else:
+                            values = [row["values"] for row in data["embeddings"]]
+                        array = np.asarray(values, dtype=np.float32)
                     except (ValueError, KeyError, TypeError) as exc:
-                        raise RuntimeError("Gemini trả phản hồi embedding sai cấu trúc") from exc
+                        raise RuntimeError("Dịch vụ trả phản hồi embedding sai cấu trúc") from exc
                     if array.shape != (len(batch), settings.embedding_dimensions) or not np.all(np.isfinite(array)):
-                        raise RuntimeError("Gemini trả sai số lượng/kích thước vector embedding")
+                        raise RuntimeError("Dịch vụ trả sai số lượng/kích thước vector embedding")
                     norms = np.linalg.norm(array, axis=1, keepdims=True)
                     if np.any(norms == 0):
-                        raise RuntimeError("Gemini trả vector embedding rỗng")
+                        raise RuntimeError("Dịch vụ trả vector embedding rỗng")
                     vectors.extend((array / norms).tolist())
-                    event("embedding.batch", provider="gemini", first_item=offset + 1, items=len(batch), attempts=attempt,
+                    event("embedding.batch", provider=provider, first_item=offset + 1, items=len(batch), attempts=attempt,
                           http_status=response.status_code, seconds=round(time.monotonic() - started, 3),
                           tokens=(data.get("usageMetadata") or {}).get("totalTokenCount"))
         return vectors

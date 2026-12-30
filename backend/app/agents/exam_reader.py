@@ -6,11 +6,11 @@ import httpx
 from pydantic import Field, ValidationError
 
 from app.agents.assessment_baseline import ASSESSMENT_TIMEOUT, AnswerReaderError, StrictModel
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.processing_timings import profile_step
 
 EXAM_READER_MAX_TOKENS = 32768
-EXAM_READER_THINKING_LEVEL = "LOW"
+EXAM_READER_THINKING_LEVEL = "MINIMAL"
 
 
 class ExamOption(StrictModel):
@@ -138,7 +138,7 @@ async def read_exam(
     if reply.truncated:
         raise AnswerReaderError("Agent đọc đề chạm giới hạn token.")
     if reply.finish_reason not in (None, "stop"):
-        raise AnswerReaderError(f"Gemini dừng đọc đề ({reply.finish_reason}).")
+        raise AnswerReaderError(f"Model dừng đọc đề ({reply.finish_reason}).")
     try:
         parsed = ExamOutput.model_validate_json(reply.text)
     except ValidationError as exc:

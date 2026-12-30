@@ -371,7 +371,7 @@ export interface HealthStatus {
   services: {
     supabase_db: { ok: boolean; message: string };
     storage: { ok: boolean; message: string };
-    gemini: { ok: boolean; model: string; base_url: string; message: string };
+    generation: { provider: string; ok: boolean; model: string; base_url: string; message: string };
     embeddings: { ok: boolean; provider: string; model: string; dimensions: number; base_url: string; message: string };
   };
 }

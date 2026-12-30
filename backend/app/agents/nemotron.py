@@ -12,7 +12,9 @@ from typing import Literal
 
 import httpx
 from pydantic import BaseModel
+from app.ai_usage import record_usage
 from app.observability import event, log_step
+from app.processing_timings import processing_step
 
 
 # Retry only the provider's explicit temporary screening outage. Content
@@ -62,9 +64,11 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
     started = time.monotonic()
     debug = kwargs.get("debug")
     attempts = []
+    recorded_reply = None
     if debug is not None:
+        debug["provider"] = "nvidia"
         debug["attempts"] = attempts
-    with log_step("llm.request", call_id=uuid4().hex[:8], model=settings.assessment_model,
+    with log_step("llm.request", call_id=uuid4().hex[:8], provider="nvidia", model=settings.assessment_model,
                   schema=kwargs["schema"].__name__, thinking=kwargs["thinking_level"],
                   max_tokens=kwargs["max_tokens"], images=sum(part.get("type") == "image_url" for part in parts),
                   text_chars=sum(len(part.get("text", "")) for part in parts)) as metrics:
@@ -76,7 +80,8 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
                 attempt_started = time.monotonic()
                 event("llm.attempt.start", attempt=attempt)
                 try:
-                    reply = await _generate_json(client, settings, **kwargs)
+                    with processing_step("llm." + kwargs["schema"].__name__):
+                        reply = await _generate_json(client, settings, **kwargs)
                 except httpx.HTTPStatusError as exc:
                     response = exc.response
                     response.extensions["llm_attempts"] = attempt
@@ -94,6 +99,7 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
                     entry.update(status="cancelled" if isinstance(exc, asyncio.CancelledError) else "error", error_type=type(exc).__name__)
                     raise
                 else:
+                    recorded_reply = reply
                     entry.update(status="ok", finish_reason=reply.finish_reason)
                     break
                 finally:
@@ -102,6 +108,9 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
                 event("llm.retry.wait", next_attempt=attempt + 1, seconds=delay, reason="temporary_screening_outage")
                 await asyncio.sleep(delay)
         finally:
+            if attempts:
+                record_usage(settings.assessment_model, "ok" if recorded_reply is not None else "error",
+                             recorded_reply.usage if recorded_reply is not None else None, len(attempts))
             if debug is not None:
                 debug["latency_seconds"] = round(time.monotonic() - started, 3)
         usage = reply.usage or {}
@@ -115,14 +124,14 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
 
 async def _generate_json(
     client: httpx.AsyncClient, settings, *, instruction: str, parts: list[dict],
-    schema: type[BaseModel], max_tokens: int, thinking_level: Literal["LOW", "MEDIUM", "HIGH"],
+    schema: type[BaseModel], max_tokens: int, thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"],
     timeout: httpx.Timeout | None = None, debug: dict | None = None,
 ) -> ModelReply:
     payload = {
         "model": settings.assessment_model,
         "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": parts}],
         "max_tokens": max_tokens,
-        "reasoning_effort": thinking_level.lower(),
+        "reasoning_effort": "low" if thinking_level == "MINIMAL" else thinking_level.lower(),
         "chat_template_kwargs": {"enable_thinking": True},
         "response_format": {"type": "json_schema", "json_schema": {
             "name": schema.__name__, "strict": True, "schema": schema.model_json_schema(),

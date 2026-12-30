@@ -367,7 +367,7 @@ export default function AdminUsagePage() {
             Lượt dùng AI
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Thống kê số lượt gọi Gemini và lượng token tiêu thụ theo ngày, người dùng và chức năng.
+            Thống kê số lượt gọi AI và lượng token tiêu thụ theo ngày, người dùng và chức năng.
           </p>
         </div>
 
@@ -495,7 +495,7 @@ export default function AdminUsagePage() {
                 Chưa có dữ liệu lượt dùng AI
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Chưa có lượt gọi Gemini nào trong {data.days} ngày qua (theo giờ Việt Nam).
+                Chưa có lượt gọi AI nào trong {data.days} ngày qua (theo giờ Việt Nam).
               </p>
             </section>
           ) : (

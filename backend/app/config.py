@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,8 +24,13 @@ class Settings(BaseSettings):
     supabase_db_url: str = ""
 
     # Gemini online generation; concurrency is controlled by the agent callers.
+    llm_provider: Literal["gemini", "nvidia", "openrouter"] = "gemini"
+    openrouter_api_key: str = ""
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    nvidia_api_key: str = ""
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     assessment_model: str = "gemini-3.5-flash-lite"
     # Shared generation budget: at most this many attempts per rolling 70 s.
     gemini_requests_per_window: int = Field(default=15, ge=1, le=15)
@@ -34,6 +40,8 @@ class Settings(BaseSettings):
     # Chấm bài online chạy nền trong tiến trình backend; chỉ bật ở một tiến trình.
     grading_worker_enabled: bool = True
 
+    # Embeddings may retain a separate provider for an existing vector index.
+    embedding_provider: Literal["gemini", "nvidia", "openrouter"] | None = None
     # Online batch embeddings; revision identifies the model/format of an index.
     embedding_model: str = "gemini-embedding-2"
     embedding_revision: str = "gemini-embedding-2/search-result-v1"
@@ -63,8 +71,26 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
 
     @property
+    def ai_api_key(self) -> str:
+        return configured_ai_key(self)
+
+    @property
+    def ai_base_url(self) -> str:
+        if self.llm_provider == "openrouter":
+            return self.openrouter_base_url
+        return self.nvidia_base_url if self.llm_provider == "nvidia" else self.gemini_base_url
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+def configured_ai_key(settings) -> str:
+    if getattr(settings, "llm_provider", "gemini") == "openrouter":
+        return settings.openrouter_api_key
+    if getattr(settings, "llm_provider", "gemini") == "nvidia":
+        return settings.nvidia_api_key
+    return settings.gemini_api_key
 
 
 @lru_cache

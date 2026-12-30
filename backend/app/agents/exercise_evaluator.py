@@ -9,9 +9,10 @@ from pydantic import Field, ValidationError
 from app.agents.batches import bounded_map
 from app.processing_timings import profile_step
 from app.agents.exercise_generator import GENERATOR_MAX_TOKENS, GENERATOR_THINKING_LEVEL
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS, PracticeModel
 from app.assessment_results import AssessmentMaterials, select_question_materials
+from app.observability import event
 
 
 class Check(PracticeModel):
@@ -145,7 +146,9 @@ def _validate_section(result: EvaluationSection, exercises, materials: Assessmen
             )
         for name, check in checks:
             if name != "knowledge_scope" and check.evidence_node_ids:
-                raise EvaluationOutputError("Báo cáo viện dẫn học liệu ở sai tiêu chí.")
+                event("evaluator.unused_citations", exercise_id=exercise["exercise_id"],
+                      criterion=name, citations=len(check.evidence_node_ids))
+                check.evidence_node_ids = []
             if check.status != "pass" and not (check.observation or "").strip():
                 raise EvaluationOutputError("Báo cáo thiếu lý do cho một nhận xét.")
             if check.status == "needs_revision" and not (check.suggestion or "").strip():
@@ -153,7 +156,38 @@ def _validate_section(result: EvaluationSection, exercises, materials: Assessmen
     return [reviewed[exercise["exercise_id"]] for exercise in exercises]
 
 
-async def evaluate_paper(client, settings, *, version_id, sections, plan, learning_profile, materials):
+async def evaluate_paper(client, settings, *, version_id, sections, plan, learning_profile, materials,
+                         previous_version=None, revision_targets=()):
+    previous_exercises = {}
+    previous_results = {}
+    if previous_version and previous_version.get("evaluation"):
+        previous_exercises = {
+            exercise["exercise_id"]: (section["question_type"], exercise)
+            for section in previous_version["paper"]["sections"] for exercise in section["exercises"]
+        }
+        previous_results = {
+            item["exercise_id"]: EvaluatedExercise.model_validate(item)
+            for item in previous_version["evaluation"]["exercises"]
+        }
+    targets = set(revision_targets)
+    retained = {}
+    pending = []
+    for section in sections:
+        kind = section["question_type"]
+        slots = getattr(plan, kind)
+        selected, selected_slots = [], []
+        for index, exercise in enumerate(section["exercises"]):
+            eid = exercise["exercise_id"]
+            if (eid not in targets and previous_exercises.get(eid) == (kind, exercise)
+                    and eid in previous_results):
+                retained[eid] = previous_results[eid].model_copy(deep=True)
+            else:
+                selected.append(exercise)
+                if index < len(slots):
+                    selected_slots.append(slots[index].model_dump())
+        if selected:
+            pending.append({"question_type": kind, "exercises": selected, "section_plan": selected_slots})
+
     async def evaluate_section(section):
         kind = section["question_type"]
         exercises = section["exercises"]
@@ -161,12 +195,15 @@ async def evaluate_paper(client, settings, *, version_id, sections, plan, learni
         selected = select_question_materials(materials, source_ids)
         result = await _structured_reply(client, settings, EVALUATOR_INSTRUCTION, {
             "question_type": kind, "exercises": exercises, "learning_profile": learning_profile,
-            "section_plan": [slot.model_dump() for slot in getattr(plan, kind)], "assessment_materials": selected,
+            "section_plan": section["section_plan"], "assessment_materials": selected,
         }, EvaluationSection)
         return _validate_section(result, exercises, selected)
 
-    batches = await bounded_map(sections, evaluate_section, settings.generator_concurrency, label="evaluator.sections")
-    exercises = [exercise for batch in batches for exercise in batch]
+    event("evaluator.scope", reused=len(retained), requests=len(pending),
+          exercises=sum(len(section["exercises"]) for section in pending))
+    batches = await bounded_map(pending, evaluate_section, settings.generator_concurrency, label="evaluator.sections")
+    results = {**retained, **{item.exercise_id: item for batch in batches for item in batch}}
+    exercises = [results[exercise["exercise_id"]] for section in sections for exercise in section["exercises"]]
     needs_revision = sum(any(check.status == "needs_revision" for _, check in item.checks) for item in exercises)
     missing_evidence = sum(any(check.status == "insufficient_evidence" for _, check in item.checks) for item in exercises)
     structure = check_paper_structure(sections, plan)

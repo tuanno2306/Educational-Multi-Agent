@@ -7,11 +7,11 @@ import httpx
 from pydantic import Field, ValidationError
 
 from app.agents.assessment_baseline import Error, Performance, StrictModel
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.processing_timings import profile_step
 
 GRADER_MAX_TOKENS = 32768
-GRADER_THINKING_LEVEL = "MEDIUM"
+GRADER_THINKING_LEVEL = "MINIMAL"
 
 
 class GradedAnswer(StrictModel):

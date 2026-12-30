@@ -12,14 +12,14 @@ from app.access import require_profile
 from app.ai_usage import track_ai
 from app.agents.exercise_generator import GeneratorOutputError, GeneratorRequest, SectionRevision, generate_section
 from app.agents.batches import bounded_map
-from app.agents.gemini import model_error_detail
+from app.agents.provider import model_error_detail
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS
 from app.assessment_results import AssessmentMaterials, load_incorrect_question_materials, select_question_materials
 from app.auth import User, require_staff
 from app.db import get_conn
 from app.observability import bind_log_context, event, log_step
 from app.processing_timings import collect_timings, profile_step
-from app.config import get_settings
+from app.config import configured_ai_key, get_settings
 from app.routers.vectors import retrieve_reference_exams_batch
 
 
@@ -58,8 +58,8 @@ async def generate_paper(payload, request, *, assessment_materials=None):
     if len({target.group_id for target in payload.groups}) != len(payload.groups):
         raise HTTPException(400, "Mã nhóm bài luyện bị trùng.")
     settings = get_settings()
-    if not settings.gemini_api_key:
-        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+    if not configured_ai_key(settings):
+        raise HTTPException(503, "Chưa cấu hình API key cho nhà cung cấp AI")
     return await run_until_disconnect(
         request, _generate_practice(payload, settings, assessment_materials=assessment_materials), "Đã hủy sinh bài tập",
     )
@@ -203,7 +203,7 @@ async def _generate_practice_impl(
                 return None, f"Hết thời gian chờ sinh phần {label}."
             except httpx.HTTPStatusError as exc:
                 detail = model_error_detail(exc.response)
-                return None, f"Gemini trả HTTP {exc.response.status_code} khi sinh phần {label}. {detail}".strip()
+                return None, f"Model trả HTTP {exc.response.status_code} khi sinh phần {label}. {detail}".strip()
             except httpx.RequestError:
                 return None, f"Không kết nối được model để sinh phần {label}."
             logger.info("Generator dạng=%s câu=%s LLM=%.1fs", kind, len(exercises), log.get("latency_seconds", 0))

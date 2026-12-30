@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
-    event("app.config", provider="gemini", model=settings.assessment_model, assessment_concurrency=settings.assessment_concurrency,
+    event("app.config", provider=settings.llm_provider, model=settings.assessment_model, assessment_concurrency=settings.assessment_concurrency,
           generator_concurrency=settings.generator_concurrency, embedding_model=settings.embedding_model)
     app = FastAPI(
         title="Educational Multi-Agent API (Assessment demo)",
