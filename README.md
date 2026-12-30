@@ -10,15 +10,17 @@
 
 EduAgent Studio hỗ trợ giáo viên quản lý lớp, theo dõi năng lực học sinh, giao và đánh giá bài tập Toán, đồng thời tạo đề luyện cá nhân hóa theo năng lực từng học sinh. Các agent Assessment, Generator và Evaluator phối hợp phân tích bài làm, sinh đề luyện và đánh giá chất lượng đề để giáo viên xem xét. Hệ thống sử dụng RAG để truy xuất nội dung liên quan từ giáo trình và kho đề tham khảo, giúp đề bám sát phạm vi kiến thức và cung cấp căn cứ cho quá trình sinh đề.
 
+Hướng dẫn sử dụng: [docs/HUONG_DAN.md](docs/HUONG_DAN.md).
+
 Slide dự án: [EduAgent Studio](https://docs.google.com/presentation/d/17OFQ3H2zqZe4mMtZUM555QRB02xVzRO4/edit?usp=sharing&ouid=105463797113567112111&rtpof=true&sd=true).
 
 ## Phân công công việc
 
 | Họ và tên | MSV | Công việc phụ trách/tham gia triển khai | Tỉ lệ |
 | --- | --- | --- | ---: |
-| Nguyễn Danh Đạt | 24022285 | Xây dựng nhóm agents Assesment, agent Generator và quy trình RAG. | 25% |
-| Vũ Hoàng Dũng | 24022303 | Xây dựng nhóm agents Assesment và quy trình RAG. | 25% |
-| Phan Anh Đức | 24022297 | Xây dựng nhóm agents Assesment, agent Evaluator và vòng lặp tạo lại đề từ phản hồi giáo viên. | 25% |
+| Nguyễn Danh Đạt | 24022285 | Xây dựng nhóm agents Assessment, agent Generator và quy trình RAG. | 25% |
+| Vũ Hoàng Dũng | 24022303 | Xây dựng nhóm agents Assessment và quy trình RAG. | 25% |
+| Phan Anh Đức | 24022297 | Xây dựng nhóm agents Assessment, agent Evaluator và vòng lặp tạo lại đề từ phản hồi giáo viên. | 25% |
 | Trần Công Tuấn | 24022485 | Phát triển khung ứng dụng và giao diện quản lý lớp. Thiết kế biểu đồ hồ sơ năng lực của học sinh. Xây dựng agent đề xuất cập nhật hồ sơ năng lực học sinh. | 25% |
 
 ## Cấu trúc dự án
@@ -45,7 +47,7 @@ Slide dự án: [EduAgent Studio](https://docs.google.com/presentation/d/17OFQ3H
 └── .env.example         # Mẫu cấu hình môi trường
 ```
 
-## Chạy trên Window
+## Chạy trên Windows
 
 Yêu cầu Docker Engine hoặc Docker Desktop. Database và tài khoản quản trị đã được chuẩn bị sẵn.
 
