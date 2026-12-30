@@ -19,13 +19,13 @@ from app.agents.assessment_baseline import (
     AssessmentOutputError, read_answers, run_baseline,
 )
 from app.agents.assessment_pdf_text import embedded_text_parts
-from app.agents.gemini import model_error_detail
+from app.agents.provider import model_error_detail
 from app.agents.practice import PracticeConfig
 from app.assessment_results import AssessmentMaterials, save_result, select_question_materials, save_processing_report
 from app.auth import User, require_staff
 from app.observability import bind_log_context, event, log_step, timed
 from app.processing_timings import collect_timings, processing_step, profile_step
-from app.config import get_settings
+from app.config import configured_ai_key, get_settings
 from app.db import get_conn
 from app.learning_profile import build_learning_profile
 from app.multimodal import file_parts_from_bytes, inspect_upload
@@ -41,7 +41,8 @@ DOCUMENT_TYPES = {"syllabus": "Đề cương", "textbook": "Sách giáo khoa", "
 
 def _model_error_message(response):
     detail = model_error_detail(response)
-    return f"Gemini trả HTTP {response.status_code} khi đánh giá" + (f": {detail}" if detail else ".")
+    provider = {"nvidia": "NVIDIA", "openrouter": "OpenRouter"}.get(getattr(get_settings(), "llm_provider", "gemini"), "Gemini")
+    return f"{provider} trả HTTP {response.status_code} khi đánh giá" + (f": {detail}" if detail else ".")
 
 
 @profile_step("assessment.pdf.prepare", unit="files")
@@ -238,8 +239,8 @@ async def _run_assessment_impl(form, cancelled, run_id, *, created_by=None):
             inputs.append((profiles[pid], exam, answer, answer_key))
 
     settings = get_settings()
-    if not settings.gemini_api_key:
-        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+    if not configured_ai_key(settings):
+        raise HTTPException(503, "Chưa cấu hình API key cho nhà cung cấp AI")
     test_id = str(config.get("test_id") or uuid4())
     feedback = {item["profile_id"]: item.get("teacher_feedback") for item in students}
     event("assessment.config", students=len(students), mode=config["mode"], use_answer_key=use_answer_key, documents=len(doc_ids), concurrency=settings.assessment_concurrency)
@@ -311,7 +312,7 @@ async def _run_assessment_impl(form, cancelled, run_id, *, created_by=None):
                     usage = {"assessment": usage, "answer_reader": reader_usage,
                              "scope": "worksheet/answer reading + assessment; excludes retrieval"}
                     text = json.dumps(assessment, ensure_ascii=False, indent=2)
-                    logger.info("Đánh giá học sinh %s/%s: Gemini hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
+                    logger.info("Đánh giá học sinh %s/%s: model hoàn tất sau %.1f giây", position, len(inputs), time.monotonic() - started)
                     results.append({"profile_id": str(profile["student_profile_id"]), "student_name": profile["full_name"], "result": text, "assessment": assessment, "usage": usage, "error": None, "parsed_questions": parsed_questions, "debug": debug})
                 except (AnswerReaderError, AssessmentOutputError) as exc:
                     elapsed = round(time.monotonic() - started, 3)
@@ -353,7 +354,7 @@ async def _run_assessment_impl(form, cancelled, run_id, *, created_by=None):
                     run_warnings.append("Không hoàn tất đọc phiếu đầu tiên hoặc truy xuất học liệu chung; đã dừng đề chung, chưa xử lý các học sinh tiếp theo.")
                 metadata = {
                     "run_id": run_id, "created_at": datetime.now(timezone.utc).isoformat(),
-                    "test_id": test_id, "provider": "gemini", "model": settings.assessment_model,
+                    "test_id": test_id, "provider": getattr(settings, "llm_provider", "gemini"), "model": settings.assessment_model,
                     "max_tokens": ASSESSMENT_MAX_TOKENS, "thinking_level": ASSESSMENT_THINKING_LEVEL,
                     "answer_reader_max_tokens": ANSWER_READER_MAX_TOKENS, "answer_reader_thinking_level": ANSWER_READER_THINKING_LEVEL,
                     "recommendation_thinking_level": RECOMMENDATION_THINKING_LEVEL,

@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 import httpx
 
-from app.config import ROOT_DIR, get_settings
+from app.config import ROOT_DIR, configured_ai_key, get_settings
 from app.submission_grading import grade_online, result_questions
 
 CASES_FILE = Path(__file__).resolve().parent.parent / "evals" / "grading_cases.json"
@@ -110,8 +110,8 @@ def sample_group(case: dict[str, Any], result: dict[str, Any]) -> str:
 
 async def run_samples() -> int:
     settings, cases = get_settings(), load_cases()
-    if not settings.gemini_api_key:
-        print("Chưa cấu hình GEMINI_API_KEY.", file=sys.stderr)
+    if not configured_ai_key(settings):
+        print("Chưa cấu hình API key cho nhà cung cấp AI.", file=sys.stderr)
         return 2
     async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as client:
         results = await grade_cases(cases, settings, client)

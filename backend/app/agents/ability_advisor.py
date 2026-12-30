@@ -9,7 +9,7 @@ import httpx
 from pydantic import Field, ValidationError, create_model, field_validator
 
 from app.agents.assessment_baseline import StrictModel
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.processing_timings import profile_step
 
 ADVISOR_MAX_TOKENS = 32768

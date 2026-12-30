@@ -24,7 +24,7 @@ from app.agents.assessment_baseline import (
 from app.agents.practice import PracticeConfig
 from app.ai_usage import track_ai
 from app.auth import User, require_staff
-from app.config import get_settings
+from app.config import configured_ai_key, get_settings
 from app.db import get_conn
 from app.learning_profile import build_learning_profile
 from app.next_plan import planning_input
@@ -1171,8 +1171,8 @@ async def create_next_plan(
         raise HTTPException(409, "Học sinh làm đúng hết, chưa có lỗi để luyện thêm.")
 
     settings = get_settings()
-    if not settings.gemini_api_key:
-        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+    if not configured_ai_key(settings):
+        raise HTTPException(503, "Chưa cấu hình API key cho nhà cung cấp AI")
     profile_context = build_learning_profile(profile_row, settings)
     teacher_feedback = submission.get("teacher_comment") or None
 

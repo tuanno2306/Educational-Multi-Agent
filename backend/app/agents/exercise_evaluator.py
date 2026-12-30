@@ -9,7 +9,7 @@ from pydantic import Field, ValidationError
 from app.agents.batches import bounded_map
 from app.processing_timings import profile_step
 from app.agents.exercise_generator import GENERATOR_MAX_TOKENS, GENERATOR_THINKING_LEVEL
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.agents.practice import QUESTION_TYPES, QUESTION_TYPE_LABELS, PracticeModel
 from app.assessment_results import AssessmentMaterials, select_question_materials
 

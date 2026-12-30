@@ -176,6 +176,42 @@ Thêm API mới thì phải khai báo quyền của nó trong `backend/tests/tes
 
 ## AI và xử lý tài liệu
 
+### Chạy Qwen qua OpenRouter
+
+Đặt `OPENROUTER_API_KEY`, `LLM_PROVIDER=openrouter` và
+`ASSESSMENT_MODEL=qwen/qwen3.7-flash` trong `.env`.
+Các agent đọc PDF, chấm, tổng hợp, sinh đề và kiểm định đều dùng cấu hình này.
+OpenRouter dùng JSON mode và backend kiểm tra đầu ra bằng schema Pydantic.
+Mức reasoning dùng mặc định của nhà cung cấp.
+
+RAG dùng `EMBEDDING_MODEL=qwen/qwen3-embedding-8b`,
+`EMBEDDING_REVISION=qwen3-embedding-8b/query-instruct-v1` và
+`EMBEDDING_DIMENSIONS=4096`. Dùng các collection
+`learning_materials_qwen`, `reference_exams_qwen`, `question_dataset_qwen`
+qua các biến `QDRANT_*_COLLECTION`.
+Tài liệu đã index bằng model khác cần lập chỉ mục lại trước khi dùng với Qwen.
+Hai model OpenRouter này tính phí theo token.
+
+### Chạy toàn bộ AI qua NVIDIA
+
+Để chuyển cả các agent và embedding qua NVIDIA, điền `NVIDIA_API_KEY` vào `.env` và đặt các biến sau. Giữ nguyên khóa Gemini nếu cần quay lại.
+
+```dotenv
+LLM_PROVIDER=nvidia
+NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
+ASSESSMENT_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b
+EMBEDDING_REVISION=nvidia/nemotron-3.5-embed-1b/passage-query-v1
+EMBEDDING_DIMENSIONS=2048
+QDRANT_MATERIALS_COLLECTION=learning_materials_nvidia
+QDRANT_REFERENCE_EXAMS_COLLECTION=reference_exams_nvidia
+QDRANT_QUESTIONS_COLLECTION=question_dataset_nvidia
+```
+
+Khởi động lại backend để nhận cấu hình. Tài liệu đã index bằng Gemini cần lập chỉ mục lại trước khi dùng với NVIDIA. Nếu nhóm dùng chung cơ sở dữ liệu, thống nhất trước khi lập chỉ mục lại vì thao tác cập nhật trạng thái chỉ mục của tài liệu.
+
+### Cấu hình Gemini mặc định
+
 Đặt `GEMINI_API_KEY` cho agent đọc bài, chấm bài, tổng hợp đề xuất và sinh bài luyện.
 Model sinh mặc định là `gemini-3.5-flash-lite`, cấu hình bằng `ASSESSMENT_MODEL`.
 `GEMINI_BASE_URL` mặc định là `https://generativelanguage.googleapis.com/v1beta`.

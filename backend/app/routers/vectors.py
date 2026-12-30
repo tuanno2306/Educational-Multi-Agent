@@ -73,17 +73,18 @@ def qdrant_request(method, path, **kwargs):
 
 
 def embed(texts: list[str], input_type: str) -> list[list[float]]:
+    provider = {"nvidia": "NVIDIA", "openrouter": "OpenRouter"}.get(getattr(get_settings(), "llm_provider", "gemini"), "Gemini")
     try:
         return embed_texts(texts, input_type)
     except httpx.HTTPStatusError as exc:
         detail = _error_detail(exc.response)
         raise HTTPException(429 if exc.response.status_code == 429 else 503,
-                            f"Gemini embedding HTTP {exc.response.status_code}: {detail}") from exc
+                            f"{provider} embedding HTTP {exc.response.status_code}: {detail}") from exc
     except httpx.RequestError as exc:
-        raise HTTPException(503, "Không kết nối được Gemini embedding") from exc
+        raise HTTPException(503, f"Không kết nối được {provider} embedding") from exc
     except (OSError, RuntimeError, ValueError, ImportError) as exc:
-        logger.exception("Gemini embedding thất bại: %s", type(exc).__name__)
-        raise HTTPException(503, "Không tạo được Gemini embedding; xem log để biết chi tiết") from exc
+        logger.exception("%s embedding thất bại: %s", provider, type(exc).__name__)
+        raise HTTPException(503, f"Không tạo được {provider} embedding; xem log để biết chi tiết") from exc
 
 
 @router.get("/status")

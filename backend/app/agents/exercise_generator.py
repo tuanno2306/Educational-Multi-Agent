@@ -8,7 +8,7 @@ import httpx
 from pydantic import Field, StringConstraints, ValidationError, create_model, model_validator
 
 from app.agents.assessment_baseline import StrictModel
-from app.agents.gemini import ModelResponseError, generate_json
+from app.agents.provider import ModelResponseError, generate_json
 from app.agents.practice import GenerationPlan, PracticeConfig, QUESTION_TYPES, QuestionType
 from app.assessment_results import AssessmentMaterials
 
@@ -162,7 +162,7 @@ async def generate_section(
     if reply.truncated:
         raise GeneratorOutputError("Generator trả kết quả chưa hoàn chỉnh do chạm giới hạn token.")
     if reply.finish_reason not in (None, "stop"):
-        raise GeneratorOutputError(f"Gemini dừng sinh bài luyện ({reply.finish_reason}).")
+        raise GeneratorOutputError(f"Model dừng sinh bài luyện ({reply.finish_reason}).")
     try:
         exercises = schema.model_validate_json(reply.text).exercises
     except ValidationError as exc:

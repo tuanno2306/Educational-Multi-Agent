@@ -127,11 +127,11 @@ export default function AdminHomePage() {
           meta: null as string | null,
         },
         {
-          key: "gemini",
-          name: "Mô hình AI (Gemini)",
-          ok: health.services.gemini.ok,
-          message: health.services.gemini.message,
-          meta: health.services.gemini.model || null,
+          key: "generation",
+          name: "Mô hình AI",
+          ok: health.services.generation.ok,
+          message: health.services.generation.message,
+          meta: health.services.generation.model || null,
         },
         {
           key: "embeddings",

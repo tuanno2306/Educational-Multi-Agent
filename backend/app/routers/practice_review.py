@@ -17,7 +17,7 @@ from app.agents.exercise_evaluator import EvaluationOutputError, evaluate_paper,
 from app.agents.exercise_generator import GeneratorRequest, NonEmptyText
 from app.agents.practice import PracticeModel
 from app.auth import User, require_staff
-from app.config import get_settings
+from app.config import configured_ai_key, get_settings
 from app.db import get_conn
 from app.practice_reviews import merge_revision, new_version, public_review, revision_sections
 from app.processing_timings import collect_timings
@@ -110,8 +110,8 @@ def _require_open(review):
 
 async def _run_evaluator(request, operation, **inputs):
     settings = get_settings()
-    if not settings.gemini_api_key:
-        raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+    if not configured_ai_key(settings):
+        raise HTTPException(503, "Chưa cấu hình API key cho nhà cung cấp AI")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(connect=30, read=600, write=60, pool=30)) as client:
             return await run_until_disconnect(
@@ -120,8 +120,8 @@ async def _run_evaluator(request, operation, **inputs):
     except EvaluationOutputError as exc:
         raise HTTPException(502, str(exc)) from exc
     except httpx.HTTPError as exc:
-        logger.warning("Evaluator không nhận được kết quả từ Gemini: %s", type(exc).__name__)
-        raise HTTPException(502, "Không nhận được kết quả từ Gemini. Hãy thử lại.") from exc
+        logger.warning("Evaluator không nhận được kết quả từ model: %s", type(exc).__name__)
+        raise HTTPException(502, "Không nhận được kết quả từ model. Hãy thử lại.") from exc
 
 
 @router.post("")
@@ -223,8 +223,8 @@ async def revise_version(
                     or proposal["version_id"] != version["version_id"] or not proposal["targets"]):
                 raise HTTPException(409, "Đề xuất không còn hợp lệ. Hãy chọn lại phạm vi sửa.")
             settings = get_settings()
-            if not settings.gemini_api_key:
-                raise HTTPException(503, "Chưa cấu hình GEMINI_API_KEY")
+            if not configured_ai_key(settings):
+                raise HTTPException(503, "Chưa cấu hình API key cho nhà cung cấp AI")
             revisions = revision_sections(version, proposal)
             original = GeneratorRequest.model_validate(review["generator_input"])
             generated = await run_until_disconnect(

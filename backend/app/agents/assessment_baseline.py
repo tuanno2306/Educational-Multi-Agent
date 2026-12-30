@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from app.agents.batches import bounded_map
 from app.processing_timings import processing_step, profile_step
-from app.agents.gemini import ModelResponseError, generate_json, model_error_detail
+from app.agents.provider import ModelResponseError, generate_json, model_error_detail
 from app.observability import bind_log_context, event, timed
 from app.agents.practice import GenerationPlan, PracticeConfig, generation_plan_schema
 
@@ -270,9 +270,17 @@ async def read_answers(client, settings, questions, *, exam, answer, debug, answ
     if reply.truncated:
         raise AnswerReaderError(f"Agent đọc bài hết ngân sách thinking + JSON ({ANSWER_READER_MAX_TOKENS} token); chưa chạy assessment")
     if reply.finish_reason not in (None, "stop"):
-        raise AnswerReaderError(f"Gemini dừng đọc bài ({reply.finish_reason}).")
+        raise AnswerReaderError(f"Model dừng đọc bài ({reply.finish_reason}).")
     try:
         parsed = json.loads(reply.text)
+        # Some JSON-mode providers repeat question metadata in a readback row.
+        # These fields are already represented by the parsed question; discard
+        # only the redundant keys, preserving every student answer verbatim.
+        if isinstance(parsed, dict) and isinstance(parsed.get("readback"), list):
+            for row in parsed["readback"]:
+                if isinstance(row, dict):
+                    for field in ("diagram_description", "references", "source_pages"):
+                        row.pop(field, None)
         if extract_questions:
             questions, readback = validate_worksheet(parsed, debug=debug, use_answer_key=use_answer_key)
         else:
@@ -448,9 +456,17 @@ async def grade_questions(client, settings, *, questions, profile, teacher_feedb
             )
             if reply.truncated:
                 raise AssessmentOutputError("Agent chấm chạm giới hạn token.")
-            if reply.finish_reason not in (None, "stop"):
-                raise AssessmentOutputError(f"Gemini dừng chấm ({reply.finish_reason}).")
+            recoverable_error = (
+                getattr(settings, "llm_provider", "gemini") == "openrouter"
+                and reply.finish_reason == "error"
+            )
+            if reply.finish_reason not in (None, "stop") and not recoverable_error:
+                raise AssessmentOutputError(f"Model dừng chấm ({reply.finish_reason}).")
             result = QuestionResult.model_validate_json(reply.text)
+            if recoverable_error:
+                log["provider_warning"] = "OpenRouter báo finish_reason=error nhưng kết quả JSON hợp lệ."
+                logger.warning("Câu %s: %s", question_id, log["provider_warning"])
+                warnings.append(f"{question_id}: nhà cung cấp báo lỗi khi kết thúc; đã nhận kết quả đúng schema, giáo viên cần đối chiếu.")
             event("assessment.question.result", correctness=result.performance.correctness, completion=result.performance.completion, errors=len(result.errors))
             logger.info("Assessment câu=%s LLM=%.1fs", question_id, log.get("latency_seconds", 0))
             return {"question_id": question_id, **result.model_dump()}

@@ -14,8 +14,11 @@ const documentTypes: Record<string, string> = { syllabus: "Đề cương", textb
 type MaterialJob = { id: string; status: string; message: string; title: string };
 const activeJob = (job: MaterialJob) => ["pending", "indexing", "cleanup_failed"].includes(job.status);
 
+class MissingMaterialJob extends Error {}
+
 async function jobRequest(path: string, options?: RequestInit) {
   const response = await authFetch(`/api/material-jobs${path}`, options);
+  if (response.status === 404) throw new MissingMaterialJob("Lượt xử lý đã hết hiệu lực. Hãy kiểm tra danh sách tài liệu và tải lại PDF nếu chưa có kết quả.");
   const result = await response.json();
   if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Không xử lý được học liệu");
   return result;
@@ -61,9 +64,16 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
     if (!jobs.some(activeJob)) return;
     const timer = window.setInterval(async () => {
       try {
-        const updates = await Promise.all(jobs.filter(activeJob).map(async (job) => ({ ...job, ...(await jobRequest(`/${job.id}`)) })));
+        const updates = await Promise.all(jobs.filter(activeJob).map(async (job) => {
+          try {
+            return { ...job, ...(await jobRequest(`/${job.id}`)) };
+          } catch (e) {
+            if (e instanceof MissingMaterialJob) return { ...job, status: "failed", message: e.message };
+            throw e;
+          }
+        }));
         setJobs((current) => current.map((job) => updates.find((update) => update.id === job.id) || job));
-        if (updates.some((job) => job.status === "ready")) await load();
+        if (updates.some((job) => job.status === "ready" || job.status === "failed")) await load();
       } catch (e) { setError(e instanceof Error ? e.message : "Không tải được trạng thái xử lý"); }
     }, 3000);
     return () => window.clearInterval(timer);
@@ -78,10 +88,15 @@ export function PdfLibrary({ library = "materials" }: { library?: DocumentLibrar
         const startingId = starting ? await starting : null;
         const ids = new Set(jobsRef.current.filter(activeJob).map((job) => job.id));
         if (startingId) ids.add(startingId);
-        await Promise.all([...ids].map((id) => jobRequest(`/${id}/cancel`, { method: "POST" })));
+        await Promise.all([...ids].map(async (id) => {
+          try { await jobRequest(`/${id}/cancel`, { method: "POST" }); }
+          catch (e) { if (!(e instanceof MissingMaterialJob)) throw e; }
+        }));
         for (const id of ids) {
           for (;;) {
-            const status = await jobRequest(`/${id}`);
+            let status;
+            try { status = await jobRequest(`/${id}`); }
+            catch (e) { if (e instanceof MissingMaterialJob) break; throw e; }
             if (status.status === "cleanup_failed") throw new Error(status.message);
             if (["cancelled", "failed", "ready"].includes(status.status)) break;
             await new Promise((resolve) => window.setTimeout(resolve, 1000));
