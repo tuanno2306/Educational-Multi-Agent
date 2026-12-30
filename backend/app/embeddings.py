@@ -39,9 +39,10 @@ def _reserve(settings, items):
 
 
 def _provider(settings):
-    if getattr(settings, "llm_provider", "gemini") == "openrouter":
+    provider = getattr(settings, "embedding_provider", None) or getattr(settings, "llm_provider", "gemini")
+    if provider == "openrouter":
         return settings.openrouter_base_url, settings.openrouter_api_key, "openrouter"
-    if getattr(settings, "llm_provider", "gemini") == "nvidia":
+    if provider == "nvidia":
         return settings.nvidia_base_url, settings.nvidia_api_key, "nvidia"
     return settings.gemini_base_url, settings.gemini_api_key, "gemini"
 

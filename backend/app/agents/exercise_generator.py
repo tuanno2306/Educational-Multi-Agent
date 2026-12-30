@@ -16,7 +16,7 @@ from app.assessment_results import AssessmentMaterials
 QuestionId = Annotated[str, StringConstraints(min_length=1)]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 GENERATOR_MAX_TOKENS = 32768
-GENERATOR_THINKING_LEVEL = "MEDIUM"
+GENERATOR_THINKING_LEVEL = "MINIMAL"
 
 
 class GeneratorGroupInput(StrictModel):

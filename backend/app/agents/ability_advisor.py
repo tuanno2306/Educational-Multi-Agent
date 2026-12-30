@@ -13,7 +13,7 @@ from app.agents.provider import ModelResponseError, generate_json
 from app.processing_timings import profile_step
 
 ADVISOR_MAX_TOKENS = 32768
-ADVISOR_THINKING_LEVEL = "MEDIUM"
+ADVISOR_THINKING_LEVEL = "MINIMAL"
 
 TWO_PLACES = Decimal("0.01")
 MIN_SCORE = Decimal("1.00")

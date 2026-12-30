@@ -10,7 +10,7 @@ from app.agents.provider import ModelResponseError, generate_json
 from app.processing_timings import profile_step
 
 EXAM_READER_MAX_TOKENS = 32768
-EXAM_READER_THINKING_LEVEL = "LOW"
+EXAM_READER_THINKING_LEVEL = "MINIMAL"
 
 
 class ExamOption(StrictModel):

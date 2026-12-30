@@ -80,6 +80,7 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content)
             self.assertEqual(body["messages"][1]["content"], [image])
             self.assertEqual(body["response_format"], {"type": "json_object"})
+            self.assertEqual(body["reasoning"], {"effort": "minimal"})
             self.assertIn('"answer"', body["messages"][0]["content"])
             self.assertNotIn("chat_template_kwargs", body)
             return httpx.Response(200, json={"choices": [{
@@ -90,7 +91,7 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
             with patch("app.agents.openrouter.record_usage"):
                 reply = await provider.generate_json(
                     client, settings, instruction="Compute", parts=[image],
-                    schema=Answer, max_tokens=256, thinking_level="LOW",
+                    schema=Answer, max_tokens=256, thinking_level="MINIMAL",
                 )
         self.assertEqual(Answer.model_validate_json(reply.text).answer, 5)
 

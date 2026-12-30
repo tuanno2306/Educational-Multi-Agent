@@ -101,6 +101,7 @@ async def _generate_json(client, settings, *, instruction, parts, schema, max_to
             {"role": "user", "content": parts},
         ],
         "max_tokens": max_tokens,
+        "reasoning": {"effort": thinking_level.lower()},
         "response_format": {"type": "json_object"},
         "provider": {"require_parameters": True},
     }
@@ -109,10 +110,10 @@ async def _generate_json(client, settings, *, instruction, parts, schema, max_to
     reply = None
     if debug is not None:
         debug.update(provider="openrouter", request=payload, attempts=[attempt],
-                     thinking_level="provider_default")
+                     thinking_level=thinking_level)
     try:
         with log_step("llm.request", provider="openrouter", model=settings.assessment_model,
-                      schema=schema.__name__, thinking="provider_default", max_tokens=max_tokens):
+                      schema=schema.__name__, thinking=thinking_level, max_tokens=max_tokens):
             with processing_step("llm." + schema.__name__):
                 options = {"timeout": timeout} if timeout is not None else {}
                 response = await client.post(
