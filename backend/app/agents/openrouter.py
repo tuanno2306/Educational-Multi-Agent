@@ -45,14 +45,36 @@ async def generate_json(client, settings, *, instruction, parts, schema, max_tok
             # Keep truncated/refused responses for the caller's existing checks.
             if reply.finish_reason in (None, "stop", "error"):
                 schema.model_validate_json(reply.text)
+                if schema.__name__ in ("WorksheetOutput", "AnswerKeyWorksheetOutput"):
+                    # Resolve an omitted parent only when its wording actually
+                    # exists in a parsed subquestion; otherwise reread the PDF.
+                    from app.agents.assessment_baseline import validate_worksheet
+                    questions, _ = validate_worksheet(
+                        json.loads(reply.text),
+                        use_answer_key=schema.__name__ == "AnswerKeyWorksheetOutput",
+                    )
+                    ids = {q["id"] for q in questions}
+                    missing = [
+                        {"question_id": q["id"], "reference": ref}
+                        for q in questions for ref in q["references"] if ref not in ids
+                    ]
+                    if missing:
+                        raise ModelResponseError(
+                            "Các tham chiếu không có id tương ứng trong questions: "
+                            + json.dumps(missing[:20], ensure_ascii=False)
+                            + ". Đọc lại PDF đề và chép đầy đủ phần dẫn chung, số liệu, "
+                            "đơn vị của mỗi bài vào các ý liên quan. Chỉ dùng references "
+                            "đến id có thật khi cần nội dung hoặc kết quả câu khác."
+                        )
             return reply
         except (ValidationError, ModelResponseError) as exc:
             log["validation_error"] = type(exc).__name__
             if number == 2:
-                raise ModelResponseError("OpenRouter chưa trả được JSON đúng schema sau 2 lần thử.") from exc
+                detail = str(exc) if isinstance(exc, ModelResponseError) else "JSON sai schema."
+                raise ModelResponseError("OpenRouter chưa đọc được kết quả hợp lệ sau 2 lần thử. " + detail) from exc
             issues = (
                 [{"field": list(e["loc"]), "type": e["type"]} for e in exc.errors()[:12]]
-                if isinstance(exc, ValidationError) else [{"type": "empty_or_invalid_response"}]
+                if isinstance(exc, ValidationError) else [{"type": "invalid_response", "detail": str(exc)}]
             )
             correction = (
                 "\nLần trước trả sai cấu trúc. Tạo lại toàn bộ JSON theo schema, đủ mọi trường "

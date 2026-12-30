@@ -189,6 +189,12 @@ q11b khi tách riêng các ý. Không đổi cách tách chỉ để khớp số
 Nếu một ý cần dữ kiện của ý khác, chép phần dẫn cần thiết hoặc dùng references.
 diagram_description mô tả hình và dữ kiện in sẵn, không có hình thì chuỗi rỗng.
 references chứa mã câu/ý được tham chiếu. source_pages liệt kê trang PDF đề liên quan.
+Mỗi reference phải trùng chính xác một id có trong questions, không dùng nhãn như
+"Bài 1" hoặc "Câu 9" làm reference. Nhãn gốc phải nằm trong text.
+Khi tách bài nhiều ý, chép đủ phần dẫn chung vào text của từng ý cần phần dẫn đó.
+Ví dụ bài toán có số lượng ban đầu, kích thước hoặc đơn giá chung thì giữ nguyên
+các dữ kiện ấy ở mỗi ý; không thay phần dẫn bằng tham chiếu tới mã bài cha bị bỏ.
+Nếu ý tự hiểu được mà không dùng kết quả câu khác, references=[].
 Trong readback, question_id trỏ đến câu/ý tương ứng; part_label giữ nhãn gốc,
 part_id ghi nhãn ý nếu có, không có thì chuỗi rỗng. Không gộp các ý độc lập.
 Chép mọi câu/ý và bài làm đọc được, kể cả bỏ trống; options giữ đầy đủ phương án.
@@ -216,6 +222,20 @@ def validate_worksheet(payload, *, debug=None, use_answer_key=False):
     schema = AnswerKeyWorksheetOutput if use_answer_key else WorksheetOutput
     result = schema.model_validate(payload)
     questions = [question.model_dump() for question in result.questions]
+    by_id = {question["id"]: question for question in questions}
+    for question in questions:
+        normalized = []
+        for ref in question["references"]:
+            # Some readers omit the parent node and place its shared wording in
+            # the first subquestion. Reuse that explicit context when available.
+            first = by_id.get(ref + "a") if ref not in by_id else None
+            if first and question["id"].startswith(ref) and re.fullmatch(
+                re.escape(ref) + r"[a-z]", question["id"]
+            ) and re.match(r"^(?:Bài|Câu)\s+\d+", first["text"], re.IGNORECASE):
+                ref = first["id"]
+            if ref != question["id"] and ref not in normalized:
+                normalized.append(ref)
+        question["references"] = normalized
     readback = validate_readback({"readback": [item.model_dump() for item in result.readback]}, None,
                                 debug=debug, use_answer_key=use_answer_key)
     if debug is not None:
@@ -477,6 +497,8 @@ async def grade_questions(client, settings, *, questions, profile, teacher_feedb
                 detail = model_error_detail(exc.response)
                 message = f"Chưa chấm được {question_id}: HTTP {exc.response.status_code}. {detail}".strip()
             elif isinstance(exc, AssessmentOutputError):
+                message = f"Chưa chấm được {question_id}: {exc}"
+            elif isinstance(exc, ModelResponseError):
                 message = f"Chưa chấm được {question_id}: {exc}"
             if isinstance(exc, ValidationError):
                 event("assessment.question.schema_error", level=logging.ERROR, errors=exc.errors(include_input=False, include_context=False, include_url=False)[:8])

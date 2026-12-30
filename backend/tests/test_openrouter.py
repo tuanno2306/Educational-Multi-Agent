@@ -15,6 +15,37 @@ class Answer(BaseModel):
 
 
 class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_parent_reference_requires_rereading_common_context(self):
+        from app.agents.assessment_baseline import WorksheetOutput
+        settings = SimpleNamespace(llm_provider="openrouter", assessment_model="qwen/test",
+                                   openrouter_api_key="test-key", openrouter_base_url="https://example.test")
+        requests = []
+        first = {"questions": [{
+            "id": "q11a", "text": "a) Còn lại bao nhiêu?",
+            "diagram_description": "", "references": ["Bài 3"], "source_pages": [2],
+        }], "readback": []}
+        corrected = {"questions": [{
+            "id": "q11a", "text": "Bài 3: Có 10 kg, dùng 3 kg. a) Còn lại bao nhiêu?",
+            "diagram_description": "", "references": [], "source_pages": [2],
+        }], "readback": []}
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{
+                "message": {"content": json.dumps(first if len(requests) == 1 else corrected)},
+                "finish_reason": "stop",
+            }]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            with patch("app.agents.openrouter.record_usage"):
+                reply = await provider.generate_json(
+                    client, settings, instruction="Read exam", parts=[], schema=WorksheetOutput,
+                    max_tokens=256, thinking_level="LOW",
+                )
+        self.assertEqual(len(requests), 2)
+        self.assertIn("Bài 3", requests[1]["messages"][0]["content"])
+        self.assertEqual(json.loads(reply.text), corrected)
+
     async def test_empty_error_and_wrong_schema_each_get_one_corrective_retry(self):
         settings = SimpleNamespace(llm_provider="openrouter", assessment_model="qwen/test",
                                    openrouter_api_key="test-key", openrouter_base_url="https://example.test")
