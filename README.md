@@ -1,10 +1,10 @@
 # EduAgent Studio
 
-**Đề tài:** Ứng dụng multi-agent để hỗ trợ giáo viên thiết kế hoạt động giảng dạy theo sát đề cương và giáo trình được tối ưu theo trình độ phân hóa của lớp học.
+## Thông tin đề tài
 
-**Nhóm thực hiện: Nhóm 12**
-
-**Lớp: INT3406#4**
+- **Tên đề tài:** Ứng dụng multi-agent để hỗ trợ giáo viên thiết kế hoạt động giảng dạy theo sát đề cương và giáo trình được tối ưu theo trình độ phân hóa của lớp học.
+- **Lớp:** INT3406#4
+- **Nhóm thực hiện:** Nhóm 12
 
 ## Giới thiệu dự án
 
