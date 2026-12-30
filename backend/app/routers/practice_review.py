@@ -168,9 +168,12 @@ async def evaluate_version(
                 return public_review(review)
             _require_open(review)
             original = GeneratorRequest.model_validate(review["generator_input"])
+            previous_version = review["versions"][-2] if len(review["versions"]) > 1 and version.get("revision") else None
+            targets = [item["exercise_id"] for item in (version.get("revision") or {}).get("targets", [])]
             report = await _run_evaluator(
                 request, evaluate_paper, version_id=version["version_id"], sections=version["paper"]["sections"],
                 plan=original.generation_plan, learning_profile=original.learning_profile, materials=review["materials"],
+                previous_version=previous_version, revision_targets=targets,
             )
             version["evaluation"] = report.model_dump()
             version["evaluation_timings"] = timings.report()

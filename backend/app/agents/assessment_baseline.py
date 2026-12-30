@@ -18,9 +18,10 @@ from app.agents.practice import GenerationPlan, PracticeConfig, generation_plan_
 ASSESSMENT_READ_TIMEOUT_SECONDS = 600
 ANSWER_READER_MAX_TOKENS = 32768
 ASSESSMENT_MAX_TOKENS = 32768
-ANSWER_READER_THINKING_LEVEL = "LOW"
-ASSESSMENT_THINKING_LEVEL = "MEDIUM"
-RECOMMENDATION_THINKING_LEVEL = "LOW"
+OPENROUTER_QUESTION_MAX_TOKENS = 8192
+ANSWER_READER_THINKING_LEVEL = "MINIMAL"
+ASSESSMENT_THINKING_LEVEL = "MINIMAL"
+RECOMMENDATION_THINKING_LEVEL = "MINIMAL"
 ASSESSMENT_TIMEOUT = httpx.Timeout(connect=30, read=ASSESSMENT_READ_TIMEOUT_SECONDS, write=60, pool=30)
 logger = logging.getLogger("eduagent")
 
@@ -451,7 +452,8 @@ async def grade_questions(client, settings, *, questions, profile, teacher_feedb
         try:
             reply = await generate_json(
                 client, settings, instruction=grading_instruction, parts=parts, schema=QuestionResult,
-                max_tokens=ASSESSMENT_MAX_TOKENS, thinking_level=ASSESSMENT_THINKING_LEVEL,
+                max_tokens=OPENROUTER_QUESTION_MAX_TOKENS if getattr(settings, "llm_provider", "gemini") == "openrouter" else ASSESSMENT_MAX_TOKENS,
+                thinking_level=ASSESSMENT_THINKING_LEVEL,
                 timeout=ASSESSMENT_TIMEOUT, debug=log,
             )
             if reply.truncated:

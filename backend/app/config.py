@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # Chấm bài online chạy nền trong tiến trình backend; chỉ bật ở một tiến trình.
     grading_worker_enabled: bool = True
 
+    # Embeddings may retain a separate provider for an existing vector index.
+    embedding_provider: Literal["gemini", "nvidia", "openrouter"] | None = None
     # Online batch embeddings; revision identifies the model/format of an index.
     embedding_model: str = "gemini-embedding-2"
     embedding_revision: str = "gemini-embedding-2/search-result-v1"

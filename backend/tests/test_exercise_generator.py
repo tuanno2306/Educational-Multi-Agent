@@ -40,6 +40,88 @@ def generator_input():
 
 
 class GeneratorTests(unittest.TestCase):
+    def test_revised_evaluation_reuses_other_formats_and_supports_another_revision(self):
+        from app.agents import exercise_evaluator as evaluator
+        from app.agents.practice import GenerationPlan
+
+        plan_data = generator_input()["generation_plan"]
+        plan_data["fill_blank"] = []
+        plan_data["short_answer"] = []
+        plan = GenerationPlan.model_validate(plan_data)
+        sections = [
+            {"question_type": "multiple_choice", "exercises": [
+                {"exercise_id": "multiple_choice:1", "source_question_ids": ["q1"], "question": "Bản đầu 1", "options": {}},
+                {"exercise_id": "multiple_choice:2", "source_question_ids": ["q2"], "question": "Bản đầu 2", "options": {}},
+            ]},
+            {"question_type": "written", "exercises": [
+                {"exercise_id": "written:1", "source_question_ids": ["q1"], "question": "Tự luận"},
+            ]},
+        ]
+        materials = {"nodes_by_id": {"node-a": "Học liệu"}, "node_ids_by_question": {"q1": ["node-a"]}}
+
+        async def reply(_client, _settings, _instruction, context, _schema):
+            return evaluator.EvaluationSection.model_validate({"exercises": [
+                {"exercise_id": exercise["exercise_id"], "checks": {
+                    name: {"status": "pass", "observation": None, "suggestion": None}
+                    for name in evaluator.ExerciseChecks.model_fields
+                }} for exercise in context["exercises"]
+            ]})
+
+        async def run():
+            settings = SimpleNamespace(assessment_model="test", generator_concurrency=10)
+            inputs = dict(plan=plan, learning_profile={}, materials=materials)
+            with patch.object(evaluator, "_structured_reply", side_effect=reply) as call:
+                first = await evaluator.evaluate_paper(None, settings, version_id="v1", sections=sections, **inputs)
+                self.assertEqual(call.await_count, 2)
+                previous = {"paper": {"sections": copy.deepcopy(sections)}, "evaluation": first.model_dump()}
+                sections[0]["exercises"][1]["question"] = "Đã sửa câu 2"
+                call.reset_mock()
+                second = await evaluator.evaluate_paper(
+                    None, settings, version_id="v2", sections=sections, previous_version=previous,
+                    revision_targets=["multiple_choice:2"], **inputs,
+                )
+                self.assertEqual(call.await_count, 1)
+                context = call.await_args.args[3]
+                self.assertEqual([e["exercise_id"] for e in context["exercises"]], ["multiple_choice:2"])
+                self.assertEqual(context["section_plan"], [plan.multiple_choice[1].model_dump()])
+                self.assertEqual(len(second.exercises), 3)
+                self.assertEqual(second.exercises[0], first.exercises[0])
+                self.assertEqual(second.exercises[2], first.exercises[2])
+                self.assertEqual(second.paper_structure.status, "pass")
+                previous = {"paper": {"sections": copy.deepcopy(sections)}, "evaluation": second.model_dump()}
+                sections[1]["exercises"][0]["question"] = "Tự luận đã sửa"
+                call.reset_mock()
+                third = await evaluator.evaluate_paper(
+                    None, settings, version_id="v3", sections=sections, previous_version=previous,
+                    revision_targets=["written:1"], **inputs,
+                )
+                self.assertEqual(call.await_count, 1)
+                self.assertEqual(call.await_args.args[3]["question_type"], "written")
+                self.assertEqual(third.exercises[:2], second.exercises[:2])
+                self.assertEqual(len(third.exercises), 3)
+                self.assertEqual(third.version_id, "v3")
+
+        asyncio.run(run())
+
+    def test_evaluation_clears_unused_citations_and_preserves_scope_evidence(self):
+        from app.agents.exercise_evaluator import EvaluationSection, EvaluationOutputError, _validate_section
+
+        checks = {name: {"status": "pass", "observation": None, "suggestion": None,
+                         "evidence_node_ids": ["node-a"]} for name in (
+            "math_correctness", "question_clarity", "knowledge_scope", "learner_fit", "plan_alignment",
+        )}
+        result = EvaluationSection.model_validate({
+            "exercises": [{"exercise_id": "written:1", "checks": checks}],
+        })
+        exercises = [{"exercise_id": "written:1", "source_question_ids": ["q1"]}]
+        materials = {"nodes_by_id": {"node-a": "Học liệu"}, "node_ids_by_question": {"q1": ["node-a"]}}
+        reviewed = _validate_section(result, exercises, materials)
+        for name, check in reviewed[0].checks:
+            self.assertEqual(check.evidence_node_ids, ["node-a"] if name == "knowledge_scope" else [])
+        reviewed[0].checks.knowledge_scope.evidence_node_ids = ["foreign"]
+        with self.assertRaises(EvaluationOutputError):
+            _validate_section(result, exercises, materials)
+
     def setUp(self):
         # Không gọi Gemini thật nên không chờ hạn mức 70 giây; bộ giới hạn được kiểm tra ở test_gemini.py.
         limiter = patch.object(gemini, "_reserve_request", new_callable=AsyncMock)
@@ -54,6 +136,7 @@ class GeneratorTests(unittest.TestCase):
         body["generation_plan"] = {kind: [] for kind in body["generation_plan"]}
         body["generation_plan"]["short_answer"] = [plans[index % 2] for index in range(7)]
         generation_calls = []
+        evaluation_calls = []
         bad_report = "foreign_node"
         fail_revision = True
         single_instruction = "Câu 5 chỉ gợi ý cách làm, đừng ghi phép tính."
@@ -64,6 +147,7 @@ class GeneratorTests(unittest.TestCase):
             context = json.loads(payload["contents"][0]["parts"][0]["text"])
             title = payload["generationConfig"]["responseJsonSchema"]["title"]
             if title == "EvaluationSection":
+                evaluation_calls.append(context)
                 checks = {key: {"status": "pass", "observation": None, "suggestion": None} for key in (
                     "math_correctness", "question_clarity", "knowledge_scope", "learner_fit", "plan_alignment",
                 )}
@@ -184,7 +268,24 @@ class GeneratorTests(unittest.TestCase):
             self.assertEqual([i for i, (a, b) in enumerate(zip(old_items, new_items, strict=True)) if a != b], [2, 6])
             self.assertEqual([item["exercise_id"] for item in old_items], [item["exercise_id"] for item in new_items])
             revised_path = f"{base}/versions/{updated['version_id']}"
-            self.assertEqual(client.post(f"{revised_path}/evaluate").status_code, 200)
+            before_evaluation = len(evaluation_calls)
+            response = client.post(f"{revised_path}/evaluate")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(len(evaluation_calls) - before_evaluation, 1)
+            sent = evaluation_calls[-1]
+            self.assertEqual([item["exercise_id"] for item in sent["exercises"]],
+                             ["short_answer:3", "short_answer:7"])
+            self.assertEqual(sent["section_plan"], [
+                body["generation_plan"]["short_answer"][2], body["generation_plan"]["short_answer"][6],
+            ])
+            revised_report = response.json()["versions"][-1]["evaluation"]
+            self.assertEqual(len(revised_report["exercises"]), 7)
+            old_checks = {item["exercise_id"]: item["checks"] for item in report["exercises"]}
+            for item in revised_report["exercises"]:
+                if item["exercise_id"] not in ("short_answer:3", "short_answer:7"):
+                    self.assertEqual(item["checks"], old_checks[item["exercise_id"]])
+            self.assertEqual(revised_report["version_id"], updated["version_id"])
+            self.assertEqual(revised_report["paper_structure"]["status"], "pass")
             approved = client.post(f"{revised_path}/approve")
             self.assertEqual(approved.status_code, 200, approved.text)
             self.assertEqual(approved.json()["approved_version_id"], updated["version_id"])
@@ -238,7 +339,7 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         lookup.assert_called_once_with([group["query"] for group in body["groups"]], grade_level=5, top_k=10)
         for payload in calls:
-            self.assertEqual(payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MEDIUM")
+            self.assertEqual(payload["generationConfig"]["thinkingConfig"]["thinkingLevel"], "MINIMAL")
             self.assertEqual(payload["generationConfig"]["maxOutputTokens"], 32768)
             context = json.loads(payload["contents"][0]["parts"][0]["text"])
             kind = context["section_type"]

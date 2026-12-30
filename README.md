@@ -182,9 +182,16 @@ Thêm API mới thì phải khai báo quyền của nó trong `backend/tests/tes
 `ASSESSMENT_MODEL=qwen/qwen3.7-flash` trong `.env`.
 Các agent đọc PDF, chấm, tổng hợp, sinh đề và kiểm định đều dùng cấu hình này.
 OpenRouter dùng JSON mode và backend kiểm tra đầu ra bằng schema Pydantic.
-Mức reasoning dùng mặc định của nhà cung cấp.
+Toàn bộ agent và subagent dùng reasoning MINIMAL. Nếu chọn NVIDIA, mức này được ánh xạ sang LOW.
+Hai biến `ASSESSMENT_CONCURRENCY` và `GENERATOR_CONCURRENCY` trong ví dụ đặt là 10.
+OpenRouter đi thẳng đến API, còn bộ đếm 15 lượt/70 giây chỉ áp dụng khi gọi Gemini.
+Giới hạn của nhà cung cấp, ngân sách các request đang chạy và giới hạn tài khoản OpenRouter vẫn có thể trả 402/429.
 
-RAG dùng `EMBEDDING_MODEL=qwen/qwen3-embedding-8b`,
+Đặt `EMBEDDING_PROVIDER=gemini` để giữ nguyên các chỉ mục Gemini Embedding 2 đã có.
+Luồng này giữ batch 40 và bộ đếm 100 mục/phút cho embedding.
+
+Nếu chuyển cả RAG qua OpenRouter, đặt `EMBEDDING_PROVIDER=openrouter`,
+`EMBEDDING_MODEL=qwen/qwen3-embedding-8b`,
 `EMBEDDING_REVISION=qwen3-embedding-8b/query-instruct-v1` và
 `EMBEDDING_DIMENSIONS=4096`. Dùng các collection
 `learning_materials_qwen`, `reference_exams_qwen`, `question_dataset_qwen`
@@ -198,6 +205,7 @@ Hai model OpenRouter này tính phí theo token.
 
 ```dotenv
 LLM_PROVIDER=nvidia
+EMBEDDING_PROVIDER=nvidia
 NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
 ASSESSMENT_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
 EMBEDDING_MODEL=nvidia/nemotron-3.5-embed-1b

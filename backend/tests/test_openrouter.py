@@ -15,6 +15,17 @@ class Answer(BaseModel):
 
 
 class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
+    def test_embedding_provider_can_preserve_existing_gemini_index(self):
+        settings = SimpleNamespace(
+            llm_provider="openrouter", embedding_provider="gemini",
+            gemini_base_url="https://example.test/gemini", gemini_api_key="gemini-test",
+            openrouter_base_url="https://example.test/router", openrouter_api_key="router-test",
+        )
+        self.assertEqual(
+            embeddings._provider(settings),
+            ("https://example.test/gemini", "gemini-test", "gemini"),
+        )
+
     async def test_empty_error_and_wrong_schema_each_get_one_corrective_retry(self):
         settings = SimpleNamespace(llm_provider="openrouter", assessment_model="qwen/test",
                                    openrouter_api_key="test-key", openrouter_base_url="https://example.test")
@@ -49,6 +60,7 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
             body = json.loads(request.content)
             self.assertEqual(body["messages"][1]["content"], [image])
             self.assertEqual(body["response_format"], {"type": "json_object"})
+            self.assertEqual(body["reasoning"], {"effort": "minimal"})
             self.assertIn('"answer"', body["messages"][0]["content"])
             self.assertNotIn("chat_template_kwargs", body)
             return httpx.Response(200, json={"choices": [{
@@ -59,7 +71,7 @@ class OpenRouterTests(unittest.IsolatedAsyncioTestCase):
             with patch("app.agents.openrouter.record_usage"):
                 reply = await provider.generate_json(
                     client, settings, instruction="Compute", parts=[image],
-                    schema=Answer, max_tokens=256, thinking_level="LOW",
+                    schema=Answer, max_tokens=256, thinking_level="MINIMAL",
                 )
         self.assertEqual(Answer.model_validate_json(reply.text).answer, 5)
 

@@ -124,14 +124,14 @@ async def generate_json(client, settings, **kwargs) -> ModelReply:
 
 async def _generate_json(
     client: httpx.AsyncClient, settings, *, instruction: str, parts: list[dict],
-    schema: type[BaseModel], max_tokens: int, thinking_level: Literal["LOW", "MEDIUM", "HIGH"],
+    schema: type[BaseModel], max_tokens: int, thinking_level: Literal["MINIMAL", "LOW", "MEDIUM", "HIGH"],
     timeout: httpx.Timeout | None = None, debug: dict | None = None,
 ) -> ModelReply:
     payload = {
         "model": settings.assessment_model,
         "messages": [{"role": "system", "content": instruction}, {"role": "user", "content": parts}],
         "max_tokens": max_tokens,
-        "reasoning_effort": thinking_level.lower(),
+        "reasoning_effort": "low" if thinking_level == "MINIMAL" else thinking_level.lower(),
         "chat_template_kwargs": {"enable_thinking": True},
         "response_format": {"type": "json_schema", "json_schema": {
             "name": schema.__name__, "strict": True, "schema": schema.model_json_schema(),
